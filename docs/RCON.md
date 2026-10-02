@@ -41,7 +41,7 @@
 | `unban(env, steamId)` | 解封 |
 | `banAndAnnounce(env, name, steamId, reason)` | **封禁 + 公告**（作弊封禁后广播） |
 
-封禁后公告文案：`<name>因疑似作弊被永久封禁, 申诉请加Q群`
+封禁后公告文案：`<name>因疑似作弊被封禁, 申诉请加Q群`
 
 ## 密钥
 

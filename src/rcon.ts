@@ -119,8 +119,8 @@ export async function unban(env: Env, steamId: string): Promise<RconResult> {
 }
 
 /**
- * 封禁并全服公告：作弊玩家永久封禁后广播。
- * 公告文案：xxx因疑似作弊被永久封禁, 申诉请加Q群
+ * 封禁并全服公告：作弊玩家封禁后广播。
+ * 公告文案：xxx因疑似作弊被封禁, 申诉请加Q群
  */
 export async function banAndAnnounce(
   env: Env,
@@ -128,7 +128,7 @@ export async function banAndAnnounce(
   steamId: string,
   reason: string
 ): Promise<{ ban: RconResult; announce: RconResult | null; message: string }> {
-  const message = `${name}因疑似作弊被永久封禁, 申诉请加Q群`;
+  const message = `${name}因疑似作弊被封禁, 申诉请加Q群`;
   const ban = await banPlayer(env, steamId, reason);
   // 只有封禁成功才广播，避免「封禁失败却公告封禁」
   const announce = ban.ok ? await broadcast(env, message) : null;
