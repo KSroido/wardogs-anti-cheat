@@ -1,0 +1,176 @@
+# 维护指南（Maintenance Guide）
+
+> 给接手维护的人：本文档说明**改什么要动哪个文件**、各配置项含义、规则系统、部署流程。
+> 数据格式/字段映射见 `docs/DATA_FORMAT.md`，Nightwatch API 见 `docs/RCON.md`。
+
+## 0. 快速索引：改什么 → 动哪个文件
+
+| 想改什么 | 文件 | 说明 |
+| --- | --- | --- |
+| **判定阈值 / 扣分数值** | `src/config.ts` | 所有规则数值都在这里 |
+| **欢迎名单（老板）** | `src/config.ts` | `welcomeList` 数组 |
+| **满人阈值** | `src/config.ts` | `serverFullThreshold` |
+| **新增/改规则逻辑** | `src/rules.ts` | `RULES` 数组 |
+| **击杀字段映射** | `src/service.ts` | `toKill()` 函数 |
+| **D1 表结构** | `schema.sql` + `src/db.ts` | 加列/加表 |
+| **Nightwatch 接口封装** | `src/rcon.ts` | 封禁/公告/状态/玩家列表 |
+| **定时任务逻辑** | `src/jobs.ts` | cron：满人判断/改名检测/欢迎播报 |
+| **Worker 路由** | `src/index.ts` | POST 收转发 / GET 查询 |
+
+## 1. 项目结构（src/）
+
+```
+src/
+  index.ts      Worker 入口：路由 + 错误日志
+  service.ts    事件编排：接收→归一化→落库→聚合→判定→封禁
+  db.ts         D1 数据访问层（所有 SQL）
+  rules.ts      判定规则（函数列表 0..n-1）
+  rcon.ts       Nightwatch 工作台 API 封装（登录/JWT/封禁/公告/状态/玩家）
+  steam.ts      Steam VAC 查询（带缓存）
+  jobs.ts       每分钟 cron：server_full + 改名检测 + 欢迎播报
+  config.ts     全局配置（阈值/扣分/名单）
+  types.ts      类型 + Env 绑定
+  util.ts       工具（pick/标签匹配/击杀分类/鉴权）
+```
+
+## 2. `config.ts` 完整说明（所有可调项）
+
+| 配置项 | 当前值 | 含义 |
+| --- | --- | --- |
+| `initialKarma` | 100 | 玩家初始业力 |
+| `kickThreshold` | 0 | 业力 ≤ 该值触发封禁 |
+| `ruleSemantics` | `"all"` | `"all"`=所有规则累加扣分；`"short-circuit"`=命中第一条即停 |
+| `renameWindowMinutes` | 30 | 改名检测时间窗口（分钟） |
+| `vacCacheTtlMs` | 6h | Steam VAC 查询结果内存缓存时长 |
+| `vacRecheckMs` | 24h | VAC 重新查询间隔（新玩家或超时才查 Steam） |
+| `tooFarTagKeywords` | 见代码 | 「过远击杀」标签关键字（contextTags 命中任一即视为过远） |
+| `renameCountThreshold` | 3 | 改名每 N 次为一组 |
+| `renameAmount` | 50 | 每组改名扣分（可叠加） |
+| `vacHistoryAmount` | 20 | 有 VAC 历史扣分 |
+| `tooFarKillAmount` | 20 | 过远击杀扣分 |
+| `headshotPercentThreshold` | 60 | 爆头率阈值（%） |
+| `headshotMinKills` | 15 | 爆头率规则的最少击杀数 |
+| `headshotAmount` | 100 | 爆头率规则扣分（≥15 杀 + >60% → 直接秒封） |
+| `kdMinKills` | 13 | K/D 规则最少击杀数 |
+| `kdThreshold` | 20 | K/D 阈值 |
+| `kdAmount` | 20 | K/D 规则扣分 |
+| `kdMinHeadshotPercent` | 30 | K/D 规则要求的爆头率下限（排除载具玩家） |
+| `killsHighThreshold` | 30 | 击杀数阈值 |
+| `killsHighAmount` | 20 | 击杀数规则扣分 |
+| `killsMinHeadshotPercent` | 55 | 击杀数规则要求的爆头率下限（排除载具玩家） |
+| `serverFullThreshold` | 95 | 满人判定：当前玩家数 > 该值才开启检测 |
+| `welcomeList` | 3 个 steamId | 欢迎播报名单（老板） |
+
+> 改完 `config.ts` 后，执行 `npm run deploy` 生效。
+
+## 3. 规则系统（`rules.ts`）
+
+### 3.1 Rule 接口
+
+```ts
+interface Rule {
+  id: string;     // 规则唯一 id（会写进 karma_events 审计表）
+  label: string;  // 人类可读名（会写进封禁理由）
+  evaluate: (ctx: PlayerContext) => { hit: boolean; amount: number; reason: string };
+}
+```
+
+`evaluate` 的入参 `ctx` 是玩家聚合统计（`PlayerContext`），字段见 `src/types.ts`。
+
+### 3.2 新增一条规则
+
+在 `RULES` 数组里加一项即可：
+
+```ts
+{
+  id: "my_new_rule",
+  label: "My new rule",
+  evaluate: (c) =>
+    c.kills > 50
+      ? { hit: true, amount: 30, reason: `${c.kills} kills` }
+      : { hit: false, amount: 0, reason: "" }
+}
+```
+
+- 数组顺序 = 优先级（`short-circuit` 模式下靠前的先触发；`all` 模式下顺序无影响）。
+- 阈值建议放 `config.ts`（方便调），规则逻辑放 `rules.ts`。
+
+### 3.3 重要机制：本局只扣一次 + 改名叠加
+
+- **一次性规则**（VAC/爆头/K-D/击杀/过远）：每局**只扣一次**。命中后 rule id 会写进玩家 `fired_rules` 字段，本局内不再重复扣。
+- **改名规则**：可**叠加**。每 `renameCountThreshold` 次一组扣 `renameAmount`，已扣组数记在 `rename_deducted` 字段，新增组数才扣。
+- 这两个字段在**每局重置**（`resetMatch`）时清空。
+
+## 4. 关键机制
+
+| 机制 | 位置 | 说明 |
+| --- | --- | --- |
+| 满人开关 | `jobs.ts` | 每分钟查 `/status` 人数，> `serverFullThreshold` 才置 `server_full=1`；非满人只记录不判定 |
+| 每局重置 | `service.ts` `maybeResetMatch` | `matchId` 变化时重置所有玩家 karma + 统计 + 已扣规则 |
+| VAC 检测 | `steam.ts` + `service.ts` | 新玩家或超 24h 查 Steam，有 VAC 历史扣 `vacHistoryAmount` |
+| 改名检测 | `jobs.ts` | 每分钟轮询 `/players`，同 steamId 换名记入 `name_changes` |
+| 欢迎播报 | `jobs.ts` `welcomeJob` | 老板名单：入场/重进/每局新开时播报「欢迎老板 xxx 加入对局」 |
+| 封禁+公告 | `service.ts` `enforceBan` | 业力归零 → `POST /bans` 封禁 + `POST /broadcast` 全图公告 |
+| 错误日志 | `index.ts` + `db.ts` `logError` | fetch/cron 异常写进 D1 `worker_errors` 表 |
+
+## 5. 部署流程（改完代码后）
+
+```bash
+npm install          # 首次 / 依赖变更时
+npx tsc --noEmit     # 类型检查（报错就修）
+npm run deploy       # 部署 Worker
+
+# 改了 schema.sql（加表/加列）时：
+npm run db:init      # 幂等建表（不会清数据）
+# 如果给已有表加列，db:init 不会生效，需手动 ALTER：
+# npx wrangler d1 execute wardogs-anticheat --remote --command="ALTER TABLE xxx ADD COLUMN yyy ..."
+```
+
+> ⚠️ 不要用 `npm run db:reset`（会清空所有数据），除非你确定要推倒重来。
+
+## 6. 密钥管理
+
+生产密钥存在 Cloudflare（`wrangler secret`），**不进 git**：
+
+```bash
+npx wrangler secret put <NAME>       # 设置（会提示输入）
+npx wrangler secret delete <NAME>    # 删除
+npx wrangler secret list             # 列出（只显示名字不显示值）
+```
+
+当前用到的密钥（`src/types.ts` 的 `Env` 定义）：
+
+| 名称 | 作用 |
+| --- | --- |
+| `FORWARD_TOKEN` | 转发鉴权（Nightwatch 转发带 `Authorization: Bearer`） |
+| `NIGHTWATCH_USERNAME` / `NIGHTWATCH_PASSWORD` | Nightwatch 工作台登录 |
+| `STEAM_API_KEY` | Steam VAC 查询 |
+| `ADMIN_TOKEN` | 后台查询接口鉴权（可选） |
+| `NOTIFY_WEBHOOK` | 封禁通知 webhook（可选） |
+
+本地参考值在 `.env`（已被 gitignore）；`.env.example` 是模板（已提交）。
+
+## 7. 常见修改示例
+
+**改爆头率阈值（60% → 70%）**
+```ts
+// src/config.ts
+headshotPercentThreshold: 70,
+```
+然后 `npm run deploy`。
+
+**加一位老板**
+```ts
+// src/config.ts
+welcomeList: ["76561198242579804", "76561198144091246", "76561198995860944", "新steamId"],
+```
+
+**查询当前数据（不用进 CF 控制台）**
+```bash
+npx wrangler d1 execute wardogs-anticheat --remote --command="SELECT * FROM players ORDER BY karma ASC LIMIT 20"
+```
+
+**查看 Worker 错误**
+```bash
+npx wrangler d1 execute wardogs-anticheat --remote --command="SELECT * FROM worker_errors ORDER BY id DESC LIMIT 20"
+```

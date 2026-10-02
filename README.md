@@ -20,7 +20,8 @@
                               └─ 业力 <= 0 → actions 队列 + RCON 封禁 + 全服公告
 ```
 
-> 数据格式、鉴权方式、字段映射的**详细说明见 [docs/DATA_FORMAT.md](docs/DATA_FORMAT.md)**（面向开发组）。
+> 数据格式、鉴权方式、字段映射见 [docs/DATA_FORMAT.md](docs/DATA_FORMAT.md)。
+> **改阈值/规则/配置/代码的维护方法见 [docs/MAINTENANCE.md](docs/MAINTENANCE.md)**（面向接手维护的人）。
 
 ## 目录结构（TypeScript）
 
@@ -39,6 +40,7 @@ schema.sql       D1 表结构
 schema.drop.sql  db:reset 用
 docs/DATA_FORMAT.md  数据格式与字段维护指南
 docs/RCON.md         Nightwatch 工作台 API（封禁/公告/玩家列表）
+docs/MAINTENANCE.md  维护指南（config/规则/部署/密钥，改代码先看这个）
 ```
 
 ## D1 表
