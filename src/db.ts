@@ -90,13 +90,13 @@ export async function recordName(
   if (!name) return;
   const prev = await d1.prepare(`SELECT name FROM players WHERE steam_id = ?`).bind(steamId).first();
   const prevName = prev ? String((prev as Record<string, unknown>).name ?? "") : "";
-  if (prevName && prevName !== name) {
+  if (prevName === name) return; // 名字没变，跳过（省一次 D1 写）
+  if (prevName) {
     await d1
       .prepare(`INSERT INTO name_changes (steam_id, name, previous_name, match_id, at) VALUES (?,?,?,?,?)`)
       .bind(steamId, name, prevName, matchId || "", at)
       .run();
   }
-  // 始终更新当前名（改名检测的权威来源是每分钟的玩家列表轮询）
   await d1.prepare(`UPDATE players SET name = ?, updated_at = ? WHERE steam_id = ?`).bind(name, at, steamId).run();
 }
 
@@ -244,6 +244,15 @@ export async function setFlag(d1: D1Database, key: string, value: string): Promi
 export async function getFlag(d1: D1Database, key: string): Promise<string | null> {
   const row = await d1.prepare(`SELECT value FROM flags WHERE key = ?`).bind(key).first();
   return row ? String((row as Record<string, unknown>).value ?? "") : null;
+}
+
+/** 记录 Worker 运行时错误（诊断用，失败不阻断） */
+export async function logError(d1: D1Database, source: string, message: string): Promise<void> {
+  try {
+    await d1.prepare(`INSERT INTO worker_errors (at, source, message) VALUES (?, ?, ?)`).bind(nowIso(), source, message).run();
+  } catch {
+    /* 日志失败不阻断 */
+  }
 }
 
 /** 每局重置：重置所有玩家业力 + 清空本局已扣规则/改名组数/统计/改名（VAC 等终身信息保留） */

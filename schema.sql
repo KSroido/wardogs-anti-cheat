@@ -115,3 +115,11 @@ CREATE TABLE IF NOT EXISTS flags (
   value      TEXT,
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+
+-- 9) Worker 运行时错误日志（诊断用）
+CREATE TABLE IF NOT EXISTS worker_errors (
+  id      INTEGER PRIMARY KEY AUTOINCREMENT,
+  at      TEXT NOT NULL DEFAULT (datetime('now')),
+  source  TEXT,
+  message TEXT
+);

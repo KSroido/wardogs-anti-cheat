@@ -7,9 +7,14 @@ import type { Env } from "./types";
 import { authorized, forwardAuthorized, json } from "./util";
 
 export default {
-  // 每分钟 cron：更新 server_full flag + 满人时检测改名
+  // 每分钟 cron：更新 server_full flag + 满人时检测改名 + 欢迎播报
   async scheduled(event: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
-    await runMinuteJob(env);
+    try {
+      await runMinuteJob(env);
+    } catch (e) {
+      const err = e as Error;
+      await db.logError(env.DB, "scheduled", String(err.message ?? err));
+    }
   },
 
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
@@ -43,6 +48,7 @@ export default {
       return json({ error: "not found" }, 404);
     } catch (e) {
       const err = e as Error;
+      await db.logError(env.DB, "fetch", String(err.message ?? err));
       return json({ ok: false, error: String(err.message ?? err), stack: err.stack }, 500);
     }
   }
