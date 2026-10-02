@@ -1,0 +1,118 @@
+# Wardogs anti-cheat（Cloudflare Worker + D1）
+
+接收 Nightwatch 转发的击杀数据，按「**业力(karma)**」模型做作弊判别：
+
+- 每个玩家初始 **100 业力**，命中一条规则就扣对应业力。
+- 扣到 **0** 就进入踢出队列（`actions` 表，`status=pending`）。
+- 所有数据存 Cloudflare D1（SQLite）。
+
+## 架构
+
+```
+游戏服务器 ──POST 事件──▶ Nightwatch（ingest）
+                              │
+                              │ Forward（POST 击杀到我们的地址，带 Authorization: Bearer token）
+                              ▼
+              Cloudflare Worker (wardogs.ksroido.art)
+                              │
+                              ├─ 归一化字段 → D1（kills / players / player_stats / …）
+                              ├─ 聚合统计 + 判定规则 → 扣业力 → karma_events
+                              └─ 业力 <= 0 → actions 队列 + RCON 封禁 + 全服公告
+```
+
+> 数据格式、鉴权方式、字段映射的**详细说明见 [docs/DATA_FORMAT.md](docs/DATA_FORMAT.md)**（面向开发组）。
+
+## 目录结构（TypeScript）
+
+```
+src/
+  index.ts      Worker 入口 + 路由（POST 收转发 / GET 查询）
+  service.ts    事件编排：接收 → 归一化 → 落库 → 聚合 → 判定 → 可能踢出
+  db.ts         D1 数据访问层（所有 SQL）
+  rules.ts      判定规则（函数列表 0..n-1，命中扣业力）
+  rcon.ts       Nightwatch API 封装（封禁/公告/状态/玩家列表）
+  steam.ts      Steam Web API VAC 查询（带缓存）
+  config.ts     全局配置（阈值/扣分/关键字，占位数值待调）
+  types.ts      类型 + Env 绑定
+  util.ts       工具（pick 兼容大小写 / 标签匹配 / 击杀分类 / 鉴权）
+schema.sql       D1 表结构
+schema.drop.sql  db:reset 用
+docs/DATA_FORMAT.md  数据格式与字段维护指南
+docs/RCON.md         Nightwatch 工作台 API（封禁/公告/玩家列表）
+```
+
+## D1 表
+
+| 表 | 用途 |
+| --- | --- |
+| `raw_events` | 原始请求捕获（含完整 JSON，用于回溯/排查） |
+| `kills` | 归一化击杀记录 |
+| `players` | 玩家主表（业力 + VAC 信息） |
+| `player_stats` | 聚合统计（击杀/死亡/爆头率/K-D/过远击杀数） |
+| `name_changes` | 改名记录（同 steamid 频繁改名检测） |
+| `karma_events` | 业力扣分审计 |
+| `actions` | 踢出/封禁动作队列 |
+
+## HTTP 接口
+
+| 方法/路径 | 说明 |
+| --- | --- |
+| `POST /*` | 接收 Nightwatch 转发（任意路径，需 `Authorization: Bearer FORWARD_TOKEN`） |
+| `GET /` | 健康检查 |
+| `GET /players` | 玩家列表（业力 + 统计） |
+| `GET /players/:steamId` | 单玩家详情 |
+| `GET /actions` | 待执行踢出队列 |
+| `GET /karma` | 业力扣分记录 |
+
+> `GET` 查询接口若配置了 `ADMIN_TOKEN`，需带 `Authorization: Bearer <ADMIN_TOKEN>`。
+
+## 满人开关 + 定时任务
+
+- 每分钟 cron（`*/1 * * * *`）调 `GET /api/servers/{id}/status` 拿当前人数，写入 D1 `flags` 表的 `server_full`。
+- **人数 > 95（`config.ts` 的 `serverFullThreshold`）才开启检测**：
+  - 满人时，cron 轮询 `GET /api/servers/{id}/players` 做**改名检测**（同 steamid 换名记入 `name_changes`）。
+  - 击杀事件的**业力判定**也只在 `server_full = 1` 时执行（非满人只记录数据、不扣业力不封禁）。
+
+## 判定规则（占位数值，待真实数据校准）
+
+| 规则 id | 条件 | 扣分 |
+| --- | --- | --- |
+| `frequent_rename` | 窗口内每 3 次改名一组 | 50/组（**可叠加**，6 次=100 踢） |
+| `vac_history` | Steam 有 VAC 历史（`NumberOfVACBans > 0`） | 20 |
+| `too_far_kill` | 有过远击杀（hub 打标） | 20 |
+| `headshot_rate_high` | 爆头率 > 60% **且击杀 ≥ 15** | 100 |
+| `kd_high` | K/D > 5（≥13 杀）**且爆头率 > 30%**（排除载具玩家） | 25 |
+| `kills_high` | 击杀 > 30 **且爆头率 > 55%**（排除载具玩家） | 20 |
+
+- 求值语义见 `config.ts` 的 `ruleSemantics`（`all` 累加 / `short-circuit` 短路）。
+- 阈值/扣分/关键字都在 `config.ts` 与 `rules.ts`，直接改数字即可。
+
+## 密钥（`wrangler secret put`，不进 git）
+
+| 名称 | 作用 |
+| --- | --- |
+| `FORWARD_TOKEN` | 转发鉴权（Nightwatch 的 `Bearer` token，**必设**） |
+| `STEAM_API_KEY` | Steam VAC 查询（不配则跳过 VAC 检测） |
+| `ADMIN_TOKEN` | 后台查询接口鉴权（不配则查询接口开放） |
+| `NIGHTWATCH_USERNAME` | Nightwatch 工作台用户名（登录拿 JWT，**实际封禁/满人判断必设**） |
+| `NIGHTWATCH_PASSWORD` | Nightwatch 工作台密码（**实际封禁/满人判断必设**） |
+
+## 常用命令
+
+```bash
+npm install
+npm run typecheck    # 类型检查
+npm run dev          # 本地开发
+npm run deploy       # 部署 Worker
+npm run db:init      # 初始化表（幂等，不清数据）
+npm run db:reset     # 清空并重建（⚠️ 会丢数据，仅首次/紧急用；日常改表用 ALTER）
+```
+
+## 待办
+
+- [ ] hub 端补上「过远击杀」标签后，`too_far_kill` 规则才生效（关键字见 `config.ts`）
+- [ ] 配 `STEAM_API_KEY`（VAC）
+- [ ] 按真实数据校准阈值（爆头率/KD/击杀数/改名窗口）
+- [ ] 用 `eventId` 去重，防 Nightwatch 重发导致重复扣分
+- [ ] 改名检测接入定时轮询（目前只在击杀事件里比对名字）
+- [ ] 上线前去掉 `index.ts` 500 响应返回的 stack

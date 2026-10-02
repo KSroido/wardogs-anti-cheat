@@ -1,0 +1,8 @@
+DROP TABLE IF EXISTS raw_events;
+DROP TABLE IF EXISTS kills;
+DROP TABLE IF EXISTS players;
+DROP TABLE IF EXISTS player_stats;
+DROP TABLE IF EXISTS name_changes;
+DROP TABLE IF EXISTS karma_events;
+DROP TABLE IF EXISTS actions;
+DROP TABLE IF EXISTS detections;

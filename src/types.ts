@@ -1,0 +1,99 @@
+// 数据模型与运行环境绑定
+
+export interface Env {
+  DB: D1Database;
+  /** 转发鉴权 token：Nightwatch 转发请求带 `Authorization: Bearer <FORWARD_TOKEN>`。未配置则不校验（仅开发期）。 */
+  FORWARD_TOKEN?: string;
+  /** Steam Web API key，用于查 VAC。未配置则跳过 VAC 检测。 */
+  STEAM_API_KEY?: string;
+  /** 后台查询接口的鉴权 token。未配置则查询接口不鉴权（仅开发期）。 */
+  ADMIN_TOKEN?: string;
+  /** Nightwatch 工作台用户名（登录拿 JWT，用于服务器状态/封禁/公告/玩家列表） */
+  NIGHTWATCH_USERNAME?: string;
+  /** Nightwatch 工作台密码 */
+  NIGHTWATCH_PASSWORD?: string;
+  /** 可选：封禁发生时 POST 一条通知到该 webhook（Discord/Telegram/Server酱等） */
+  NOTIFY_WEBHOOK?: string;
+}
+
+// Nightwatch 转发来的击杀事件（内部归一化后的形状，字段来源见 docs/DATA_FORMAT.md）
+export interface KillEvent {
+  at?: string;
+  matchSeconds?: number;
+  matchId?: string;
+  serverId?: string;
+  serverName?: string;
+  map?: string;
+  killer?: string;
+  killerSteamId?: string;
+  killerFaction?: string;
+  victim?: string;
+  victimSteamId?: string;
+  victimFaction?: string;
+  weapon?: string;
+  cause?: string;
+  /** 击杀分类：infantry / vehicle / buildable / other（由 cause 前缀判定） */
+  killClass?: string;
+  /** 是否「过远击杀」（来自 contextTags 的 too-far 标签，由 hub 端判定） */
+  tooFar?: boolean;
+  headshot?: boolean;
+  hitPart?: string;
+  suicide?: boolean;
+  note?: string;
+  raw?: unknown;
+}
+
+export interface PlayerRow {
+  steam_id: string;
+  name: string;
+  faction: string | null;
+  karma: number;
+  fired_rules: string | null;
+  rename_deducted: number | null;
+  vac_banned: number;
+  vac_ban_count: number;
+  days_since_last_ban: number | null;
+  community_banned: number;
+  vac_checked_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface StatsRow {
+  steam_id: string;
+  kills: number;
+  deaths: number;
+  headshots: number;
+  headshot_percent: number;
+  kill_death_ratio: number;
+  too_far_kills: number;
+  last_kill_at: string | null;
+  updated_at: string;
+}
+
+// 判定规则使用的玩家上下文
+export interface PlayerContext {
+  steamId: string;
+  name: string;
+  kills: number;
+  deaths: number;
+  headshots: number;
+  headshotPercent: number; // 0-100
+  killDeathRatio: number;
+  tooFarKills: number; // 「过远击杀」次数
+  renameCount: number; // 窗口内改名次数
+  vacBanned: boolean;
+  vacBanCount: number;
+}
+
+export interface RuleHit {
+  ruleId: string;
+  label: string;
+  amount: number;
+  reason: string;
+}
+
+export interface Evaluation {
+  hits: RuleHit[];
+  total: number;
+}

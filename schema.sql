@@ -1,0 +1,117 @@
+-- Wardogs anti-cheat (D1 = SQLite)
+-- 业力(karma)系统：玩家初始 100 业力，命中规则扣分，扣到 0 就进踢出队列。
+-- 字段尽量预留，真实数据格式拿到后再删减。
+
+-- 1) 原始请求捕获（学习格式用，稳定后可关掉）
+CREATE TABLE IF NOT EXISTS raw_events (
+  id      INTEGER PRIMARY KEY AUTOINCREMENT,
+  at      TEXT NOT NULL DEFAULT (datetime('now')),
+  method  TEXT,
+  path    TEXT,
+  headers TEXT,
+  body    TEXT,
+  parsed  TEXT
+);
+
+-- 2) 归一化击杀记录
+CREATE TABLE IF NOT EXISTS kills (
+  id              INTEGER PRIMARY KEY AUTOINCREMENT,
+  at              TEXT NOT NULL,
+  match_id        TEXT,
+  match_seconds   INTEGER,
+  server_id       TEXT,
+  server_name     TEXT,
+  map             TEXT,
+  killer          TEXT,
+  killer_steam_id TEXT,
+  killer_faction  TEXT,
+  victim          TEXT,
+  victim_steam_id TEXT,
+  victim_faction  TEXT,
+  weapon          TEXT,
+  cause           TEXT,
+  kill_class      TEXT,
+  too_far         INTEGER DEFAULT 0,
+  headshot        INTEGER DEFAULT 0,
+  hit_part        TEXT,
+  suicide         INTEGER DEFAULT 0,
+  note            TEXT,
+  raw             TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_kills_killer ON kills(killer_steam_id, at);
+CREATE INDEX IF NOT EXISTS idx_kills_victim ON kills(victim_steam_id, at);
+CREATE INDEX IF NOT EXISTS idx_kills_match  ON kills(match_id);
+
+-- 3) 玩家主表（含业力 + Steam VAC 信息）
+CREATE TABLE IF NOT EXISTS players (
+  steam_id           TEXT PRIMARY KEY,
+  name               TEXT,
+  faction            TEXT,
+  karma              REAL NOT NULL DEFAULT 100,
+  fired_rules        TEXT DEFAULT '',
+  rename_deducted    INTEGER DEFAULT 0,
+  vac_banned         INTEGER DEFAULT 0,
+  vac_ban_count      INTEGER DEFAULT 0,
+  days_since_last_ban INTEGER,
+  community_banned   INTEGER DEFAULT 0,
+  vac_checked_at     TEXT,
+  created_at         TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at         TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- 4) 玩家聚合统计
+CREATE TABLE IF NOT EXISTS player_stats (
+  steam_id          TEXT PRIMARY KEY,
+  kills             INTEGER NOT NULL DEFAULT 0,
+  deaths            INTEGER NOT NULL DEFAULT 0,
+  headshots         INTEGER NOT NULL DEFAULT 0,
+  headshot_percent  REAL    NOT NULL DEFAULT 0,
+  kill_death_ratio  REAL    NOT NULL DEFAULT 0,
+  too_far_kills     INTEGER NOT NULL DEFAULT 0,
+  last_kill_at      TEXT,
+  updated_at        TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- 5) 改名记录（同 steamid 频繁改名检测）
+CREATE TABLE IF NOT EXISTS name_changes (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  steam_id      TEXT,
+  name          TEXT,
+  previous_name TEXT,
+  match_id      TEXT,
+  at            TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_name_changes ON name_changes(steam_id, at);
+
+-- 6) 业力扣分审计
+CREATE TABLE IF NOT EXISTS karma_events (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  at         TEXT NOT NULL DEFAULT (datetime('now')),
+  steam_id   TEXT,
+  name       TEXT,
+  rule_id    TEXT,
+  rule_label TEXT,
+  amount     REAL,
+  reason     TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_karma_events ON karma_events(steam_id, at);
+
+-- 7) 踢出/封禁动作队列
+CREATE TABLE IF NOT EXISTS actions (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  at          TEXT NOT NULL DEFAULT (datetime('now')),
+  steam_id    TEXT,
+  name        TEXT,
+  action      TEXT NOT NULL DEFAULT 'kick',
+  reason      TEXT,
+  status      TEXT NOT NULL DEFAULT 'pending',
+  executed_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_actions_status ON actions(status);
+
+-- 8) 运行时标记（如 server_full 满人开关）
+CREATE TABLE IF NOT EXISTS flags (
+  key        TEXT PRIMARY KEY,
+  value      TEXT,
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);

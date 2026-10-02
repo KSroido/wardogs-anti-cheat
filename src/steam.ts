@@ -1,0 +1,60 @@
+// Steam Web API：查询 VAC 封禁状态（需要 STEAM_API_KEY）
+
+import { CONFIG } from "./config";
+
+export interface SteamBanInfo {
+  vacBanned: boolean;
+  vacBanCount: number;
+  daysSinceLastBan: number;
+  communityBanned: boolean;
+}
+
+const EMPTY: SteamBanInfo = { vacBanned: false, vacBanCount: 0, daysSinceLastBan: 0, communityBanned: false };
+
+const cache = new Map<string, { at: number; info: SteamBanInfo }>();
+
+export async function getSteamBans(
+  steamApiKey: string | undefined,
+  steamIds: string[]
+): Promise<Map<string, SteamBanInfo>> {
+  const out = new Map<string, SteamBanInfo>();
+  const missing: string[] = [];
+  const now = Date.now();
+
+  for (const id of steamIds) {
+    const hit = cache.get(id);
+    if (hit && now - hit.at < CONFIG.vacCacheTtlMs) out.set(id, hit.info);
+    else missing.push(id);
+  }
+
+  if (missing.length && steamApiKey) {
+    const url =
+      "https://api.steampowered.com/ISteamUser/GetPlayerBans/v1/?key=" +
+      encodeURIComponent(steamApiKey) +
+      "&steamids=" +
+      missing.map(encodeURIComponent).join(",");
+    try {
+      const res = await fetch(url);
+      if (res.ok) {
+        const data = (await res.json()) as { players?: Array<Record<string, unknown>> };
+        for (const p of data.players ?? []) {
+          const id = String(p.SteamId ?? "");
+          if (!id) continue;
+          const info: SteamBanInfo = {
+            vacBanned: !!p.VACBanned,
+            vacBanCount: Number(p.NumberOfVACBans) || 0,
+            daysSinceLastBan: Number(p.DaysSinceLastBan) || 0,
+            communityBanned: !!p.CommunityBanned
+          };
+          out.set(id, info);
+          cache.set(id, { at: now, info });
+        }
+      }
+    } catch {
+      // Steam 不可达时静默降级，不阻断主流程
+    }
+  }
+
+  for (const id of missing) if (!out.has(id)) out.set(id, EMPTY);
+  return out;
+}

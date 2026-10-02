@@ -1,0 +1,57 @@
+// 通用小工具
+
+/** 兼容 camelCase / PascalCase 双字段读取（Nightwatch 前端就是这么读的） */
+export function pick<T>(obj: unknown, camel: string, pascal: string, fallback: T): T {
+  if (obj == null || typeof obj !== "object") return fallback;
+  const o = obj as Record<string, unknown>;
+  const c = o[camel];
+  const p = o[pascal];
+  if (c !== undefined && c !== null && c !== "") return c as T;
+  if (p !== undefined && p !== null && p !== "") return p as T;
+  return fallback;
+}
+
+export function nowIso(): string {
+  return new Date().toISOString();
+}
+
+/** 判断 contextTags 里是否命中任一关键字（忽略大小写） */
+export function hasAnyTag(tags: unknown, keywords: string[]): boolean {
+  if (!Array.isArray(tags)) return false;
+  const lower = keywords.map((k) => k.toLowerCase());
+  return tags.some((t) => {
+    if (typeof t !== "string") return false;
+    const s = t.toLowerCase();
+    return lower.some((k) => s.includes(k));
+  });
+}
+
+/** 按 cause 前缀给击杀分类：infantry / vehicle / buildable / other */
+export function classifyCause(cause: string): string {
+  const c = (cause || "").toLowerCase();
+  if (c.startsWith("id.vehicle.") || c.startsWith("vehicle.variant.")) return "vehicle";
+  if (c.startsWith("id.item.") || c.startsWith("id.buildtool.")) return "infantry";
+  if (c.startsWith("id.buildable.")) return "buildable";
+  return "other";
+}
+
+export function json(data: unknown, status = 200): Response {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { "content-type": "application/json; charset=utf-8" }
+  });
+}
+
+/** 后台查询接口鉴权：配置了 ADMIN_TOKEN 才校验，否则放行（仅开发期） */
+export function authorized(request: Request, env: { ADMIN_TOKEN?: string }): boolean {
+  if (!env.ADMIN_TOKEN) return true;
+  const h = request.headers.get("Authorization") || "";
+  return h === `Bearer ${env.ADMIN_TOKEN}`;
+}
+
+/** 转发请求鉴权：配置了 FORWARD_TOKEN 才校验，否则放行（仅开发期） */
+export function forwardAuthorized(request: Request, env: { FORWARD_TOKEN?: string }): boolean {
+  if (!env.FORWARD_TOKEN) return true;
+  const h = request.headers.get("Authorization") || "";
+  return h === `Bearer ${env.FORWARD_TOKEN}`;
+}

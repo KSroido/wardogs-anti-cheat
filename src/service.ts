@@ -1,0 +1,258 @@
+// 事件处理编排：接收转发 → 归一化 → 落库 → 聚合 → 判定扣业力 → 可能踢出
+
+import { CONFIG } from "./config";
+import * as db from "./db";
+import { banAndAnnounce } from "./rcon";
+import { evaluateRules } from "./rules";
+import { getSteamBans } from "./steam";
+import type { Env, KillEvent, PlayerContext, RuleHit } from "./types";
+import { classifyCause, hasAnyTag, json, pick } from "./util";
+
+type AnyObj = Record<string, unknown>;
+
+/** 兼容多种回传包裹：数组 / {serverId,serverName,events:[...]} / {items:[...]} / 单个对象 */
+function normalizeEvents(parsed: unknown): AnyObj[] {
+  if (Array.isArray(parsed)) return parsed.filter((o): o is AnyObj => o != null && typeof o === "object");
+  if (parsed && typeof parsed === "object") {
+    const o = parsed as AnyObj;
+    for (const key of ["events", "items", "data", "kills", "rows"]) {
+      const v = o[key];
+      if (Array.isArray(v)) {
+        // 真实转发格式：serverId/serverName 在外层，继承到每条事件
+        const wrapper = {
+          serverId: pick<string>(o, "serverId", "ServerId", ""),
+          serverName: pick<string>(o, "serverName", "ServerName", "")
+        };
+        return v
+          .filter((e): e is AnyObj => e != null && typeof e === "object")
+          .map((e) => ({
+            ...e,
+            serverId: (e as AnyObj).serverId || wrapper.serverId,
+            serverName: (e as AnyObj).serverName || wrapper.serverName
+          }));
+      }
+    }
+    return [o];
+  }
+  return [];
+}
+
+function isKillLike(o: AnyObj): boolean {
+  const type = pick<string>(o, "type", "Type", "");
+  if (type) return /kill/i.test(type) || /suicide/i.test(type);
+  return !!(
+    pick<string>(o, "killerName", "KillerName", "") ||
+    pick<string>(o, "killerSteamId", "KillerSteamId", "") ||
+    pick<string>(o, "victimName", "VictimName", "") ||
+    pick<string>(o, "victimSteamId", "VictimSteamId", "") ||
+    pick<string>(o, "cause", "Cause", "")
+  );
+}
+
+function toKill(o: AnyObj): KillEvent {
+  const tags = pick<unknown[]>(o, "contextTags", "ContextTags", []);
+  const cause = pick<string>(o, "cause", "Cause", "");
+  const killerId = pick<string>(o, "killerSteamId", "KillerSteamId", "");
+  const victimId = pick<string>(o, "victimSteamId", "VictimSteamId", "");
+  return {
+    at: "",
+    matchSeconds: pick<number>(o, "eventTime", "EventTime", 0),
+    matchId: pick<string>(o, "matchId", "MatchId", ""),
+    serverId: pick<string>(o, "serverId", "ServerId", ""),
+    serverName: pick<string>(o, "serverName", "ServerName", ""),
+    map: pick<string>(o, "mapName", "MapName", ""),
+    killer: pick<string>(o, "killerName", "KillerName", ""),
+    killerSteamId: killerId,
+    killerFaction: pick<string>(o, "killerFaction", "KillerFaction", ""),
+    victim: pick<string>(o, "victimName", "VictimName", ""),
+    victimSteamId: victimId,
+    victimFaction: pick<string>(o, "victimFaction", "VictimFaction", ""),
+    weapon: cause,
+    cause,
+    killClass: classifyCause(cause),
+    tooFar: hasAnyTag(tags, CONFIG.tooFarTagKeywords),
+    headshot: hasAnyTag(tags, ["headshot"]),
+    hitPart: "",
+    suicide: hasAnyTag(tags, ["suicide"]) || (!!killerId && killerId === victimId),
+    note: "",
+    raw: o
+  };
+}
+
+export async function ingest(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+  const body = await request.text();
+  let parsed: unknown = null;
+  try {
+    parsed = JSON.parse(body);
+  } catch {
+    /* 非 JSON 也照常捕获 */
+  }
+
+  const path = new URL(request.url).pathname;
+  const headerObj: Record<string, string> = {};
+  request.headers.forEach((value, key) => {
+    headerObj[key] = value;
+  });
+  await db.insertRawEvent(env.DB, request.method, path, JSON.stringify(headerObj), body, parsed);
+
+  if (parsed == null) return json({ ok: true, processed: 0 });
+
+  const events = normalizeEvents(parsed);
+  for (const ev of events) {
+    if (isKillLike(ev)) {
+      await processKill(env, ctx, toKill(ev));
+    }
+    // TODO: 后续可扩展 join/leave/rename 等其它事件类型
+  }
+
+  return json({ ok: true, processed: events.length });
+}
+
+async function maybeResetMatch(env: Env, newMatchId: string): Promise<void> {
+  const current = await db.getFlag(env.DB, "current_match");
+  if (current === newMatchId) return;
+  await db.resetMatch(env.DB);
+  await db.setFlag(env.DB, "current_match", newMatchId);
+}
+
+async function processKill(env: Env, ctx: ExecutionContext, k: KillEvent): Promise<void> {
+  // 每局重置：matchId 变化时重置所有玩家业力与统计
+  if (k.matchId) {
+    await maybeResetMatch(env, k.matchId);
+  }
+
+  const at = k.at || new Date().toISOString();
+  const killerId = k.killerSteamId || "";
+  const victimId = k.victimSteamId || "";
+  const headshot = !!k.headshot;
+  const tooFar = !!k.tooFar;
+
+  // 1) 建玩家（只建不更名；改名检测由每分钟的玩家列表轮询负责）
+  const participants = [
+    { id: killerId, name: k.killer || "", faction: k.killerFaction || "" },
+    { id: victimId, name: k.victim || "", faction: k.victimFaction || "" }
+  ].filter((p) => p.id);
+
+  for (const p of participants) {
+    await db.ensurePlayer(env.DB, p.id, p.name, p.faction);
+  }
+
+  // 2) 归一化击杀落库
+  if (killerId || victimId) {
+    await db.insertKill(env.DB, k, at);
+  }
+
+  // 3) 更新聚合统计
+  if (killerId) {
+    await db.addKill(env.DB, killerId, headshot, tooFar, at);
+  }
+  if (victimId && victimId !== killerId) {
+    await db.addDeath(env.DB, victimId);
+  } else if (killerId && (k.suicide || killerId === victimId)) {
+    await db.addDeath(env.DB, killerId);
+  }
+
+  // 4) 对击杀者做判定扣业力（后台做 VAC 查询，已缓存）
+  if (killerId) {
+    await evaluatePlayer(env, ctx, killerId);
+  }
+}
+
+async function evaluatePlayer(env: Env, ctx: ExecutionContext, steamId: string): Promise<void> {
+  // 满人（人数 > 阈值）时才判定；server_full flag 由每分钟 cron 更新
+  const full = (await db.getFlag(env.DB, "server_full")) === "1";
+  if (!full) return;
+
+  const player = await db.getPlayer(env.DB, steamId);
+  const stats = await db.getStats(env.DB, steamId);
+  if (!player) return;
+
+  // VAC：新玩家或超过重查间隔才查 Steam
+  let vacBanned = !!player.vac_banned;
+  let vacBanCount = player.vac_ban_count;
+  const lastCheck = player.vac_checked_at ? Date.parse(player.vac_checked_at) : 0;
+  if (!player.vac_checked_at || Date.now() - lastCheck > CONFIG.vacRecheckMs) {
+    const bans = await getSteamBans(env.STEAM_API_KEY, [steamId]);
+    const info = bans.get(steamId);
+    if (info) {
+      vacBanned = info.vacBanned;
+      vacBanCount = info.vacBanCount;
+      await db.setVac(env.DB, steamId, info);
+    }
+  }
+
+  const renameCount = await db.countRenames(env.DB, steamId, CONFIG.renameWindowMinutes);
+
+  const ctx2: PlayerContext = {
+    steamId,
+    name: player.name,
+    kills: stats?.kills ?? 0,
+    deaths: stats?.deaths ?? 0,
+    headshots: stats?.headshots ?? 0,
+    headshotPercent: stats?.headshot_percent ?? 0,
+    killDeathRatio: stats?.kill_death_ratio ?? 0,
+    tooFarKills: stats?.too_far_kills ?? 0,
+    renameCount,
+    vacBanned,
+    vacBanCount
+  };
+
+  const res = evaluateRules(ctx2);
+  // 每个规则本局只扣一次（改名规则除外，它按 3 次一组叠加）
+  const fired = new Set((player.fired_rules || "").split(",").filter(Boolean));
+  const hits: RuleHit[] = [];
+  let renameNewGroups = 0;
+  for (const h of res.hits) {
+    if (h.ruleId === "frequent_rename") {
+      const groups = Math.floor(renameCount / CONFIG.renameCountThreshold);
+      const newGroups = Math.max(0, groups - (player.rename_deducted || 0));
+      if (newGroups > 0) {
+        hits.push({ ...h, amount: newGroups * CONFIG.renameAmount });
+        renameNewGroups = groups;
+      }
+    } else if (!fired.has(h.ruleId)) {
+      hits.push(h);
+    }
+  }
+
+  if (hits.length > 0) {
+    const total = hits.reduce((s, h) => s + h.amount, 0);
+    const karma = await db.applyKarma(env.DB, steamId, player.name, hits, total);
+    const oneShotIds = hits.filter((h) => h.ruleId !== "frequent_rename").map((h) => h.ruleId);
+    if (oneShotIds.length > 0) await db.markRulesFired(env.DB, steamId, oneShotIds);
+    if (renameNewGroups > 0) await db.setRenameDeducted(env.DB, steamId, renameNewGroups);
+    if (karma <= CONFIG.kickThreshold) {
+      // 封禁理由：列出具体触发的规则 + 数值
+      const reason = hits.map((h) => `${h.label}: ${h.reason}`).join("; ");
+      const queued = await db.queueKick(env.DB, steamId, player.name, reason);
+      if (queued) {
+        ctx.waitUntil(enforceBan(env, steamId, player.name, reason));
+      }
+    }
+  }
+}
+
+async function enforceBan(env: Env, steamId: string, name: string, reason: string): Promise<void> {
+  const r = await banAndAnnounce(env, name, steamId, reason);
+  if (r.ban.ok) {
+    await db.markActionExecuted(env.DB, steamId);
+  }
+  await notifyBan(env, name, steamId, reason, r.message);
+  console.log(`[ban] ${name} (${steamId}) reason=${reason} -> ${JSON.stringify(r)}`);
+}
+
+async function notifyBan(env: Env, name: string, steamId: string, reason: string, message: string): Promise<void> {
+  if (!env.NOTIFY_WEBHOOK) return;
+  try {
+    await fetch(env.NOTIFY_WEBHOOK, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        content: `⚠️ 反作弊封禁\n${message}\nsteamId: ${steamId}\n触发规则: ${reason}`,
+        username: "Wardogs反作弊"
+      })
+    });
+  } catch {
+    /* 通知失败不阻断 */
+  }
+}

@@ -1,0 +1,51 @@
+# Nightwatch 工作台 API 说明
+
+> 反作弊 Worker 通过 `src/rcon.ts` 调用 **Nightwatch 工作台 API**（`nightwatch.wardogshub.net`），
+> 而非直连游戏服 RCON。原因：游戏服 RCON 的 IP 会被 Cloudflare Worker
+> 出站拦截（`error 1003`），而 Nightwatch 走域名、后端本来就能连游戏服。
+
+## 鉴权（登录拿 JWT）
+
+1. `POST /api/identity/login`，body `{ userName, password }`，返回 `accessToken`（JWT，24h 有效）+ `expiresAt`。
+2. 之后所有请求带 `Authorization: Bearer <JWT>`。
+3. Worker 把 JWT + 过期时间缓存到 D1 `flags`（`nw_token` / `nw_token_expires`），过期自动重新登录。
+
+```jsonc
+// POST /api/identity/login
+{ "userName": "...", "password": "..." }
+// → { "accessToken": "eyJ...", "expiresAt": "2026-10-02T12:18:44.7+00:00", ... }
+```
+
+## 接口清单（都需 JWT）
+
+| 方法/路径 | 说明 |
+| --- | --- |
+| `GET /api/WardogsServer` | 服务器列表（拿 serverId） |
+| `GET /api/servers/{serverId}/status` | 服务器状态（含 `players.current` 人数） |
+| `GET /api/servers/{serverId}/players` | 玩家列表（steamid↔用户名映射） |
+| `POST /api/servers/{serverId}/bans` | 封禁，body `{ steamId, reason }`（**可封离线玩家**） |
+| `DELETE /api/servers/{serverId}/bans/{steamId}` | 解封 |
+| `POST /api/servers/{serverId}/broadcast` | 全服公告，body `{ message }` |
+| `POST /api/servers/{serverId}/players/{steamId}/kick` | 踢人 |
+
+> `createBan` 还支持 `expiresAtUtc`（临时封禁）和 `playerName`；离线玩家也能封，记录后下次进服生效。
+
+## 我们的封装（src/rcon.ts）
+
+| 函数 | 用途 |
+| --- | --- |
+| `getStatus(env)` | 服务器状态（满人判断） |
+| `getPlayers(env)` | 玩家列表（改名检测） |
+| `banPlayer(env, steamId, reason)` | 永久封禁单玩家 |
+| `broadcast(env, message)` | 全服公告 |
+| `unban(env, steamId)` | 解封 |
+| `banAndAnnounce(env, name, steamId, reason)` | **封禁 + 公告**（作弊封禁后广播） |
+
+封禁后公告文案：`<name>因疑似作弊被永久封禁, 申诉请加Q群`
+
+## 密钥
+
+| 名称 | 说明 |
+| --- | --- |
+| `NIGHTWATCH_USERNAME` | Nightwatch 工作台用户名 |
+| `NIGHTWATCH_PASSWORD` | Nightwatch 工作台密码 |
