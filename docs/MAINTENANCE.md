@@ -109,7 +109,7 @@ interface Rule {
 | 每局重置 | `service.ts` `maybeResetMatch` | `matchId` 变化时重置所有玩家 karma + 统计 + 已扣规则 |
 | VAC 检测 | `steam.ts` + `service.ts` | 新玩家或超 24h 查 Steam，有 VAC 历史扣 `vacHistoryAmount` |
 | 改名检测 | `jobs.ts` | 每分钟轮询 `/players`，同 steamId 换名记入 `name_changes` |
-| 欢迎播报 | `jobs.ts` `welcomeJob` | 老板名单：入场/重进/每局新开时播报「欢迎老板 xxx 加入对局」 |
+| 欢迎播报 | `jobs.ts` `welcomeJob` | 赞助商名单：入场/重进/每局新开时播报「欢迎赞助商 xxx 进入游戏~」 |
 | 封禁+公告 | `service.ts` `enforceBan` | 业力归零 → `POST /bans` 封禁 + `POST /broadcast` 全图公告 |
 | 错误日志 | `index.ts` + `db.ts` `logError` | fetch/cron 异常写进 D1 `worker_errors` 表 |
 

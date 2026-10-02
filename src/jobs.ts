@@ -50,7 +50,7 @@ async function welcomeJob(env: Env, list: Array<{ steamId: string; name: string;
     if (!currentOnline.has(id)) continue;
     const joined = !prevOnline.has(id); // 加入（上一轮不在线，这一轮在线）
     if (joined || isNewMatch) {
-      await broadcast(env, `欢迎老板 ${nameMap.get(id) || id} 加入对局`);
+      await broadcast(env, `欢迎赞助商 ${nameMap.get(id) || id} 进入游戏~`);
     }
   }
 
