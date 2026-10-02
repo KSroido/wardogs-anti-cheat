@@ -74,6 +74,20 @@ export const RULES: Rule[] = [
             reason: `${c.kills} kills / HS ${c.headshotPercent.toFixed(1)}%`
           }
         : { hit: false, amount: 0, reason: "" }
+  },
+  {
+    id: "kd_hs_combo",
+    label: "疑似作弊",
+    evaluate: (c) =>
+      c.kills > CONFIG.kickMinKills &&
+      c.killDeathRatio >= CONFIG.kickMinKd &&
+      c.headshotPercent >= CONFIG.kickMinHeadshotPercent
+        ? {
+            hit: true,
+            amount: CONFIG.kickAmount,
+            reason: `kills ${c.kills} / K/D ${c.killDeathRatio.toFixed(2)} / HS ${c.headshotPercent.toFixed(1)}%`
+          }
+        : { hit: false, amount: 0, reason: "" }
   }
 ];
 

@@ -83,8 +83,9 @@ docs/MAINTENANCE.md  维护指南（config/规则/部署/密钥，改代码先�
 | `vac_history` | Steam 有 VAC 历史（`NumberOfVACBans > 0`） | 20 |
 | `too_far_kill` | 有过远击杀（hub 打标） | 20 |
 | `headshot_rate_high` | 爆头率 > 60% **且击杀 ≥ 15** | 100 |
-| `kd_high` | K/D > 5（≥13 杀）**且爆头率 > 30%**（排除载具玩家） | 25 |
+| `kd_high` | K/D > 20（≥13 杀）**且爆头率 > 30%**（排除载具玩家） | 20 |
 | `kills_high` | 击杀 > 30 **且爆头率 > 55%**（排除载具玩家） | 20 |
+| `kd_hs_combo` | 击杀 > 12 且 K/D ≥ 10 且爆头率 ≥ 10%（**疑似作弊**） | 100（直接踢） |
 
 - 求值语义见 `config.ts` 的 `ruleSemantics`（`all` 累加 / `short-circuit` 短路）。
 - 阈值/扣分/关键字都在 `config.ts` 与 `rules.ts`，直接改数字即可。

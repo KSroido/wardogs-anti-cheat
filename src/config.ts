@@ -41,6 +41,12 @@ export const CONFIG = {
   killsHighAmount: 20,
   killsMinHeadshotPercent: 55,
 
+  // 直接踢规则：击杀 > kickMinKills 且 K/D >= kickMinKd 且爆头率 >= kickMinHeadshotPercent（疑似作弊）
+  kickMinKills: 12,
+  kickMinKd: 10,
+  kickMinHeadshotPercent: 10,
+  kickAmount: 100,
+
   /** 服务器「满人」判定阈值：当前玩家数 > 该值才开启检测（由每分钟 cron 更新 server_full flag） */
   serverFullThreshold: 95,
 
