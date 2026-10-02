@@ -29,7 +29,11 @@ export async function runMinuteJob(env: Env): Promise<void> {
   }
 }
 
-/** 欢迎播报：老板名单里的玩家，进入对局或每局新开时播报一次（不重复） */
+/**
+ * 欢迎播报：老板名单里的玩家。
+ * - 每次加入/重进（离线→在线）都播报
+ * - 每局新开（matchId 变化）时，仍在线的老板也播报一次
+ */
 async function welcomeJob(env: Env, list: Array<{ steamId: string; name: string; faction: string }>): Promise<void> {
   if (CONFIG.welcomeList.length === 0) return;
   const currentMatch = await db.getFlag(env.DB, "current_match");
