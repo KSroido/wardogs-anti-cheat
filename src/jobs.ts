@@ -35,6 +35,7 @@ export async function runMinuteJob(env: Env): Promise<void> {
  * - 每局新开（matchId 变化）时，仍在线的老板也播报一次
  */
 async function welcomeJob(env: Env, list: Array<{ steamId: string; name: string; faction: string }>): Promise<void> {
+  if (!CONFIG.welcomeEnabled) return; // 暂停开关
   if (CONFIG.welcomeList.length === 0) return;
   const currentMatch = await db.getFlag(env.DB, "current_match");
   if (!currentMatch) return; // 还没有对局信息（还没击杀），跳过
