@@ -38,7 +38,7 @@ async function resolveOnline(env: Env, res: RconResult): Promise<Map<string, str
 }
 
 export function welcomeText(name: string): string {
-  return `欢迎赞助商 ${name} 进入游戏~`;
+  return `欢迎赞助商 ${name} 进入游戏喵~`;
 }
 
 /**
