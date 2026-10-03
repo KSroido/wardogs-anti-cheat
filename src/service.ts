@@ -162,9 +162,6 @@ async function processKill(env: Env, ctx: ExecutionContext, k: KillEvent): Promi
 }
 
 async function evaluatePlayer(env: Env, ctx: ExecutionContext, steamId: string): Promise<void> {
-  // 高手白名单：完全跳过判定（不扣业力、不封禁），放最前面省掉后面的查询
-  if (CONFIG.whitelist.includes(steamId)) return;
-
   // 满人（人数 > 阈值）时才判定；server_full flag 由每分钟 cron 更新
   const full = (await db.getFlag(env.DB, "server_full")) === "1";
   if (!full) return;

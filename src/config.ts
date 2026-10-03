@@ -55,8 +55,10 @@ export const CONFIG = {
   /** 服务器「满人」判定阈值：当前玩家数 > 该值才开启检测（由每分钟 cron 更新 server_full flag） */
   serverFullThreshold: 95,
 
-  /** 高手白名单：名单内的 steamId 完全跳过判定，永不扣业力、永不封禁（改名/VAC 同样不扣） */
+  /** 高手白名单：名单内的 steamId 初始业力用 whitelistKarma（更高），但**规则照常判定** */
   whitelist: ["76561198074392042"], // Kinja
+  /** 白名单玩家的初始/每局重置业力（比普通玩家多 whitelistKarma - initialKarma 的缓冲） */
+  whitelistKarma: 150,
 
   /** 欢迎播报开关：false=暂停，true=开启 */
   welcomeEnabled: true,
@@ -64,3 +66,8 @@ export const CONFIG = {
   /** 欢迎播报列表（赞助商名单）：这些人进入对局/新局时播报「欢迎赞助商 xxx 进入游戏~」 */
   welcomeList: ["76561198242579804", "76561198144091246", "76561198995860944", "76561198438733793", "76561198277726099"]
 };
+
+/** 取玩家的初始/重置业力：白名单内用 whitelistKarma，其他人用 initialKarma */
+export function initialKarmaFor(steamId: string): number {
+  return CONFIG.whitelist.includes(steamId) ? CONFIG.whitelistKarma : CONFIG.initialKarma;
+}

@@ -63,7 +63,8 @@ src/
 | `suspectMinKills` / `suspectMinKd` / `suspectMinHeadshotPercent` | 10 / 10 / 15 | 轻度疑似作弊阈值（击杀≥ 且 K/D≥ 且 爆头率≥） |
 | `suspectAmount` | 50 | 轻度疑似作弊扣分 |
 | `serverFullThreshold` | 95 | 满人判定：当前玩家数 > 该值才开启检测 |
-| `whitelist` | 1 个 steamId | 高手白名单：名单内完全跳过判定，永不扣业力/封禁（改名、VAC 也不扣）。加人只动这里 |
+| `whitelist` | 1 个 steamId | 高手白名单：名单内**规则照常判定**，只是初始/重置业力用 `whitelistKarma`。加人只动这里 |
+| `whitelistKarma` | 150 | 白名单玩家的业力（普通玩家 100） |
 | `welcomeEnabled` | `true` | 赞助商欢迎播报总开关 |
 | `welcomeList` | 5 个 steamId | 欢迎播报名单（赞助商） |
 

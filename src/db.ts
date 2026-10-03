@@ -1,5 +1,6 @@
 // D1 数据访问层（所有 SQL 集中在这里）
 
+import { CONFIG, initialKarmaFor } from "./config";
 import type { KillEvent, PlayerRow, RuleHit, StatsRow } from "./types";
 import { nowIso } from "./util";
 
@@ -63,10 +64,10 @@ export async function ensurePlayer(
 ): Promise<PlayerRow> {
   await d1
     .prepare(
-      `INSERT INTO players (steam_id, name, faction, karma) VALUES (?, ?, ?, 100)
+      `INSERT INTO players (steam_id, name, faction, karma) VALUES (?, ?, ?, ?)
        ON CONFLICT(steam_id) DO NOTHING`
     )
-    .bind(steamId, name || "", faction || "")
+    .bind(steamId, name || "", faction || "", initialKarmaFor(steamId))
     .run();
   return (await d1.prepare(`SELECT * FROM players WHERE steam_id = ?`).bind(steamId).first()) as PlayerRow;
 }
@@ -257,7 +258,14 @@ export async function logError(d1: D1Database, source: string, message: string):
 
 /** 每局重置：重置所有玩家业力 + 清空本局已扣规则/改名组数/统计/改名（VAC 等终身信息保留） */
 export async function resetMatch(d1: D1Database): Promise<void> {
-  await d1.prepare(`UPDATE players SET karma = 100, fired_rules = '', rename_deducted = 0`).run();
+  await d1
+    .prepare(`UPDATE players SET karma = ?, fired_rules = '', rename_deducted = 0`)
+    .bind(CONFIG.initialKarma)
+    .run();
+  // 白名单玩家单独抬到 whitelistKarma（规则照常判定，只是缓冲更厚）
+  for (const id of CONFIG.whitelist) {
+    await d1.prepare(`UPDATE players SET karma = ? WHERE steam_id = ?`).bind(CONFIG.whitelistKarma, id).run();
+  }
   await d1.prepare(`DELETE FROM player_stats`).run();
   await d1.prepare(`DELETE FROM name_changes`).run();
 }
