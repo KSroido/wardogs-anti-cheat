@@ -61,6 +61,11 @@ export const CONFIG = {
   /** 白名单玩家的初始/每局重置业力（比普通玩家多 whitelistKarma - initialKarma 的缓冲） */
   whitelistKarma: 150,
 
+  /** 封禁理由（ban reason）末尾统一追加的申诉提示；留空则不追加 */
+  banReasonSuffix: "申诉请加群",
+  /** 封禁理由最大字符数（含后缀）。超长时截断规则明细，保证后缀一定保留 */
+  banReasonMaxLength: 160,
+
   /** 欢迎播报开关：false=暂停，true=开启 */
   welcomeEnabled: true,
 

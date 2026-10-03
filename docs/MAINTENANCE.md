@@ -74,7 +74,8 @@ src/
 | `whitelist` | 1 个 steamId | 高手白名单：名单内**规则照常判定**，只是初始/重置业力用 `whitelistKarma`。加人只动这里 |
 | `whitelistKarma` | 150 | 白名单玩家的业力（普通玩家 100） |
 | `welcomeEnabled` | `true` | 赞助商欢迎播报总开关 |
-| `welcomeList` | 5 个 steamId | 欢迎播报名单（赞助商） |
+| `banReasonSuffix` | `"申诉请加群"` | 封禁理由末尾统一追加的申诉提示（可留空不追加） |
+| `banReasonMaxLength` | `160` | 封禁理由最大字符数（含后缀），超长时截断中间规则明细，**保证后缀一定保留** |
 
 > 改完 `config.ts` 后，执行 `npm run deploy` 生效。
 

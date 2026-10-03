@@ -2,6 +2,7 @@
 // 走 nightwatch.wardogshub.net 域名（Cloudflare Worker 可访问），JWT 鉴权，能封离线玩家。
 // 接口文档见 docs/RCON.md
 
+import { CONFIG } from "./config";
 import * as db from "./db";
 import type { Env } from "./types";
 
@@ -97,11 +98,28 @@ export async function getPlayers(env: Env): Promise<RconResult> {
   return nwRequest(env, "/api/servers/" + encodeURIComponent(id) + "/players", "GET");
 }
 
+/**
+ * 给封禁理由追加末尾申诉提示。
+ * 超长时截断规则明细（末尾加 ...），保证申诉提示一定完整保留在结尾。
+ */
+function withAppealNote(reason: string): string {
+  const suffix = CONFIG.banReasonSuffix.trim();
+  if (!suffix) return reason;
+  const head = reason.trim();
+  // 预留「分隔符 + 后缀」的空间
+  const room = CONFIG.banReasonMaxLength - suffix.length - 3;
+  const trimmed = head.length > room ? head.slice(0, Math.max(0, room)).trimEnd() + "..." : head;
+  return `${trimmed} | ${suffix}`;
+}
+
 /** 封禁单玩家（可封离线）：POST /api/servers/{id}/bans { steamId, reason } */
 export async function banPlayer(env: Env, steamId: string, reason: string): Promise<RconResult> {
   const id = await getServerId(env);
   if (!id) return { ok: false, status: 0, data: { error: "no server id" } };
-  return nwRequest(env, "/api/servers/" + encodeURIComponent(id) + "/bans", "POST", { steamId, reason });
+  return nwRequest(env, "/api/servers/" + encodeURIComponent(id) + "/bans", "POST", {
+    steamId,
+    reason: withAppealNote(reason)
+  });
 }
 
 /** 全服公告：POST /api/servers/{id}/broadcast { message } */
