@@ -80,6 +80,13 @@ export const CONFIG = {
 
   /** 进服私聊开关：false=暂停，true=开启 */
   joinMessageEnabled: true,
+  /**
+   * 触发私聊的日志事件类型（不用 join）：
+   *   team   = 游戏加载后选队（Nightwatch UI 显示为 Picked）
+   *   switch = 换边
+   * 两者合计覆盖「每次加载完 + 换边」。每个事件每局只发一次（按事件 id 去重）。
+   */
+  joinEventKinds: ["team", "switch"],
   /** 进服私聊内容：按数组顺序分条发送，条与条之间间隔 joinMessageGapSeconds 秒；空数组=不发送 */
   joinMessages: [
     "欢迎来到WDCN, 本服禁止圈外攻击卡车, 禁止圈外与卡圈边地雷, 圈内不受限制 圈边向内缓冲100米 卡车先手除外",

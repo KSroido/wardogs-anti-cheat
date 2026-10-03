@@ -1,13 +1,14 @@
-// 进服私聊：读取 Nightwatch「Join & team log」里的 join 事件，给每个新进服的玩家单独发一句悄悄话。
+// 进服私聊：读取 Nightwatch 日志里的 team（加载后选队，UI 显示为 Picked）与 switch（换边）事件，
+// 给玩家单独发一句悄悄话。这样每次游戏加载完（选队）以及换边都会收到规则（**不用 join 事件**）。
 //
-// 为什么用 join 事件而不是轮询玩家列表：
-//   列表轮询每分钟一次，玩家进得快、走得快时会被整个漏掉；join 事件是服务端权威日志。
+// 为什么用服务端日志事件而不是轮询玩家列表：
+//   列表轮询每分钟一次，玩家进得快、走得快时会被整个漏掉；日志事件是服务端权威记录。
 //
 // 关键前提：这份日志**不保证会刷新**（可能长时间返回同一批最新事件，或最新一条一直不变）。
 //   所以去重不能只看「时间新」，必须用事件 id 精确去重，否则会一直给最后进服的人重发：
 //   - join_cursor    记录「上一条已处理事件」的 {id, at}。若本轮最新事件 id 与它相同，
-//                    说明没有任何新进服，直接返回；触发单轮上限时只推进到已处理的那条，剩余下轮继续；
-//   - join_last_sent 每个 steamId 的最近发送时间（可选冷却，默认 0 = 每次进服都发）。
+//                    说明没有任何新事件，直接返回；触发单轮上限时只推进到已处理的那条，剩余下轮继续；
+//   - join_last_sent 每个 steamId 的最近发送时间（可选冷却，默认 0 = 每次都发）。
 
 import { CONFIG } from "./config";
 import * as db from "./db";
@@ -35,28 +36,50 @@ function str(v: unknown): string {
   return v == null ? "" : String(v);
 }
 
-/** 解析 /api/server-log 响应里的 join 事件（按时间升序）。返回 null = 响应不可信，调用方别动游标。 */
-function extractJoins(data: unknown): JoinEvent[] | null {
+/** 解析 /api/server-log 响应里指定 kind 的事件（按时间升序）。返回 null = 响应不可信，调用方别动游标。 */
+function extractEvents(data: unknown, kind: string): JoinEvent[] | null {
   if (data == null || typeof data !== "object") return null;
   const o = data as Record<string, unknown>;
   const items = o.items ?? o.Items;
   if (!Array.isArray(items)) return null;
 
+  const want = kind.toLowerCase();
   const out: JoinEvent[] = [];
   for (const raw of items) {
     if (raw == null || typeof raw !== "object") continue;
     const it = raw as Record<string, unknown>;
-    const kind = str(it.kind ?? it.Kind).toLowerCase();
-    if (kind !== "join") continue;
+    if (str(it.kind ?? it.Kind).toLowerCase() !== want) continue;
     const steamId = str(it.steamId ?? it.SteamId);
     const at = str(it.at ?? it.At);
     if (!steamId || !at) continue;
     const playerName = str(it.playerName ?? it.PlayerName);
     out.push({ id: str(it.id ?? it.Id), at, steamId, playerName });
   }
-  // 升序：先发生的先进服消息先发
+  // 升序：先发生的事件先发
   out.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
   return out;
+}
+
+/**
+ * 拉取配置里的所有触发事件（team/switch…），各自 take=100，按事件 id 去重后合并成一条时间升序列表。
+ * 任一请求失败或响应不可信 → 返回 null（调用方保持游标不变，下轮重试）。
+ */
+async function fetchTriggerEvents(env: Env): Promise<JoinEvent[] | null> {
+  const all: JoinEvent[] = [];
+  const seen = new Set<string>();
+  for (const kind of CONFIG.joinEventKinds) {
+    const res = await getServerLog(env, { kind, take: 100 });
+    if (!res.ok) return null;
+    const events = extractEvents(res.data, kind);
+    if (!events) return null;
+    for (const e of events) {
+      if (e.id && seen.has(e.id)) continue;
+      if (e.id) seen.add(e.id);
+      all.push(e);
+    }
+  }
+  all.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+  return all;
 }
 
 /** 兼容旧格式：cursor 可能是纯 at 字符串（老版本）或 {id,at} JSON。 */
@@ -116,16 +139,15 @@ async function sendJoinMessage(env: Env, steamId: string, ctx?: ExecutionContext
   return first;
 }
 
-/** 每分钟：把**新的** join 事件变成逐人私聊。响应不可信时保持游标原样，下轮重试。 */
+/** 每分钟：把**新的**触发事件（team/switch）变成逐人私聊。响应不可信时保持游标原样，下轮重试。 */
 export async function joinPoll(env: Env, ctx?: ExecutionContext): Promise<void> {
   if (!CONFIG.joinMessageEnabled || CONFIG.joinMessages.every((p) => !p.trim())) return;
 
-  const res = await getServerLog(env, { kind: "join", take: 100 });
-  const joins = extractJoins(res.data);
-  if (!joins) return; // 响应不可信 → 不动游标
-  if (joins.length === 0) return; // 日志为空 → 什么都不做
+  const events = await fetchTriggerEvents(env);
+  if (!events) return; // 响应不可信 → 不动游标
+  if (events.length === 0) return; // 日志为空 → 什么都不做
 
-  const newest = joins[joins.length - 1];
+  const newest = events[events.length - 1];
   const cursor = parseCursor(await db.getFlag(env.DB, CURSOR_KEY));
 
   // 首次运行：只落游标、不回补历史（避免给当前在线的人一次性刷屏）
@@ -144,12 +166,12 @@ export async function joinPoll(env: Env, ctx?: ExecutionContext): Promise<void> 
 
   // 找出「比游标更新」的起点：优先用 id 在窗口内定位，找不到再按时间挑
   let start: number;
-  const cursorIdx = cursor.id ? joins.findIndex((j) => j.id === cursor.id) : -1;
+  const cursorIdx = cursor.id ? events.findIndex((j) => j.id === cursor.id) : -1;
   if (cursorIdx >= 0) {
     start = cursorIdx + 1; // 只处理游标之后的（更晚的）事件
   } else {
-    const idx = joins.findIndex((j) => Date.parse(j.at) > cursorT);
-    start = idx >= 0 ? idx : joins.length;
+    const idx = events.findIndex((j) => Date.parse(j.at) > cursorT);
+    start = idx >= 0 ? idx : events.length;
   }
 
   const now = Date.now();
@@ -164,8 +186,8 @@ export async function joinPoll(env: Env, ctx?: ExecutionContext): Promise<void> 
   let lastAt = cursor.at;
   let sentCount = 0;
 
-  for (let i = start; i < joins.length; i++) {
-    const j = joins[i];
+  for (let i = start; i < events.length; i++) {
+    const j = events[i];
     const t = Date.parse(j.at);
     if (!Number.isFinite(t) || t <= cursorT) {
       lastId = j.id; // 双保险：不比游标新的一律跳过，但游标照样推进

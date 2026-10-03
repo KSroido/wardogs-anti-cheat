@@ -16,13 +16,13 @@
 | --- | --- | --- |
 | **判定阈值 / 扣分数值** | `src/config.ts` | 所有规则数值都在这里 |
 | **欢迎名单（老板）** | `src/config.ts` | `welcomeList` 数组（普通赞助商）；`vipList`（永久赞助商/大老板，标语规格更高、优先） |
-| **进服私聊文案/开关** | `src/config.ts` | `joinMessages` 数组（每条一条私聊）/ `joinMessageEnabled` / `joinMessageGapSeconds`（条间隔秒） |
+| **进服私聊文案/开关** | `src/config.ts` | `joinMessages` 数组（每条一条私聊）/ `joinMessageEnabled` / `joinMessageGapSeconds`（条间隔秒）/ `joinEventKinds`（触发事件类型） |
 | **满人阈值** | `src/config.ts` | `serverFullThreshold` |
 | **新增/改规则逻辑** | `src/rules.ts` | `RULES` 数组 |
 | **击杀字段映射** | `src/service.ts` | `toKill()` 函数 |
 | **D1 表结构** | `schema.sql` + `src/db.ts` | 加列/加表 |
 | **Nightwatch 接口封装** | `src/rcon.ts` | 封禁/公告/状态/玩家列表/私聊/进服日志 |
-| **定时任务逻辑** | `src/jobs.ts` | cron：满人判断/改名检测/进服处理（join 事件，见 `src/join.ts`） |
+| **定时任务逻辑** | `src/jobs.ts` | cron：满人判断/改名检测/进服处理（team/switch 事件，见 `src/join.ts`） |
 | **Worker 路由** | `src/index.ts` | POST 收转发 / GET 查询 |
 
 ## 1. 项目结构（src/）
@@ -36,7 +36,7 @@ src/
   rcon.ts       Nightwatch 工作台 API 封装（登录/JWT/封禁/公告/状态/玩家/日志）
   steam.ts      Steam VAC 查询（带缓存）
   jobs.ts       每分钟 cron：server_full + 改名检测 + 进服处理
-  join.ts       进服事件处理（私聊须知 + 赞助商广播；join 事件 id 去重）
+  join.ts       进服事件处理（私聊须知 + 赞助商广播；team/switch 事件 id 去重）
   welcome.ts    新对局欢迎在线赞助商（matchId 变化时）
   config.ts     全局配置（阈值/扣分/名单）
   types.ts      类型 + Env 绑定
@@ -83,6 +83,7 @@ src/
 | `banReasonMaxLength` | `160` | 封禁理由最大字符数（含后缀），超长时截断中间规则明细，**保证后缀一定保留** |
 | `whisperMaxLength` | `256` | 单条 whisper 最大字符数（Nightwatch 实测 256 通过、257→400）。`whisper()` 超长自动分段 |
 | `joinMessageEnabled` | `true` | 进服私聊总开关 |
+| `joinEventKinds` | `["team","switch"]` | 触发私聊的日志事件：`team`=加载后选队（UI 显示 Picked），`switch`=换边；**不用 `join`**。两者合计覆盖「每次加载完 + 换边」 |
 | `joinMessages` | 2 条 | 每个玩家进服时**分条私聊**的内容数组；每条发一条 whisper（单条仍受 `whisperMaxLength` 限制） |
 | `joinMessageGapSeconds` | `10` | 分条之间的间隔秒数（用 `ctx.waitUntil` 后台延迟发送，不阻塞 cron）；0=连发 |
 | `joinMessageCooldownMinutes` | `0` | 同一玩家两次进服私聊的最小间隔；`0`=不限制，**每次进服/重进都发**。>0 可防连点/重连刷屏 |
@@ -140,7 +141,7 @@ interface Rule {
 | 每局重置 | `service.ts` `maybeResetMatch` | `matchId` 变化时重置所有玩家 karma + 统计 + 已扣规则 |
 | VAC 检测 | `steam.ts` + `service.ts` | 新玩家或超 24h 查 Steam，有 VAC 历史扣 `vacHistoryAmount` |
 | 改名检测 | `jobs.ts` | 每分钟轮询 `/players`，同 steamId 换名记入 `name_changes` |
-| 进服处理 | `jobs.ts` + `join.ts` | 每分钟拉 `GET /api/server-log?kind=join`：新进服者私聊须知（按 `joinMessages` 分条，条间隔 `joinMessageGapSeconds` 秒；冷却默认关闭，**每次进服/重进都发**）；赞助商额外全服广播（`vipList` → 「蓬荜生辉 ★ 欢迎永久赞助商 xxx 大驾光临」，`welcomeList` → 「欢迎赞助商 xxx 进入游戏喵~」，VIP 优先）。按事件 id 精确去重，**日志不刷新也不会重发**；单轮最多 `joinMessageMaxPerRun` 人，服务器重启突发时游标只推进到已处理那条、剩余下轮续发 |
+| 进服处理 | `jobs.ts` + `join.ts` | 每分钟拉 `GET /api/server-log`（`kind=team`+`kind=switch`，见 `joinEventKinds`）：玩家**每次加载选队/换边**时私聊须知（按 `joinMessages` 分条，条间隔 `joinMessageGapSeconds` 秒，用 `ctx.waitUntil` 后台延迟发送；冷却默认关闭）。赞助商额外全服广播（`vipList` → 「蓬荜生辉 ★ 欢迎永久赞助商 xxx 大驾光临」，`welcomeList` → 「欢迎赞助商 xxx 进入游戏喵~」，VIP 优先）。按事件 id 精确去重，**日志不刷新也不会重发**；单轮最多 `joinMessageMaxPerRun` 人，突发（如开局换图）时游标只推进到已处理那条、剩余下轮续发 |
 | 新对局欢迎 | `service.ts` + `welcome.ts` | `matchId` 变化时，欢迎当前在线的赞助商（VIP 用专属标语且优先，同一人只播一次） |
 | 封禁+公告 | `service.ts` `enforceBan` | 业力归零 → `POST /bans` 封禁 + `POST /broadcast` 全图公告 |
 | 错误日志 | `index.ts` + `db.ts` `logError` | fetch/cron 异常写进 D1 `worker_errors` 表 |
