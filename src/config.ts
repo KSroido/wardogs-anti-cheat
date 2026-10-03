@@ -16,36 +16,41 @@ export const CONFIG = {
   /** VAC 重查间隔（毫秒）：新玩家或超过该间隔才查 Steam */
   vacRecheckMs: 1000 * 60 * 60 * 24,
 
-  /** 「过远击杀」标签关键字：contextTags 里命中任一即视为过远（hub 端打标，按需增补） */
-  tooFarTagKeywords: ["toofar", "too_far", "longrange", "long_range", "excessiverange", "farrange"],
+  /** 「过远击杀」标签关键字：contextTags 里命中任一即视为过远（Nightwatch 打标，忽略大小写） */
+  tooFarTagKeywords: ["toofar", "longshot"],
 
-  /** 判定阈值（占位，按真实数据校准） */
-  // 改名：窗口内每 renameCountThreshold 次一组，每组扣 renameAmount（可叠加）
+  /** 判定阈值 */
+  // 改名：renameWindowMinutes 窗口内改名 >= renameCountThreshold 次 → 直接扣 renameAmount
   renameCountThreshold: 3,
-  renameAmount: 50,
+  renameAmount: 100,
   // VAC 历史扣分
-  vacHistoryAmount: 20,
-  // 过远击杀扣分
-  tooFarKillAmount: 20,
-  // 爆头率：> 60% 且击杀 > headshotMinKills 才扣 headshotAmount
+  vacHistoryAmount: 50,
+  // 过远击杀（TooFar / LongShot）扣分
+  tooFarKillAmount: 50,
+  // 爆头率：>= headshotPercentThreshold 且击杀 >= headshotMinKills → 扣 headshotAmount
   headshotPercentThreshold: 60,
   headshotMinKills: 15,
   headshotAmount: 100,
-  // K/D：击杀数 >= kdMinKills 且 K/D > kdThreshold 且爆头率 > kdMinHeadshotPercent 才扣（排除载具玩家）
-  kdMinKills: 13,
-  kdThreshold: 20,
-  kdAmount: 20,
-  kdMinHeadshotPercent: 30,
-  // 击杀总数：> 该值且爆头率 > killsMinHeadshotPercent 才扣（排除载具玩家）
+  // K/D：击杀 >= kdMinKills 且 K/D > kdThreshold 且爆头率 > kdMinHeadshotPercent → 扣 kdAmount
+  kdMinKills: 20,
+  kdThreshold: 8,
+  kdAmount: 100,
+  kdMinHeadshotPercent: 35,
+  // 击杀总数：击杀 > killsHighThreshold 且爆头率 > killsMinHeadshotPercent → 扣 killsHighAmount
   killsHighThreshold: 30,
-  killsHighAmount: 20,
-  killsMinHeadshotPercent: 55,
+  killsHighAmount: 100,
+  killsMinHeadshotPercent: 45,
 
-  // 直接踢规则：击杀 > kickMinKills 且 K/D >= kickMinKd 且爆头率 >= kickMinHeadshotPercent（疑似作弊）
-  kickMinKills: 12,
-  kickMinKd: 10,
-  kickMinHeadshotPercent: 10,
-  kickAmount: 100,
+  // 重度疑似作弊：击杀 >= severeMinKills 且 K/D >= severeMinKd 且爆头率 >= severeMinHeadshotPercent → 扣 severeAmount
+  severeMinKills: 10,
+  severeMinKd: 10,
+  severeMinHeadshotPercent: 45,
+  severeAmount: 100,
+  // 轻度疑似作弊：击杀 >= suspectMinKills 且 K/D >= suspectMinKd 且爆头率 >= suspectMinHeadshotPercent → 扣 suspectAmount
+  suspectMinKills: 10,
+  suspectMinKd: 10,
+  suspectMinHeadshotPercent: 15,
+  suspectAmount: 50,
 
   /** 服务器「满人」判定阈值：当前玩家数 > 该值才开启检测（由每分钟 cron 更新 server_full flag） */
   serverFullThreshold: 95,

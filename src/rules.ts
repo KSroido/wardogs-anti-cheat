@@ -14,12 +14,14 @@ export const RULES: Rule[] = [
   {
     id: "frequent_rename",
     label: "Frequent renames (same SteamID)",
-    evaluate: (c) => {
-      const groups = Math.floor(c.renameCount / CONFIG.renameCountThreshold);
-      return groups > 0
-        ? { hit: true, amount: groups * CONFIG.renameAmount, reason: `${c.renameCount} renames in window` }
-        : { hit: false, amount: 0, reason: "" };
-    }
+    evaluate: (c) =>
+      c.renameCount >= CONFIG.renameCountThreshold
+        ? {
+            hit: true,
+            amount: CONFIG.renameAmount,
+            reason: `${c.renameCount} renames in ${CONFIG.renameWindowMinutes}min`
+          }
+        : { hit: false, amount: 0, reason: "" }
   },
   {
     id: "vac_history",
@@ -31,17 +33,49 @@ export const RULES: Rule[] = [
   },
   {
     id: "too_far_kill",
-    label: "Too-far kill (hub-flagged)",
+    label: "Too-far kill (TooFar/LongShot tag)",
     evaluate: (c) =>
       c.tooFarKills > 0
-        ? { hit: true, amount: CONFIG.tooFarKillAmount, reason: `${c.tooFarKills} too-far kill(s)` }
+        ? {
+            hit: true,
+            amount: CONFIG.tooFarKillAmount,
+            reason: `${c.tooFarKills} too-far kill(s) tagged TooFar/LongShot`
+          }
+        : { hit: false, amount: 0, reason: "" }
+  },
+  {
+    id: "kd_hs_severe",
+    label: "Suspected cheat (severe)",
+    evaluate: (c) =>
+      c.kills >= CONFIG.severeMinKills &&
+      c.killDeathRatio >= CONFIG.severeMinKd &&
+      c.headshotPercent >= CONFIG.severeMinHeadshotPercent
+        ? {
+            hit: true,
+            amount: CONFIG.severeAmount,
+            reason: `kills ${c.kills} / K/D ${c.killDeathRatio.toFixed(2)} / HS ${c.headshotPercent.toFixed(1)}%`
+          }
+        : { hit: false, amount: 0, reason: "" }
+  },
+  {
+    id: "kd_hs_suspect",
+    label: "Suspected cheat (mild)",
+    evaluate: (c) =>
+      c.kills >= CONFIG.suspectMinKills &&
+      c.killDeathRatio >= CONFIG.suspectMinKd &&
+      c.headshotPercent >= CONFIG.suspectMinHeadshotPercent
+        ? {
+            hit: true,
+            amount: CONFIG.suspectAmount,
+            reason: `kills ${c.kills} / K/D ${c.killDeathRatio.toFixed(2)} / HS ${c.headshotPercent.toFixed(1)}%`
+          }
         : { hit: false, amount: 0, reason: "" }
   },
   {
     id: "headshot_rate_high",
     label: "Headshot rate too high",
     evaluate: (c) =>
-      c.headshotPercent > CONFIG.headshotPercentThreshold && c.kills >= CONFIG.headshotMinKills
+      c.headshotPercent >= CONFIG.headshotPercentThreshold && c.kills >= CONFIG.headshotMinKills
         ? {
             hit: true,
             amount: CONFIG.headshotAmount,
@@ -72,20 +106,6 @@ export const RULES: Rule[] = [
             hit: true,
             amount: CONFIG.killsHighAmount,
             reason: `${c.kills} kills / HS ${c.headshotPercent.toFixed(1)}%`
-          }
-        : { hit: false, amount: 0, reason: "" }
-  },
-  {
-    id: "kd_hs_combo",
-    label: "疑似作弊",
-    evaluate: (c) =>
-      c.kills > CONFIG.kickMinKills &&
-      c.killDeathRatio >= CONFIG.kickMinKd &&
-      c.headshotPercent >= CONFIG.kickMinHeadshotPercent
-        ? {
-            hit: true,
-            amount: CONFIG.kickAmount,
-            reason: `kills ${c.kills} / K/D ${c.killDeathRatio.toFixed(2)} / HS ${c.headshotPercent.toFixed(1)}%`
           }
         : { hit: false, amount: 0, reason: "" }
   }

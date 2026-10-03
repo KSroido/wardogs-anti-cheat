@@ -201,29 +201,14 @@ async function evaluatePlayer(env: Env, ctx: ExecutionContext, steamId: string):
   };
 
   const res = evaluateRules(ctx2);
-  // 每个规则本局只扣一次（改名规则除外，它按 3 次一组叠加）
+  // 每条规则本局只扣一次（已扣过的记在 fired_rules 里，换局时随 karma 一起重置）
   const fired = new Set((player.fired_rules || "").split(",").filter(Boolean));
-  const hits: RuleHit[] = [];
-  let renameNewGroups = 0;
-  for (const h of res.hits) {
-    if (h.ruleId === "frequent_rename") {
-      const groups = Math.floor(renameCount / CONFIG.renameCountThreshold);
-      const newGroups = Math.max(0, groups - (player.rename_deducted || 0));
-      if (newGroups > 0) {
-        hits.push({ ...h, amount: newGroups * CONFIG.renameAmount });
-        renameNewGroups = groups;
-      }
-    } else if (!fired.has(h.ruleId)) {
-      hits.push(h);
-    }
-  }
+  const hits: RuleHit[] = res.hits.filter((h) => !fired.has(h.ruleId));
 
   if (hits.length > 0) {
     const total = hits.reduce((s, h) => s + h.amount, 0);
     const karma = await db.applyKarma(env.DB, steamId, player.name, hits, total);
-    const oneShotIds = hits.filter((h) => h.ruleId !== "frequent_rename").map((h) => h.ruleId);
-    if (oneShotIds.length > 0) await db.markRulesFired(env.DB, steamId, oneShotIds);
-    if (renameNewGroups > 0) await db.setRenameDeducted(env.DB, steamId, renameNewGroups);
+    await db.markRulesFired(env.DB, steamId, hits.map((h) => h.ruleId));
     if (karma <= CONFIG.kickThreshold) {
       // 封禁理由：列出具体触发的规则 + 数值
       const reason = hits.map((h) => `${h.label}: ${h.reason}`).join("; ");
