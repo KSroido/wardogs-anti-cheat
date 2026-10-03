@@ -91,6 +91,7 @@ docs/MAINTENANCE.md  维护指南（config/规则/部署/密钥，改代码先�
 - 求值语义见 `config.ts` 的 `ruleSemantics`（`all` 累加 / `short-circuit` 短路）。
 - 每条规则**每局只扣一次**（`fired_rules` 去重），换局时随 karma 一起重置。
 - 阈值/扣分/关键字都在 `config.ts` 与 `rules.ts`，直接改数字即可。
+- **高手白名单**：`config.ts` 的 `whitelist` 里的 steamId 完全跳过判定（永不扣业力/封禁）。
 - ⚠️ `K/D` 在 0 死亡时按 `= 击杀数` 计算（见 `db.ts`），所以「高击杀 0 死亡」很容易同时触发多条规则。
 
 ## 密钥（`wrangler secret put`，不进 git）

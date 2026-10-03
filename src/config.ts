@@ -55,6 +55,9 @@ export const CONFIG = {
   /** 服务器「满人」判定阈值：当前玩家数 > 该值才开启检测（由每分钟 cron 更新 server_full flag） */
   serverFullThreshold: 95,
 
+  /** 高手白名单：名单内的 steamId 完全跳过判定，永不扣业力、永不封禁（改名/VAC 同样不扣） */
+  whitelist: ["76561198074392042"], // Kinja
+
   /** 欢迎播报开关：false=暂停，true=开启 */
   welcomeEnabled: true,
 
