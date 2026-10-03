@@ -1,5 +1,6 @@
 // 进服私聊：读取 Nightwatch 日志里的 team（加载后选队，UI 显示为 Picked）与 switch（换边）事件，
 // 给玩家单独发一句悄悄话。这样每次游戏加载完（选队）以及换边都会收到规则（**不用 join 事件**）。
+// 例外：永久赞助商（VIP，vipList）不发私聊规则，只发全服欢迎广播。
 //
 // 为什么用服务端日志事件而不是轮询玩家列表：
 //   列表轮询每分钟一次，玩家进得快、走得快时会被整个漏掉；日志事件是服务端权威记录。
@@ -206,18 +207,20 @@ export async function joinPoll(env: Env, ctx?: ExecutionContext): Promise<void> 
     }
     if (cap > 0 && sentCount >= cap) break; // 达到单轮上限：停在这里，剩余下轮继续
 
-    // 所有人：私聊进服须知（分条，条间按 joinMessageGapSeconds 间隔）
-    const r = await sendJoinMessage(env, j.steamId, ctx);
-    if (r.ok) sent[j.steamId] = now;
+    // 永久赞助商（VIP）：不发私聊规则，只发全服欢迎
+    const isVip = CONFIG.vipList.includes(j.steamId);
 
-    // 赞助商：额外全服广播欢迎（永久赞助商 vipList 优先，用更高规格的专属标语）
-    if (CONFIG.welcomeEnabled) {
-      const isVip = CONFIG.vipList.includes(j.steamId);
-      if (isVip || CONFIG.welcomeList.includes(j.steamId)) {
-        const text = isVip ? vipWelcomeText(j.playerName || j.steamId) : welcomeText(j.playerName || j.steamId);
-        const b = await broadcast(env, text);
-        if (b.ok) sent[j.steamId] = now;
-      }
+    if (!isVip) {
+      // 普通玩家：私聊进服须知（分条，条间按 joinMessageGapSeconds 间隔）
+      const r = await sendJoinMessage(env, j.steamId, ctx);
+      if (r.ok) sent[j.steamId] = now;
+    }
+
+    // 赞助商：全服广播欢迎（VIP 用专属标语，优先）
+    if (CONFIG.welcomeEnabled && (isVip || CONFIG.welcomeList.includes(j.steamId))) {
+      const text = isVip ? vipWelcomeText(j.playerName || j.steamId) : welcomeText(j.playerName || j.steamId);
+      const b = await broadcast(env, text);
+      if (b.ok) sent[j.steamId] = now;
     }
 
     sentCount++;
