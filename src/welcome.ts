@@ -1,11 +1,10 @@
-// 赞助商欢迎播报逻辑
+// 新对局欢迎（赞助商）：matchId 变化时，欢迎当前在线的赞助商。
 //
-// 核心原则：**只有确认名单可信时才允许改 flag**。
-// 「拉取失败」和「服务器真的没人」是两回事，混淆会导致 flag 被误清，
-// 恢复后重复播报欢迎。所以下面 resolveOnline 返回 null = 本次名单不可信 = flag 保持原样。
+// 进服时的赞助商广播已统一由 join.ts（join 事件）负责，这里只处理「新对局」这一非进服事件。
+// 核心原则：**只有确认名单可信时才允许播报**。
+// 「拉取失败」和「服务器真的没人」是两回事，混淆会误判。resolveOnline 返回 null = 名单不可信 = 本轮跳过。
 
 import { CONFIG } from "./config";
-import * as db from "./db";
 import { broadcast, getPlayers, getStatus, type RconResult } from "./rcon";
 import type { Env } from "./types";
 import { extractPlayerCount, extractPlayerList, hasPlayersArray } from "./util";
@@ -38,15 +37,13 @@ async function resolveOnline(env: Env, res: RconResult): Promise<Map<string, str
   return online; // 空 Map = 已确认服务器真的没人
 }
 
-function welcomeText(name: string): string {
+export function welcomeText(name: string): string {
   return `欢迎赞助商 ${name} 进入游戏~`;
 }
 
 /**
- * 新对局时（matchId 变化）：欢迎所有在线的赞助商，设置 flag。
- * - 在线 → 发欢迎 + flag=1（加入 welcome_flagged）
- * - 离线 → flag=0（不加入 welcome_flagged，即清空）
- * - 名单不可信 → flag 保持原样，不清也不发
+ * 新对局时（matchId 变化）：欢迎所有当前在线的赞助商。
+ * 名单不可信 → 本轮跳过，不播报。
  */
 export async function welcomeOnNewMatch(env: Env): Promise<void> {
   if (!CONFIG.welcomeEnabled) return;
@@ -55,46 +52,9 @@ export async function welcomeOnNewMatch(env: Env): Promise<void> {
   const online = await resolveOnline(env, await getPlayers(env));
   if (!online) return;
 
-  const flagged: string[] = [];
   for (const id of CONFIG.welcomeList) {
     if (online.has(id)) {
       await broadcast(env, welcomeText(online.get(id) || id));
-      flagged.push(id);
     }
   }
-  await db.setFlag(env.DB, "welcome_flagged", flagged.join(","));
-}
-
-/**
- * 每分钟轮询（同一局内）：按 flag + 在线状态做状态迁移。
- * - flag=1 且在线 → 不动
- * - flag=1 且离线 → flag=0
- * - flag=0 且离线 → 保持 0
- * - flag=0 且在线 → flag=1 + 发欢迎（进服悄悄话由 joinPoll 统一负责）
- * - 名单不可信 → 整个轮询跳过，flag 保持原样
- */
-export async function welcomePoll(env: Env, res: RconResult): Promise<void> {
-  if (!CONFIG.welcomeEnabled) return;
-  if (CONFIG.welcomeList.length === 0) return;
-
-  const online = await resolveOnline(env, res);
-  if (!online) return;
-
-  const flagged = new Set((await db.getFlag(env.DB, "welcome_flagged") ?? "").split(",").filter(Boolean));
-
-  for (const id of CONFIG.welcomeList) {
-    const isOnline = online.has(id);
-    const isFlagged = flagged.has(id);
-
-    if (isFlagged && isOnline) {
-      continue;
-    } else if (isFlagged && !isOnline) {
-      flagged.delete(id);
-    } else if (!isFlagged && isOnline) {
-      await broadcast(env, welcomeText(online.get(id) || id));
-      flagged.add(id);
-    }
-  }
-
-  await db.setFlag(env.DB, "welcome_flagged", [...flagged].join(","));
 }

@@ -1,11 +1,10 @@
-// 定时任务（每分钟 cron）：更新「满人」flag + 满人时轮询玩家列表检测改名 + 赞助商欢迎状态迁移 + 进服私聊
+// 定时任务（每分钟 cron）：更新「满人」flag + 满人时轮询玩家列表检测改名 + 进服处理（join 事件：私聊须知 + 赞助商广播）
 
 import { CONFIG } from "./config";
 import * as db from "./db";
 import { getPlayers, getStatus } from "./rcon";
 import type { Env } from "./types";
 import { extractPlayerCount, extractPlayerList, nowIso } from "./util";
-import { welcomePoll } from "./welcome";
 import { joinPoll } from "./join";
 
 export async function runMinuteJob(env: Env): Promise<void> {
@@ -19,10 +18,7 @@ export async function runMinuteJob(env: Env): Promise<void> {
   const players = await getPlayers(env);
   const list = extractPlayerList(players.data);
 
-  // 3) 赞助商欢迎状态迁移（同一局内，按 flag 判断重进）
-  await welcomePoll(env, players);
-
-  // 3.5) 进服私聊：按 server-log 的 join 事件，给每个新进服玩家单独发悄悄话
+  // 3) 进服处理（join 事件）：所有人私聊须知；赞助商额外全服广播「欢迎赞助商 xxx 进入游戏~」
   await joinPoll(env);
 
   // 4) 满人时才做改名检测

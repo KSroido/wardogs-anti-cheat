@@ -22,7 +22,7 @@
 | **击杀字段映射** | `src/service.ts` | `toKill()` 函数 |
 | **D1 表结构** | `schema.sql` + `src/db.ts` | 加列/加表 |
 | **Nightwatch 接口封装** | `src/rcon.ts` | 封禁/公告/状态/玩家列表/私聊/进服日志 |
-| **定时任务逻辑** | `src/jobs.ts` | cron：满人判断/改名检测/赞助商欢迎/进服私聊 |
+| **定时任务逻辑** | `src/jobs.ts` | cron：满人判断/改名检测/进服处理（join 事件，见 `src/join.ts`） |
 | **Worker 路由** | `src/index.ts` | POST 收转发 / GET 查询 |
 
 ## 1. 项目结构（src/）
@@ -33,9 +33,11 @@ src/
   service.ts    事件编排：接收→归一化→落库→聚合→判定→封禁
   db.ts         D1 数据访问层（所有 SQL）
   rules.ts      判定规则（函数列表 0..n-1）
-  rcon.ts       Nightwatch 工作台 API 封装（登录/JWT/封禁/公告/状态/玩家）
+  rcon.ts       Nightwatch 工作台 API 封装（登录/JWT/封禁/公告/状态/玩家/日志）
   steam.ts      Steam VAC 查询（带缓存）
-  jobs.ts       每分钟 cron：server_full + 改名检测 + 欢迎播报
+  jobs.ts       每分钟 cron：server_full + 改名检测 + 进服处理
+  join.ts       进服事件处理（私聊须知 + 赞助商广播；join 事件 id 去重）
+  welcome.ts    新对局欢迎在线赞助商（matchId 变化时）
   config.ts     全局配置（阈值/扣分/名单）
   types.ts      类型 + Env 绑定
   util.ts       工具（pick/标签匹配/击杀分类/鉴权）
@@ -74,7 +76,7 @@ src/
 | `serverFullThreshold` | 95 | 满人判定：当前玩家数 > 该值才开启检测 |
 | `whitelist` | 1 个 steamId | 高手白名单：名单内**规则照常判定**，只是初始/重置业力用 `whitelistKarma`。加人只动这里 |
 | `whitelistKarma` | 150 | 白名单玩家的业力（普通玩家 100） |
-| `welcomeEnabled` | `true` | 赞助商欢迎播报总开关 |
+| `welcomeEnabled` | `true` | 赞助商欢迎总开关（进服广播 + 新对局广播） |
 | `banReasonSuffix` | `"申诉请加群"` | 封禁理由末尾统一追加的申诉提示（可留空不追加） |
 | `banReasonMaxLength` | `160` | 封禁理由最大字符数（含后缀），超长时截断中间规则明细，**保证后缀一定保留** |
 | `whisperMaxLength` | `256` | 单条 whisper 最大字符数（Nightwatch 实测 256 通过、257→400）。`whisper()` 超长自动分段 |
@@ -134,7 +136,8 @@ interface Rule {
 | 每局重置 | `service.ts` `maybeResetMatch` | `matchId` 变化时重置所有玩家 karma + 统计 + 已扣规则 |
 | VAC 检测 | `steam.ts` + `service.ts` | 新玩家或超 24h 查 Steam，有 VAC 历史扣 `vacHistoryAmount` |
 | 改名检测 | `jobs.ts` | 每分钟轮询 `/players`，同 steamId 换名记入 `name_changes` |
-| 欢迎播报 | `jobs.ts` `welcomeJob` | 赞助商名单：入场/重进/每局新开时播报「欢迎赞助商 xxx 进入游戏~」 |
+| 进服处理 | `jobs.ts` + `join.ts` | 每分钟拉 `GET /api/server-log?kind=join`：新进服者私聊须知；赞助商额外全服广播「欢迎赞助商 xxx 进入游戏~」。按事件 id 去重，**日志不刷新也不会重发** |
+| 新对局欢迎 | `service.ts` + `welcome.ts` | `matchId` 变化时，欢迎当前在线的赞助商 |
 | 封禁+公告 | `service.ts` `enforceBan` | 业力归零 → `POST /bans` 封禁 + `POST /broadcast` 全图公告 |
 | 错误日志 | `index.ts` + `db.ts` `logError` | fetch/cron 异常写进 D1 `worker_errors` 表 |
 

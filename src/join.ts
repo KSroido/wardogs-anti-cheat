@@ -11,13 +11,15 @@
 
 import { CONFIG } from "./config";
 import * as db from "./db";
-import { getServerLog, whisper } from "./rcon";
+import { broadcast, getServerLog, whisper } from "./rcon";
 import type { Env } from "./types";
+import { welcomeText } from "./welcome";
 
 interface JoinEvent {
   id: string;
   at: string;
   steamId: string;
+  playerName: string;
 }
 
 interface Cursor {
@@ -49,7 +51,8 @@ function extractJoins(data: unknown): JoinEvent[] | null {
     const steamId = str(it.steamId ?? it.SteamId);
     const at = str(it.at ?? it.At);
     if (!steamId || !at) continue;
-    out.push({ id: str(it.id ?? it.Id), at, steamId });
+    const playerName = str(it.playerName ?? it.PlayerName);
+    out.push({ id: str(it.id ?? it.Id), at, steamId, playerName });
   }
   // 升序：先发生的先进服消息先发
   out.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
@@ -134,8 +137,16 @@ export async function joinPoll(env: Env): Promise<void> {
     if (!Number.isFinite(t) || t <= cursorT) continue; // 双保险：不比游标新的一律跳过
     if (maxAgeMs > 0 && now - t > maxAgeMs) continue; // 太旧不补发（游标照样推进）
     if (cooldownMs > 0 && now - (sent[j.steamId] ?? 0) < cooldownMs) continue; // 冷却窗口内
+
+    // 所有人：私聊进服须知
     const r = await whisper(env, j.steamId, CONFIG.joinMessage);
     if (r.ok) sent[j.steamId] = now;
+
+    // 赞助商：额外全服广播欢迎
+    if (CONFIG.welcomeEnabled && CONFIG.welcomeList.includes(j.steamId)) {
+      const b = await broadcast(env, welcomeText(j.playerName || j.steamId));
+      if (b.ok) sent[j.steamId] = now;
+    }
   }
 
   // 清理冷却表：只保留还在冷却窗口内的记录（至少留 1 小时）
