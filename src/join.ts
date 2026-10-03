@@ -3,9 +3,11 @@
 // 为什么用 join 事件而不是轮询玩家列表：
 //   列表轮询每分钟一次，玩家进得快、走得快时会被整个漏掉；join 事件是服务端权威日志。
 //
-// 去重两把锁：
-//   1) join_cursor     —— 记录已处理到的最新 join 时间，只处理比它新的事件；
-//   2) join_last_sent  —— 每个 steamId 的最近发送时间，冷却期内不重复发（防换图/重连刷屏）。
+// 关键前提：这份日志**不保证会刷新**（可能长时间返回同一批最新事件，或最新一条一直不变）。
+//   所以去重不能只看「时间新」，必须用事件 id 精确去重，否则会一直给最后进服的人重发：
+//   - join_cursor    记录「上一条已处理事件」的 {id, at}。若本轮最新事件 id 与它相同，
+//                    说明没有任何新进服，直接返回；
+//   - join_last_sent 每个 steamId 的最近发送时间，冷却期内不重复发（防换图/重连刷屏）。
 
 import { CONFIG } from "./config";
 import * as db from "./db";
@@ -13,12 +15,23 @@ import { getServerLog, whisper } from "./rcon";
 import type { Env } from "./types";
 
 interface JoinEvent {
+  id: string;
   at: string;
   steamId: string;
 }
 
+interface Cursor {
+  id: string;
+  at: string;
+}
+
 const CURSOR_KEY = "join_cursor";
 const SENT_KEY = "join_last_sent";
+
+function str(v: unknown): string {
+  if (typeof v === "string") return v;
+  return v == null ? "" : String(v);
+}
 
 /** 解析 /api/server-log 响应里的 join 事件（按时间升序）。返回 null = 响应不可信，调用方别动游标。 */
 function extractJoins(data: unknown): JoinEvent[] | null {
@@ -31,16 +44,32 @@ function extractJoins(data: unknown): JoinEvent[] | null {
   for (const raw of items) {
     if (raw == null || typeof raw !== "object") continue;
     const it = raw as Record<string, unknown>;
-    const kind = String(it.kind ?? it.Kind ?? "").toLowerCase();
+    const kind = str(it.kind ?? it.Kind).toLowerCase();
     if (kind !== "join") continue;
-    const steamId = String(it.steamId ?? it.SteamId ?? "");
-    const at = String(it.at ?? it.At ?? "");
+    const steamId = str(it.steamId ?? it.SteamId);
+    const at = str(it.at ?? it.At);
     if (!steamId || !at) continue;
-    out.push({ at, steamId });
+    out.push({ id: str(it.id ?? it.Id), at, steamId });
   }
   // 升序：先发生的先进服消息先发
   out.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
   return out;
+}
+
+/** 兼容旧格式：cursor 可能是纯 at 字符串（老版本）或 {id,at} JSON。 */
+function parseCursor(raw: string | null): Cursor | null {
+  if (!raw) return null;
+  if (raw.trim().startsWith("{")) {
+    try {
+      const o = JSON.parse(raw) as Record<string, unknown>;
+      const at = str(o.at);
+      if (!at) return null;
+      return { id: str(o.id), at };
+    } catch {
+      return null;
+    }
+  }
+  return { id: "", at: raw };
 }
 
 function parseSent(raw: string | null): Record<string, number> {
@@ -53,22 +82,45 @@ function parseSent(raw: string | null): Record<string, number> {
   }
 }
 
-/** 每分钟：把新的 join 事件变成逐人私聊。响应不可信时保持游标原样，下轮重试。 */
+function cursorTime(c: Cursor): number {
+  const t = Date.parse(c.at);
+  return Number.isFinite(t) ? t : 0;
+}
+
+/** 每分钟：把**新的** join 事件变成逐人私聊。响应不可信时保持游标原样，下轮重试。 */
 export async function joinPoll(env: Env): Promise<void> {
   if (!CONFIG.joinMessageEnabled || !CONFIG.joinMessage.trim()) return;
 
   const res = await getServerLog(env, { kind: "join", take: 100 });
   const joins = extractJoins(res.data);
-  if (!joins) return;
+  if (!joins) return; // 响应不可信 → 不动游标
+  if (joins.length === 0) return; // 日志为空 → 什么都不做
 
-  const newestAt = joins.length ? joins[joins.length - 1].at : null;
-  const cursorRaw = await db.getFlag(env.DB, CURSOR_KEY);
-  const cursor = cursorRaw ? Date.parse(cursorRaw) : NaN;
+  const newest = joins[joins.length - 1];
+  const cursor = parseCursor(await db.getFlag(env.DB, CURSOR_KEY));
 
-  // 首次运行：只落游标，不回补历史（避免给当前在线的人一次性刷屏）
-  if (!Number.isFinite(cursor)) {
-    if (newestAt) await db.setFlag(env.DB, CURSOR_KEY, newestAt);
+  // 首次运行：只落游标、不回补历史（避免给当前在线的人一次性刷屏）
+  if (!cursor) {
+    await db.setFlag(env.DB, CURSOR_KEY, JSON.stringify({ id: newest.id, at: newest.at }));
     return;
+  }
+
+  const newestT = Date.parse(newest.at);
+  const cursorT = cursorTime(cursor);
+
+  // ① 事件 id 精确去重：最新事件就是上轮处理过的那条 → 没有任何新进服，直接返回，绝不重发
+  if (newest.id && cursor.id && newest.id === cursor.id) return;
+  // ② 时间兜底：最新事件不比游标新 → 也没有新进服
+  if (Number.isFinite(newestT) && newestT <= cursorT) return;
+
+  // 找出「比游标更新」的起点：优先用 id 在窗口内定位，找不到再按时间挑
+  let start: number;
+  const cursorIdx = cursor.id ? joins.findIndex((j) => j.id === cursor.id) : -1;
+  if (cursorIdx >= 0) {
+    start = cursorIdx + 1; // 只处理游标之后的（更晚的）事件
+  } else {
+    const idx = joins.findIndex((j) => Date.parse(j.at) > cursorT);
+    start = idx >= 0 ? idx : joins.length;
   }
 
   const now = Date.now();
@@ -76,9 +128,10 @@ export async function joinPoll(env: Env): Promise<void> {
   const maxAgeMs = CONFIG.joinMessageMaxAgeMinutes * 60_000;
   const sent = parseSent(await db.getFlag(env.DB, SENT_KEY));
 
-  for (const j of joins) {
+  for (let i = start; i < joins.length; i++) {
+    const j = joins[i];
     const t = Date.parse(j.at);
-    if (!Number.isFinite(t) || t <= cursor) continue; // 已处理过
+    if (!Number.isFinite(t) || t <= cursorT) continue; // 双保险：不比游标新的一律跳过
     if (maxAgeMs > 0 && now - t > maxAgeMs) continue; // 太旧不补发（游标照样推进）
     if (cooldownMs > 0 && now - (sent[j.steamId] ?? 0) < cooldownMs) continue; // 冷却窗口内
     const r = await whisper(env, j.steamId, CONFIG.joinMessage);
@@ -95,10 +148,6 @@ export async function joinPoll(env: Env): Promise<void> {
     await db.setFlag(env.DB, SENT_KEY, JSON.stringify(pruned));
   }
 
-  if (newestAt) {
-    const newestT = Date.parse(newestAt);
-    if (Number.isFinite(newestT) && newestT > cursor) {
-      await db.setFlag(env.DB, CURSOR_KEY, newestAt);
-    }
-  }
+  // 无论发没发成功，游标都推进到最新，避免下一轮重试同一条
+  await db.setFlag(env.DB, CURSOR_KEY, JSON.stringify({ id: newest.id, at: newest.at }));
 }
