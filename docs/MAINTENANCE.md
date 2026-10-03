@@ -97,6 +97,7 @@ src/
 | `balanceWarn` | `请勿进入其他队伍做眼, 违者永ban部队tag` | 归队后警告（发给该 tag 所有人，含未被移动的） |
 | `balanceWaitSeconds` | `60` | 发完通知到执行换队的等待秒数（跨 cron，下一分钟执行） |
 | `balanceWarnDelaySeconds` | `10` | 换队后到发警告的等待秒数（`ctx.waitUntil` 后台延迟） |
+| `balanceMaxSpread` | `4` | 归队单轮移动上限：移完 1 个 tag 后若「最多队 − 最少队 ≤ 该值」才继续移下一个 tag，否则本轮停止（至少移 1 个） |
 | `balanceTolerance` | `1` | 超编再平衡容差：平衡到「最多队 − 最少队 ≤ 该值」 |
 | `balanceNewJoinMinutes` | `2` | 「新加入」判定窗口（分钟），刚进服的散人优先被再平衡移动 |
 | `balanceMaxRebalanceMoves` | `20` | 单次超编再平衡最多移动人数 |
@@ -104,6 +105,7 @@ src/
 | `balanceCooldownSeconds` | `120` | 一次平衡结束后的冷却秒数（防止 `/players` 未刷新导致立刻重复触发） |
 
 > 自动平衡的 tag = 名字开头的 `[xxx]`（括号内内容**完全一致**才算同一 tag）；全程跳过 `whitelist` 白名单。
+> 目标队 = 该 tag **已选队**成员里人数最多的队（并列 `teamPriority` 蓝>绿>红）；**还没选队**（faction 为空）的同 tag 成员也一并移到该目标队和本部落会合。全都没选队 → 跳过（避免换图瞬间全员未选队被乱移）。
 
 > 改完 `config.ts` 后，执行 `npm run deploy` 生效。
 
@@ -157,7 +159,7 @@ interface Rule {
 | VAC 检测 | `steam.ts` + `service.ts` | 新玩家或超 24h 查 Steam，有 VAC 历史扣 `vacHistoryAmount` |
 | 改名检测 | `jobs.ts` | 每分钟轮询 `/players`，同 steamId 换名记入 `name_changes` |
 | 进服处理 | `jobs.ts` + `join.ts` | 每分钟拉 `GET /api/server-log`（`kind=team`+`kind=switch`，见 `joinEventKinds`）：玩家**每次加载选队/换边**时私聊须知（按 `joinMessages` 分条，条间隔 `joinMessageGapSeconds` 秒，用 `ctx.waitUntil` 后台延迟发送；冷却默认关闭）。**`cause=staff` 的管理员/自动平衡换队跳过，不触发规则**。赞助商额外全服广播（`vipList` → 「蓬荜生辉 ★ 欢迎永久赞助商 xxx 大驾光临」，`welcomeList` → 「欢迎赞助商 xxx 进入游戏喵~」，VIP 优先；**VIP 不发私聊规则，只发欢迎**）。按事件 id 精确去重，**日志不刷新也不会重发**；单轮最多 `joinMessageMaxPerRun` 人，突发（如开局换图）时游标只推进到已处理那条、剩余下轮续发 |
-| 自动平衡 | `jobs.ts` + `balance.ts` | **满人时**每分钟检查（一次处理所有分散 tag）：把分散的 `[tag]` 归到该 tag 人数最多的队（并列 `teamPriority` 蓝>绿>红）。流程：先给需移动者私聊 `balanceNotice` → 约 60s 后（下一轮 cron）`changeFaction` 换队 → 再 `balanceWarnDelaySeconds` 秒给该 tag 全员（含未移动）发 `balanceWarn`。随后**超编再平衡**：把最多队里「刚进服（`balanceNewJoinMinutes` 内）或 0 杀 0 死」的散人（优先击杀少、排除有 tag 的）挪到最少队，直到「最多 − 最少 ≤ `balanceTolerance`」。全程跳过 `whitelist`。跨 cron 状态机存 D1 flag `balance_plan`；结束后 `balanceCooldownSeconds` 冷却 |
+| 自动平衡 | `jobs.ts` + `balance.ts` | **满人时**每分钟检查：把分散的 `[tag]` 归到该 tag 已选队成员里人数最多的队（并列 `teamPriority` 蓝>绿>红），同 tag **还没选队**的成员也一并移过去（全都没选队则跳过）。单轮按顺序逐个 tag 归队，移完 1 个后若「最多 − 最少 ≤ `balanceMaxSpread`」才继续移下一个，否则本轮停止（**至少移 1 个**）。流程：先给需移动者私聊 `balanceNotice` → 约 60s 后（下一轮 cron）`changeFaction` 换队 → 再 `balanceWarnDelaySeconds` 秒给该 tag 全员（含未移动）发 `balanceWarn`。随后**超编再平衡**：把最多队里「刚进服（`balanceNewJoinMinutes` 内）或 0 杀 0 死」的散人（优先击杀少、排除有 tag 的）挪到最少队，直到「最多 − 最少 ≤ `balanceTolerance`」。全程跳过 `whitelist`。跨 cron 状态机存 D1 flag `balance_plan`；结束后 `balanceCooldownSeconds` 冷却 |
 | 新对局欢迎 | `service.ts` + `welcome.ts` | `matchId` 变化时，欢迎当前在线的赞助商（VIP 用专属标语且优先，同一人只播一次） |
 | 封禁+公告 | `service.ts` `enforceBan` | 业力归零 → `POST /bans` 封禁 + `POST /broadcast` 全图公告 |
 | 错误日志 | `index.ts` + `db.ts` `logError` | fetch/cron 异常写进 D1 `worker_errors` 表 |

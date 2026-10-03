@@ -4,9 +4,11 @@
 // 再把「刚进服或 0 杀 0 死」的散人（优先击杀少）挪到人数最少的队，使各队人数趋于均衡。
 //
 // 规则（见 config.ts）：
-//   1) 仅满人（server_full=1）时每分钟检查；一次处理所有分散的 tag。
+//   1) 仅满人（server_full=1）时每分钟检查；按顺序逐个 tag 归队：移完 1 个 tag 后，若
+//      「最多队 - 最少队 <= balanceMaxSpread」才继续移下一个，否则本轮停止（至少移 1 个）。
 //   2) tag = 名字开头的 `[xxx]`，括号内内容**完全一致**才算同一 tag。
-//   3) 目标队 = 该 tag 人数最多的队；并列时按 teamPriority（蓝 Lonestar > 绿 Manticore > 红 Valkyra）。
+//   3) 目标队 = 该 tag 已选队成员里人数最多的队；并列时按 teamPriority（蓝 Lonestar > 绿 Manticore > 红 Valkyra）。
+//      还没选队（faction 为空）的成员也一并移到该目标队，和本部落会合（全都没选队则跳过）。
 //   4) 移动前给需要移动的人私聊 balanceNotice；等待 balanceWaitSeconds 秒（跨 cron）后 changeFaction。
 //   5) 换队后等 balanceWarnDelaySeconds 秒，给该 tag 所有人（含未被移动的）发 balanceWarn。
 //   6) 超编再平衡：平衡到「最多队 - 最少队 <= balanceTolerance」。
@@ -75,7 +77,7 @@ function parsePlan(raw: string | null): BalancePlan | null {
 function detectGroups(roster: PlayerInfo[]): BalanceGroup[] {
   const byTag = new Map<string, PlayerInfo[]>();
   for (const p of roster) {
-    if (!p.steamId || !p.faction || inWhitelist(p.steamId)) continue;
+    if (!p.steamId || inWhitelist(p.steamId)) continue;
     const tag = extractTag(p.name);
     if (!tag) continue;
     const arr = byTag.get(tag);
@@ -85,11 +87,14 @@ function detectGroups(roster: PlayerInfo[]): BalanceGroup[] {
 
   const groups: BalanceGroup[] = [];
   for (const [tag, members] of byTag) {
-    const count = new Map<string, number>();
-    for (const m of members) count.set(m.faction, (count.get(m.faction) || 0) + 1);
-    if (count.size < 2) continue; // 没有分散到多个队 → 无需归队
+    // 已选队 / 还没选队（faction 为空）的成员分开看
+    const picked = members.filter((m) => m.faction);
+    if (picked.length === 0) continue; // 全都没选队：没有目标队，跳过（也避免换图瞬间全员未选队被乱移）
 
-    // 目标队：该 tag 人数最多；并列时按 teamPriority 取靠前的（蓝>绿>红）
+    const count = new Map<string, number>();
+    for (const m of picked) count.set(m.faction, (count.get(m.faction) || 0) + 1);
+
+    // 目标队：该 tag 已选队成员里人数最多；并列时按 teamPriority 取靠前的（蓝>绿>红）
     let target = "";
     let best = -1;
     for (const f of CONFIG.teamPriority) {
@@ -99,8 +104,9 @@ function detectGroups(roster: PlayerInfo[]): BalanceGroup[] {
         target = f;
       }
     }
-    if (!target) continue;
+    if (best <= 0 || !target) continue;
 
+    // 需要移动：已选队但不在目标队的 + 还没选队的（统一移到目标队，和本部落会合）
     const movers = members
       .filter((m) => m.faction !== target)
       .map((m) => ({ steamId: m.steamId, name: m.name }));
@@ -123,6 +129,30 @@ function factionCounts(roster: PlayerInfo[]): Map<string, number> {
     if (p.faction) counts.set(p.faction, (counts.get(p.faction) || 0) + 1);
   }
   return counts;
+}
+
+/**
+ * 归队单轮移动上限：按顺序逐个 tag 模拟移动，移完一个后若「最多队 - 最少队 <= balanceMaxSpread」
+ * 才继续移下一个，否则本轮到此为止（至少会移第 1 个 tag）。
+ * 通知与执行都用同一份冻结名单，结果一致。
+ */
+function selectGroups(roster: PlayerInfo[], groups: BalanceGroup[]): BalanceGroup[] {
+  if (groups.length <= 1) return groups;
+  const counts = factionCounts(roster);
+  const byId = new Map(roster.map((p) => [p.steamId, p]));
+  const selected: BalanceGroup[] = [];
+  for (const g of groups) {
+    for (const m of g.movers) {
+      const p = byId.get(m.steamId);
+      if (p && p.faction) counts.set(p.faction, (counts.get(p.faction) || 0) - 1);
+      counts.set(g.targetFaction, (counts.get(g.targetFaction) || 0) + 1);
+    }
+    selected.push(g);
+    const vals = CONFIG.teamPriority.map((f) => counts.get(f) || 0);
+    const spread = Math.max(...vals) - Math.min(...vals);
+    if (spread > CONFIG.balanceMaxSpread) break;
+  }
+  return selected;
 }
 
 /**
@@ -191,7 +221,7 @@ async function executePlan(env: Env, ctx: ExecutionContext | undefined, plan: Ba
   }
 
   // 用检测时的快照重算，冻结「该移动谁」的决策（等待期间玩家自己换边不影响名单）
-  const groups = detectGroups(plan.roster);
+  const groups = selectGroups(plan.roster, detectGroups(plan.roster));
 
   // 1) 归队换队
   for (const g of groups) {
@@ -271,7 +301,7 @@ export async function balancePoll(
     if (Number.isFinite(last) && last > 0 && Date.now() - last < CONFIG.balanceCooldownSeconds * 1000) return;
   }
 
-  const groups = detectGroups(roster);
+  const groups = selectGroups(roster, detectGroups(roster));
   if (groups.length === 0) return;
 
   // 预通知：发给所有需要移动的人

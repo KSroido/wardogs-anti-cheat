@@ -118,6 +118,11 @@ export const CONFIG = {
   balanceWaitSeconds: 60,
   /** 换队完成后到发警告的等待秒数（用 ctx.waitUntil 后台延迟） */
   balanceWarnDelaySeconds: 10,
+  /**
+   * 归队单轮移动上限：先移 1 个 tag，若移完后「最多队 - 最少队 <= 该值」再移下一个 tag，
+   * 否则本轮到此为止（避免一轮内移动过多部落造成大乱）。至少会移 1 个 tag。
+   */
+  balanceMaxSpread: 4,
   /** 超编再平衡容差：平衡到「最多队 - 最少队 <= 该值」 */
   balanceTolerance: 1,
   /** 「新加入」判定窗口（分钟）：刚进服的散人优先被再平衡移动 */
