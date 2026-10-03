@@ -117,8 +117,8 @@ export const CONFIG = {
 
   /** 地雷硬规则开关：击杀事件 cause 命中 mineBanKeywords 时，永久封禁击杀者（=埋雷者）。**不受满人限制** */
   mineBanEnabled: true,
-  /** 伤害来源关键字（cause 子串，忽略大小写）：命中即视为「放地雷」。可加 "ied" 等 */
-  mineBanKeywords: ["mine"],
+  /** 伤害来源关键字（cause 子串，忽略大小写）：命中即视为「放地雷」。当前只匹配 ATMine（不含 IED/C4） */
+  mineBanKeywords: ["atmine"],
   /** 地雷封禁理由（写进 ban reason，末尾会自动追加申诉提示） */
   mineBanReason: "禁止放地雷",
   /** 地雷封禁全服公告文案（`{name}` 会替换成玩家名） */
