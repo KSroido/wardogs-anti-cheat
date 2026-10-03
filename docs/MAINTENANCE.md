@@ -43,23 +43,28 @@ src/
 | `renameWindowMinutes` | 30 | 改名检测时间窗口（分钟） |
 | `vacCacheTtlMs` | 6h | Steam VAC 查询结果内存缓存时长 |
 | `vacRecheckMs` | 24h | VAC 重新查询间隔（新玩家或超时才查 Steam） |
-| `tooFarTagKeywords` | 见代码 | 「过远击杀」标签关键字（contextTags 命中任一即视为过远） |
-| `renameCountThreshold` | 3 | 改名每 N 次为一组 |
-| `renameAmount` | 50 | 每组改名扣分（可叠加） |
-| `vacHistoryAmount` | 20 | 有 VAC 历史扣分 |
-| `tooFarKillAmount` | 20 | 过远击杀扣分 |
-| `headshotPercentThreshold` | 60 | 爆头率阈值（%） |
+| `tooFarTagKeywords` | `["toofar","longshot"]` | 「过远击杀」标签关键字（contextTags 命中任一即视为过远，忽略大小写） |
+| `renameCountThreshold` | 3 | 改名次数达到该值即扣分 |
+| `renameAmount` | 100 | 改名扣分 |
+| `vacHistoryAmount` | 50 | 有 VAC 历史扣分 |
+| `tooFarKillAmount` | 50 | 过远击杀扣分 |
+| `headshotPercentThreshold` | 60 | 爆头率阈值（%，≥ 该值） |
 | `headshotMinKills` | 15 | 爆头率规则的最少击杀数 |
-| `headshotAmount` | 100 | 爆头率规则扣分（≥15 杀 + >60% → 直接秒封） |
-| `kdMinKills` | 13 | K/D 规则最少击杀数 |
-| `kdThreshold` | 20 | K/D 阈值 |
-| `kdAmount` | 20 | K/D 规则扣分 |
-| `kdMinHeadshotPercent` | 30 | K/D 规则要求的爆头率下限（排除载具玩家） |
-| `killsHighThreshold` | 30 | 击杀数阈值 |
-| `killsHighAmount` | 20 | 击杀数规则扣分 |
-| `killsMinHeadshotPercent` | 55 | 击杀数规则要求的爆头率下限（排除载具玩家） |
+| `headshotAmount` | 100 | 爆头率规则扣分（≥15 杀 + ≥60% → 直接秒封） |
+| `kdMinKills` | 20 | K/D 规则最少击杀数 |
+| `kdThreshold` | 8 | K/D 阈值（> 该值） |
+| `kdAmount` | 100 | K/D 规则扣分 |
+| `kdMinHeadshotPercent` | 35 | K/D 规则要求的爆头率下限（> 该值） |
+| `killsHighThreshold` | 30 | 击杀数阈值（> 该值） |
+| `killsHighAmount` | 100 | 击杀数规则扣分 |
+| `killsMinHeadshotPercent` | 45 | 击杀数规则要求的爆头率下限（> 该值） |
+| `severeMinKills` / `severeMinKd` / `severeMinHeadshotPercent` | 10 / 10 / 45 | 重度疑似作弊阈值（击杀≥ 且 K/D≥ 且 爆头率≥） |
+| `severeAmount` | 100 | 重度疑似作弊扣分（直接秒封） |
+| `suspectMinKills` / `suspectMinKd` / `suspectMinHeadshotPercent` | 10 / 10 / 15 | 轻度疑似作弊阈值（击杀≥ 且 K/D≥ 且 爆头率≥） |
+| `suspectAmount` | 50 | 轻度疑似作弊扣分 |
 | `serverFullThreshold` | 95 | 满人判定：当前玩家数 > 该值才开启检测 |
-| `welcomeList` | 3 个 steamId | 欢迎播报名单（老板） |
+| `welcomeEnabled` | `true` | 赞助商欢迎播报总开关 |
+| `welcomeList` | 5 个 steamId | 欢迎播报名单（赞助商） |
 
 > 改完 `config.ts` 后，执行 `npm run deploy` 生效。
 
@@ -95,11 +100,14 @@ interface Rule {
 - 数组顺序 = 优先级（`short-circuit` 模式下靠前的先触发；`all` 模式下顺序无影响）。
 - 阈值建议放 `config.ts`（方便调），规则逻辑放 `rules.ts`。
 
-### 3.3 重要机制：本局只扣一次 + 改名叠加
+### 3.3 重要机制：本局只扣一次
 
-- **一次性规则**（VAC/爆头/K-D/击杀/过远）：每局**只扣一次**。命中后 rule id 会写进玩家 `fired_rules` 字段，本局内不再重复扣。
-- **改名规则**：可**叠加**。每 `renameCountThreshold` 次一组扣 `renameAmount`，已扣组数记在 `rename_deducted` 字段，新增组数才扣。
-- 这两个字段在**每局重置**（`resetMatch`）时清空。
+- **所有规则都是一次性**（改名/VAC/过远/疑似作弊/爆头/K-D/击杀）：每局**只扣一次**。命中后 rule id 会写进玩家 `fired_rules` 字段，本局内不再重复扣。
+- `fired_rules` 字段在**每局重置**（`resetMatch`）时清空。
+- 累加：多条规则同时命中时**分数相加**（`ruleSemantics: "all"`），所以同时命中 100 + 50 会直接到 0 封禁。
+
+> ⚠️ `kill_death_ratio` 在 `deaths = 0` 时按 `= kills` 计算（`db.ts` 的 `CASE WHEN deaths > 0 ... ELSE kills * 1.0`）。
+> 所以「高击杀 + 0 死亡」会同时满足 `kd_hs_severe` / `kd_hs_suspect` / `kd_high`，一条 50 分规则可能连带触发多条 100 分规则。
 
 ## 4. 关键机制
 

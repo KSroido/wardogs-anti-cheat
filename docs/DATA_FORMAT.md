@@ -76,10 +76,16 @@ Content-Type: application/json
 | `Meta.PlayerKillFlag.Player.Local.Death` | 记为死亡 |
 | `Meta.PlayerKillFlag.Player.Suicide` | 自杀 |
 
-**「过远击杀」标签（待 hub 端补上）**：距离判定不再看 `distance` 数值，而是看 contextTags 里是否出现
-「过远」标签。匹配关键字见 `src/config.ts` 的 `tooFarTagKeywords`，默认：
-`toofar / too_far / longrange / long_range / excessiverange / farrange`（忽略大小写、子串匹配）。
-**hub 端打出类似标签后（比如 `...KillContext.TooFar`），我们的规则 `too_far_kill` 才会生效。**
+**「过远击杀」标签**：距离判定不看 `distance` 数值，而是看 contextTags 里是否出现「过远」标签。
+匹配关键字见 `src/config.ts` 的 `tooFarTagKeywords`，默认 `toofar / longshot`（忽略大小写、子串匹配）。
+Nightwatch 的标签名是 **`TooFar`** 和 **`LongShot`**（同等权重，各扣 50 分），例如
+`Meta.Progression.Context.Player.KillContext.TooFar`。
+当前线上数据里还没有出现过这类标签，所以 `too_far_kill` 规则暂时不生效。
+
+> 补充：Nightwatch **同时**会在事件里带一个 `distance` 数值字段（单位=厘米，6306 条样本里 5732 条有值，
+> 范围 0.58m ~ 6204m）。目前**不落库、不参与判定**，只保留在 `raw_events` 的原始 JSON 里。
+> 分布：0–150m 约 62%，300m 以上约 20%，500–700m 集中出现（载具/炮击）。如果将来 `TooFar` 标签一直不来，
+> 可以考虑改用 `distance` + 排除载具类（`kill_class`）来做判定。
 
 ## 4. 字段映射（raw → 内部 → D1）
 
@@ -96,9 +102,9 @@ Content-Type: application/json
 | `serverId`/`serverName`（外层） | `serverId`/`serverName` | `server_id`/`server_name` | 继承到每条事件 |
 | `contextTags` 含 Headshot | `headshot` | `headshot` | 0/1 |
 | `contextTags` 含 Suicide | `suicide` | `suicide` | 0/1 |
-| `contextTags` 含 too-far | `tooFar` | `too_far` | 0/1 |
+| `contextTags` 含 `TooFar` / `LongShot` | `tooFar` | `too_far` | 0/1 |
 | `cause` 前缀 | `killClass` | `kill_class` | 见 §5 |
-| `distance` | ~~不再落库~~ | ~~`distance_m` 已删~~ | 只保留原始 JSON 在 `raw_events` |
+| `distance` | ~~不再落库~~ | ~~`distance_m` 已删~~ | 只保留原始 JSON 在 `raw_events`（详见 §3 补充） |
 
 ## 5. 击杀分类（载具 vs 步兵）
 

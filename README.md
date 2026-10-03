@@ -75,20 +75,23 @@ docs/MAINTENANCE.md  维护指南（config/规则/部署/密钥，改代码先�
   - 满人时，cron 轮询 `GET /api/servers/{id}/players` 做**改名检测**（同 steamid 换名记入 `name_changes`）。
   - 击杀事件的**业力判定**也只在 `server_full = 1` 时执行（非满人只记录数据、不扣业力不封禁）。
 
-## 判定规则（占位数值，待真实数据校准）
+## 判定规则
 
 | 规则 id | 条件 | 扣分 |
 | --- | --- | --- |
-| `frequent_rename` | 窗口内每 3 次改名一组 | 50/组（**可叠加**，6 次=100 踢） |
-| `vac_history` | Steam 有 VAC 历史（`NumberOfVACBans > 0`） | 20 |
-| `too_far_kill` | 有过远击杀（hub 打标） | 20 |
-| `headshot_rate_high` | 爆头率 > 60% **且击杀 ≥ 15** | 100 |
-| `kd_high` | K/D > 20（≥13 杀）**且爆头率 > 30%**（排除载具玩家） | 20 |
-| `kills_high` | 击杀 > 30 **且爆头率 > 55%**（排除载具玩家） | 20 |
-| `kd_hs_combo` | 击杀 > 12 且 K/D ≥ 10 且爆头率 ≥ 10%（**疑似作弊**） | 100（直接踢） |
+| `frequent_rename` | 30 分钟窗口内改名 ≥ 3 次 | 100 |
+| `vac_history` | Steam 有 VAC 历史（`NumberOfVACBans > 0`） | 50 |
+| `too_far_kill` | 有过远击杀（`contextTags` 命中 `TooFar` / `LongShot`） | 50 |
+| `kd_hs_severe` | 击杀 ≥ 10 且 K/D ≥ 10 且爆头率 ≥ 45%（**重度疑似作弊**） | 100 |
+| `kd_hs_suspect` | 击杀 ≥ 10 且 K/D ≥ 10 且爆头率 ≥ 15%（**轻度疑似作弊**） | 50 |
+| `headshot_rate_high` | 爆头率 ≥ 60% **且击杀 ≥ 15** | 100 |
+| `kd_high` | 击杀 ≥ 20 且 K/D > 8 **且爆头率 > 35%** | 100 |
+| `kills_high` | 击杀 > 30 **且爆头率 > 45%** | 100 |
 
 - 求值语义见 `config.ts` 的 `ruleSemantics`（`all` 累加 / `short-circuit` 短路）。
+- 每条规则**每局只扣一次**（`fired_rules` 去重），换局时随 karma 一起重置。
 - 阈值/扣分/关键字都在 `config.ts` 与 `rules.ts`，直接改数字即可。
+- ⚠️ `K/D` 在 0 死亡时按 `= 击杀数` 计算（见 `db.ts`），所以「高击杀 0 死亡」很容易同时触发多条规则。
 
 ## 密钥（`wrangler secret put`，不进 git）
 
@@ -113,9 +116,8 @@ npm run db:reset     # 清空并重建（⚠️ 会丢数据，仅首次/紧急�
 
 ## 待办
 
-- [ ] hub 端补上「过远击杀」标签后，`too_far_kill` 规则才生效（关键字见 `config.ts`）
-- [ ] 配 `STEAM_API_KEY`（VAC）
-- [ ] 按真实数据校准阈值（爆头率/KD/击杀数/改名窗口）
+- [x] hub 端补上「过远击杀」标签后，`too_far_kill` 规则才生效（关键字 `TooFar` / `LongShot` 见 `config.ts`）
+- [x] 配 `STEAM_API_KEY`（VAC）
 - [ ] 用 `eventId` 去重，防 Nightwatch 重发导致重复扣分
 - [ ] 改名检测接入定时轮询（目前只在击杀事件里比对名字）
 - [ ] 上线前去掉 `index.ts` 500 响应返回的 stack
