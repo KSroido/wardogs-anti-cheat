@@ -16,12 +16,13 @@
 | --- | --- | --- |
 | **判定阈值 / 扣分数值** | `src/config.ts` | 所有规则数值都在这里 |
 | **欢迎名单（老板）** | `src/config.ts` | `welcomeList` 数组 |
+| **进服私聊文案/开关** | `src/config.ts` | `joinMessage` / `joinMessageEnabled`（超长自动分条） |
 | **满人阈值** | `src/config.ts` | `serverFullThreshold` |
 | **新增/改规则逻辑** | `src/rules.ts` | `RULES` 数组 |
 | **击杀字段映射** | `src/service.ts` | `toKill()` 函数 |
 | **D1 表结构** | `schema.sql` + `src/db.ts` | 加列/加表 |
-| **Nightwatch 接口封装** | `src/rcon.ts` | 封禁/公告/状态/玩家列表 |
-| **定时任务逻辑** | `src/jobs.ts` | cron：满人判断/改名检测/欢迎播报 |
+| **Nightwatch 接口封装** | `src/rcon.ts` | 封禁/公告/状态/玩家列表/私聊/进服日志 |
+| **定时任务逻辑** | `src/jobs.ts` | cron：满人判断/改名检测/赞助商欢迎/进服私聊 |
 | **Worker 路由** | `src/index.ts` | POST 收转发 / GET 查询 |
 
 ## 1. 项目结构（src/）
@@ -76,6 +77,11 @@ src/
 | `welcomeEnabled` | `true` | 赞助商欢迎播报总开关 |
 | `banReasonSuffix` | `"申诉请加群"` | 封禁理由末尾统一追加的申诉提示（可留空不追加） |
 | `banReasonMaxLength` | `160` | 封禁理由最大字符数（含后缀），超长时截断中间规则明细，**保证后缀一定保留** |
+| `whisperMaxLength` | `256` | 单条 whisper 最大字符数（Nightwatch 实测 256 通过、257→400）。`whisper()` 超长自动分段 |
+| `joinMessageEnabled` | `true` | 进服私聊总开关 |
+| `joinMessage` | 一段长文 | 每个玩家进服时私聊的内容（超长自动分条，见 `whisperMaxLength`） |
+| `joinMessageCooldownMinutes` | `15` | 同一玩家两次进服私聊的最小间隔，防换图/重连刷屏；0=不限制 |
+| `joinMessageMaxAgeMinutes` | `30` | 进服事件超过该时长不再补发（worker 停机过久防刷屏）；0=不限制 |
 
 > 改完 `config.ts` 后，执行 `npm run deploy` 生效。
 

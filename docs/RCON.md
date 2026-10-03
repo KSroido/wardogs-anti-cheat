@@ -23,6 +23,7 @@
 | `GET /api/WardogsServer` | 服务器列表（拿 serverId） |
 | `GET /api/servers/{serverId}/status` | 服务器状态（含 `players.current` 人数） |
 | `GET /api/servers/{serverId}/players` | 玩家列表（steamid↔用户名映射） |
+| `GET /api/server-log` | 进服/离开/换队日志（Join & team log）。query：`serverId`、`kind`（`join`/`leave`/`staff`/`team`/`switch`/`teamHopping`）、`take`。返回 `{ total, skip, take, items:[{ id, at, steamId, playerName, kind, faction, ... }] }`，按 `at` 倒序 |
 | `POST /api/servers/{serverId}/bans` | 封禁，body `{ steamId, reason }`（**可封离线玩家**） |
 | `DELETE /api/servers/{serverId}/bans/{steamId}` | 解封 |
 | `POST /api/servers/{serverId}/broadcast` | 全服公告，body `{ message }` |
@@ -37,6 +38,7 @@
 | --- | --- |
 | `getStatus(env)` | 服务器状态（满人判断） |
 | `getPlayers(env)` | 玩家列表（改名检测） |
+| `getServerLog(env, { kind, take })` | 服务器日志（进服事件等） |
 | `banPlayer(env, steamId, reason)` | 永久封禁单玩家 |
 | `broadcast(env, message)` | 全服公告 |
 | `whisper(env, steamId, message)` | 私聊/悄悄话（单人） |
@@ -44,6 +46,9 @@
 | `banAndAnnounce(env, name, steamId, reason)` | **封禁 + 公告**（作弊封禁后广播） |
 
 封禁后公告文案：`<name>因疑似作弊被封禁, 申诉请加Q群`
+
+> ⚠️ **whisper 单条上限 256 字符**（实测 256 通过、257 → HTTP 400，按字符计不按字节）。
+> `whisper()` 超过 `CONFIG.whisperMaxLength` 会自动在标点处分段、逐条发送。
 
 ## 密钥
 

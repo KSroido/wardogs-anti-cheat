@@ -130,10 +130,41 @@ export async function broadcast(env: Env, message: string): Promise<RconResult> 
 }
 
 /**
+ * 按最大长度切分文本：优先在标点/空格处断开，找不到再按目标长度硬切。
+ * Nightwatch 单条 whisper 上限 256 字符（实测 256 通过、257 返回 400），超长必须分条发。
+ */
+function chunkText(text: string, max: number): string[] {
+  const s = text.trim();
+  if (s.length <= max) return [s];
+  const parts = Math.ceil(s.length / max);
+  const target = Math.ceil(s.length / parts);
+  const seps = "，,。.;；!！?？、 ";
+  const out: string[] = [];
+  let rest = s;
+  while (rest.length > max) {
+    let cut = -1;
+    const hi = Math.min(rest.length - 1, target + 20);
+    const lo = Math.max(1, target - 30);
+    for (let i = hi; i >= lo; i--) {
+      if (seps.includes(rest[i - 1])) {
+        cut = i;
+        break;
+      }
+    }
+    if (cut <= 0) cut = target;
+    out.push(rest.slice(0, cut).trim());
+    rest = rest.slice(cut).trim();
+  }
+  if (rest) out.push(rest);
+  return out;
+}
+
+/**
  * 私聊/悄悄话（单人）：POST /api/servers/{id}/players/{steamId}/message { message }
  *
  * 该路径由 Nightwatch 前端 js/api.js 的 whisper() 确认（同文件里 warn/punish 只是额外带 kind），
  * 成功返回 HTTP 204（无响应体）。body 只放 message，steamId 走 URL 路径。
+ * 超过 CONFIG.whisperMaxLength 时自动分条发送；任一段失败即返回失败。
  */
 export async function whisper(env: Env, steamId: string, message: string): Promise<RconResult> {
   const id = await getServerId(env);
@@ -144,7 +175,28 @@ export async function whisper(env: Env, steamId: string, message: string): Promi
     "/players/" +
     encodeURIComponent(steamId) +
     "/message";
-  return nwRequest(env, path, "POST", { message });
+  const parts = chunkText(message, CONFIG.whisperMaxLength);
+  let last: RconResult = { ok: false, status: 0, data: { error: "empty message" } };
+  for (const part of parts) {
+    last = await nwRequest(env, path, "POST", { message: part });
+    if (!last.ok) return last;
+  }
+  return last;
+}
+
+/**
+ * 服务器日志（进服/离开/换队等）：GET /api/server-log?serverId={id}&kind=..&take=..
+ * 返回 { total, skip, take, items:[{ id, at, steamId, playerName, kind, faction, ... }] }，按 at 倒序。
+ * kind 取值：join / leave / staff / team / switch / teamHopping
+ */
+export async function getServerLog(env: Env, opts?: { kind?: string; take?: number }): Promise<RconResult> {
+  const id = await getServerId(env);
+  if (!id) return { ok: false, status: 0, data: { error: "no server id" } };
+  const qs = new URLSearchParams();
+  qs.set("serverId", id);
+  if (opts?.kind) qs.set("kind", opts.kind);
+  qs.set("take", String(opts?.take ?? 50));
+  return nwRequest(env, "/api/server-log?" + qs.toString(), "GET");
 }
 
 /** 解封：DELETE /api/servers/{id}/bans/{steamId} */
