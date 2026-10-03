@@ -99,6 +99,22 @@ export async function getPlayers(env: Env): Promise<RconResult> {
 }
 
 /**
+ * 切换玩家队伍：PUT /api/servers/{id}/players/{steamId}/faction { faction }
+ * faction 取值为服务器 faction 名（实测：Lonestar / Manticore / Valkyra）。
+ * 由 Nightwatch 前端 js/api.js 的 changeFaction() 确认（服务端改阵营时会顺带击杀该玩家）。
+ */
+export async function changeFaction(env: Env, steamId: string, faction: string): Promise<RconResult> {
+  const id = await getServerId(env);
+  if (!id) return { ok: false, status: 0, data: { error: "no server id" } };
+  return nwRequest(
+    env,
+    "/api/servers/" + encodeURIComponent(id) + "/players/" + encodeURIComponent(steamId) + "/faction",
+    "PUT",
+    { faction }
+  );
+}
+
+/**
  * 给封禁理由追加末尾申诉提示。
  * 超长时截断规则明细（末尾加 ...），保证申诉提示一定完整保留在结尾。
  */

@@ -22,8 +22,9 @@
 | --- | --- |
 | `GET /api/WardogsServer` | 服务器列表（拿 serverId） |
 | `GET /api/servers/{serverId}/status` | 服务器状态（含 `players.current` 人数） |
-| `GET /api/servers/{serverId}/players` | 玩家列表（steamid↔用户名映射） |
-| `GET /api/server-log` | 进服/离开/换队日志（Join & team log）。query：`serverId`、`kind`（`join`/`leave`/`staff`/`team`/`switch`/`teamHopping`）、`take`。返回 `{ total, skip, take, items:[{ id, at, steamId, playerName, kind, faction, ... }] }`，按 `at` 倒序 |
+| `GET /api/servers/{serverId}/players` | 玩家列表（steamid↔用户名/faction/kills/deaths 映射） |
+| `GET /api/server-log` | 进服/离开/换队日志（Join & team log）。query：`serverId`、`kind`（`join`/`leave`/`staff`/`team`/`switch`/`teamHopping`）、`take`。返回 `{ total, skip, take, items:[{ id, at, steamId, playerName, kind, faction, previousFaction, cause, actor, ... }] }`，按 `at` 倒序。`cause=staff` / `actor=<管理员>` 表示管理员发起的换队 |
+| `PUT /api/servers/{serverId}/players/{steamId}/faction` | **切换队伍**，body `{ faction }`（faction 取值：`Lonestar` / `Manticore` / `Valkyra`）。由前端 `js/api.js` 的 `changeFaction()` 确认；服务端改阵营时会顺带击杀该玩家 |
 | `POST /api/servers/{serverId}/bans` | 封禁，body `{ steamId, reason }`（**可封离线玩家**） |
 | `DELETE /api/servers/{serverId}/bans/{steamId}` | 解封 |
 | `POST /api/servers/{serverId}/broadcast` | 全服公告，body `{ message }` |
@@ -39,6 +40,7 @@
 | `getStatus(env)` | 服务器状态（满人判断） |
 | `getPlayers(env)` | 玩家列表（改名检测） |
 | `getServerLog(env, { kind, take })` | 服务器日志（进服事件等） |
+| `changeFaction(env, steamId, faction)` | 切换玩家队伍（自动平衡用） |
 | `banPlayer(env, steamId, reason)` | 永久封禁单玩家 |
 | `broadcast(env, message)` | 全服公告 |
 | `whisper(env, steamId, message)` | 私聊/悄悄话（单人） |

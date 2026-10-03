@@ -56,8 +56,17 @@ export function forwardAuthorized(request: Request, env: { FORWARD_TOKEN?: strin
   return h === `Bearer ${env.FORWARD_TOKEN}`;
 }
 
+/** 在线玩家（/players 响应归一化后的形状） */
+export interface PlayerInfo {
+  steamId: string;
+  name: string;
+  faction: string;
+  kills: number;
+  deaths: number;
+}
+
 /** 解析 /players 响应（Nightwatch / Qonzer 的 {players:[...]} 结构） */
-export function extractPlayerList(data: unknown): Array<{ steamId: string; name: string; faction: string }> {
+export function extractPlayerList(data: unknown): PlayerInfo[] {
   const o = (data ?? {}) as Record<string, unknown>;
   const arr = o.players;
   if (!Array.isArray(arr)) return [];
@@ -66,7 +75,9 @@ export function extractPlayerList(data: unknown): Array<{ steamId: string; name:
     .map((p) => ({
       steamId: String(p.steamId ?? ""),
       name: String(p.name ?? ""),
-      faction: String(p.faction ?? "")
+      faction: String(p.faction ?? ""),
+      kills: Number(p.kills ?? 0) || 0,
+      deaths: Number(p.deaths ?? 0) || 0
     }));
 }
 

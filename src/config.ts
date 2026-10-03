@@ -99,7 +99,35 @@ export const CONFIG = {
   /** 进服事件超过该分钟数不再补发（worker 停机过久时避免一次性刷屏）；0 = 不限制 */
   joinMessageMaxAgeMinutes: 30,
   /** 单次 cron 最多给多少人发（防服务器重启瞬间几十人同时进服打爆子请求上限/超时）；0 = 不限制。剩余下一分钟继续 */
-  joinMessageMaxPerRun: 15
+  joinMessageMaxPerRun: 15,
+
+  // ---------- 自动平衡（按 [clan tag] 归队 + 超编再平衡）----------
+
+  /** 自动平衡总开关（编译期默认）；运行时可用 D1 flag `auto_balance=0` 强制关闭 */
+  autoBalanceEnabled: true,
+  /**
+   * 队伍优先级：同为最多/最少时的取舍 —— 优先蓝队，其次绿队，再次红队。
+   * 实测颜色：Lonestar=#4CB1EF(蓝) / Manticore=#1DD65C(绿) / Valkyra=#FA503E(红)
+   */
+  teamPriority: ["Lonestar", "Manticore", "Valkyra"],
+  /** 归队前私聊（发给需要移动的人） */
+  balanceNotice: "1分钟后将自动平衡相同战队的到同一队伍, 请勿买装备",
+  /** 归队后警告（发给该 tag 所有人，含未被移动的） */
+  balanceWarn: "请勿进入其他队伍做眼, 违者永ban部队tag",
+  /** 发完通知到执行换队的等待秒数（跨 cron，分钟粒度，实际约 60s） */
+  balanceWaitSeconds: 60,
+  /** 换队完成后到发警告的等待秒数（用 ctx.waitUntil 后台延迟） */
+  balanceWarnDelaySeconds: 10,
+  /** 超编再平衡容差：平衡到「最多队 - 最少队 <= 该值」 */
+  balanceTolerance: 1,
+  /** 「新加入」判定窗口（分钟）：刚进服的散人优先被再平衡移动 */
+  balanceNewJoinMinutes: 2,
+  /** 单次超编再平衡最多移动人数（防止一次性大挪动） */
+  balanceMaxRebalanceMoves: 20,
+  /** 平衡计划最长存活（分钟）：worker 停机过久则丢弃过期计划，避免用旧名单乱动 */
+  balancePlanMaxAgeMinutes: 10,
+  /** 一次平衡结束后的冷却秒数（防止 /players 未刷新导致立刻重复触发） */
+  balanceCooldownSeconds: 120
 };
 
 /** 取玩家的初始/重置业力：白名单内用 whitelistKarma，其他人用 initialKarma */

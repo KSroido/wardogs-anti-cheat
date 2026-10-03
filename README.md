@@ -31,8 +31,12 @@ src/
   service.ts    事件编排：接收 → 归一化 → 落库 → 聚合 → 判定 → 可能踢出
   db.ts         D1 数据访问层（所有 SQL）
   rules.ts      判定规则（函数列表 0..n-1，命中扣业力）
-  rcon.ts       Nightwatch API 封装（封禁/公告/状态/玩家列表）
+  rcon.ts       Nightwatch API 封装（封禁/公告/状态/玩家列表/私聊/换队）
   steam.ts      Steam Web API VAC 查询（带缓存）
+  jobs.ts       每分钟 cron：server_full + 改名检测 + 进服处理 + 自动平衡
+  join.ts       进服事件处理（私聊须知 + 赞助商广播；team/switch 事件 id 去重）
+  balance.ts    自动平衡（按 [clan tag] 归队 + 超编再平衡；D1 状态机 + 延时）
+  welcome.ts    新对局欢迎在线赞助商（matchId 变化时）
   config.ts     全局配置（阈值/扣分/关键字，占位数值待调）
   types.ts      类型 + Env 绑定
   util.ts       工具（pick 兼容大小写 / 标签匹配 / 击杀分类 / 鉴权）
@@ -74,6 +78,7 @@ docs/MAINTENANCE.md  维护指南（config/规则/部署/密钥，改代码先�
 - **人数 > 95（`config.ts` 的 `serverFullThreshold`）才开启检测**：
   - 满人时，cron 轮询 `GET /api/servers/{id}/players` 做**改名检测**（同 steamid 换名记入 `name_changes`）。
   - 击杀事件的**业力判定**也只在 `server_full = 1` 时执行（非满人只记录数据、不扣业力不封禁）。
+  - 满人时还执行**自动平衡**（`balance.ts`）：把分散的 `[tag]` 归队，并做超编再平衡。详见 [docs/MAINTENANCE.md](docs/MAINTENANCE.md)；可用 D1 flag `auto_balance='0'` 关闭。
 
 ## 判定规则
 

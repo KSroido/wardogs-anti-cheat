@@ -17,6 +17,7 @@
 | **判定阈值 / 扣分数值** | `src/config.ts` | 所有规则数值都在这里 |
 | **欢迎名单（老板）** | `src/config.ts` | `welcomeList` 数组（普通赞助商）；`vipList`（永久赞助商/大老板，标语规格更高、优先） |
 | **进服私聊文案/开关** | `src/config.ts` | `joinMessages` 数组（每条一条私聊）/ `joinMessageEnabled` / `joinMessageGapSeconds`（条间隔秒）/ `joinEventKinds`（触发事件类型） |
+| **自动平衡（部落归队 / 超编再平衡）** | `src/config.ts` + `src/balance.ts` | `autoBalanceEnabled` 总开关、`teamPriority`、`balanceNotice`/`balanceWarn`、等待/容差/冷却；运行时可用 D1 flag `auto_balance=0` 强制关闭 |
 | **满人阈值** | `src/config.ts` | `serverFullThreshold` |
 | **新增/改规则逻辑** | `src/rules.ts` | `RULES` 数组 |
 | **击杀字段映射** | `src/service.ts` | `toKill()` 函数 |
@@ -37,6 +38,7 @@ src/
   steam.ts      Steam VAC 查询（带缓存）
   jobs.ts       每分钟 cron：server_full + 改名检测 + 进服处理
   join.ts       进服事件处理（私聊须知 + 赞助商广播；team/switch 事件 id 去重）
+  balance.ts    自动平衡（按 [clan tag] 归队 + 超编再平衡；D1 状态机 + ctx.waitUntil 延时）
   welcome.ts    新对局欢迎在线赞助商（matchId 变化时）
   config.ts     全局配置（阈值/扣分/名单）
   types.ts      类型 + Env 绑定
@@ -89,6 +91,19 @@ src/
 | `joinMessageCooldownMinutes` | `0` | 同一玩家两次进服私聊的最小间隔；`0`=不限制，**每次进服/重进都发**。>0 可防连点/重连刷屏 |
 | `joinMessageMaxAgeMinutes` | `30` | 进服事件超过该时长不再补发（worker 停机过久防刷屏）；0=不限制 |
 | `joinMessageMaxPerRun` | `15` | 单次 cron 最多给多少人发（防服务器重启瞬间几十人同时进服打爆子请求上限/超时），剩余下轮继续；0=不限制 |
+| `autoBalanceEnabled` | `true` | 自动平衡总开关（编译期）。运行时可用 D1 flag `auto_balance='0'` 强制关闭 |
+| `teamPriority` | `["Lonestar","Manticore","Valkyra"]` | 队伍优先级（并列取舍）：蓝 `Lonestar` > 绿 `Manticore` > 红 `Valkyra` |
+| `balanceNotice` | `1分钟后将自动平衡相同战队的到同一队伍, 请勿买装备` | 归队前私聊（发给需要移动的人） |
+| `balanceWarn` | `请勿进入其他队伍做眼, 违者永ban部队tag` | 归队后警告（发给该 tag 所有人，含未被移动的） |
+| `balanceWaitSeconds` | `60` | 发完通知到执行换队的等待秒数（跨 cron，下一分钟执行） |
+| `balanceWarnDelaySeconds` | `10` | 换队后到发警告的等待秒数（`ctx.waitUntil` 后台延迟） |
+| `balanceTolerance` | `1` | 超编再平衡容差：平衡到「最多队 − 最少队 ≤ 该值」 |
+| `balanceNewJoinMinutes` | `2` | 「新加入」判定窗口（分钟），刚进服的散人优先被再平衡移动 |
+| `balanceMaxRebalanceMoves` | `20` | 单次超编再平衡最多移动人数 |
+| `balancePlanMaxAgeMinutes` | `10` | 平衡计划最长存活（分钟），过期丢弃避免用旧名单乱动 |
+| `balanceCooldownSeconds` | `120` | 一次平衡结束后的冷却秒数（防止 `/players` 未刷新导致立刻重复触发） |
+
+> 自动平衡的 tag = 名字开头的 `[xxx]`（括号内内容**完全一致**才算同一 tag）；全程跳过 `whitelist` 白名单。
 
 > 改完 `config.ts` 后，执行 `npm run deploy` 生效。
 
@@ -141,7 +156,8 @@ interface Rule {
 | 每局重置 | `service.ts` `maybeResetMatch` | `matchId` 变化时重置所有玩家 karma + 统计 + 已扣规则 |
 | VAC 检测 | `steam.ts` + `service.ts` | 新玩家或超 24h 查 Steam，有 VAC 历史扣 `vacHistoryAmount` |
 | 改名检测 | `jobs.ts` | 每分钟轮询 `/players`，同 steamId 换名记入 `name_changes` |
-| 进服处理 | `jobs.ts` + `join.ts` | 每分钟拉 `GET /api/server-log`（`kind=team`+`kind=switch`，见 `joinEventKinds`）：玩家**每次加载选队/换边**时私聊须知（按 `joinMessages` 分条，条间隔 `joinMessageGapSeconds` 秒，用 `ctx.waitUntil` 后台延迟发送；冷却默认关闭）。赞助商额外全服广播（`vipList` → 「蓬荜生辉 ★ 欢迎永久赞助商 xxx 大驾光临」，`welcomeList` → 「欢迎赞助商 xxx 进入游戏喵~」，VIP 优先；**VIP 不发私聊规则，只发欢迎**）。按事件 id 精确去重，**日志不刷新也不会重发**；单轮最多 `joinMessageMaxPerRun` 人，突发（如开局换图）时游标只推进到已处理那条、剩余下轮续发 |
+| 进服处理 | `jobs.ts` + `join.ts` | 每分钟拉 `GET /api/server-log`（`kind=team`+`kind=switch`，见 `joinEventKinds`）：玩家**每次加载选队/换边**时私聊须知（按 `joinMessages` 分条，条间隔 `joinMessageGapSeconds` 秒，用 `ctx.waitUntil` 后台延迟发送；冷却默认关闭）。**`cause=staff` 的管理员/自动平衡换队跳过，不触发规则**。赞助商额外全服广播（`vipList` → 「蓬荜生辉 ★ 欢迎永久赞助商 xxx 大驾光临」，`welcomeList` → 「欢迎赞助商 xxx 进入游戏喵~」，VIP 优先；**VIP 不发私聊规则，只发欢迎**）。按事件 id 精确去重，**日志不刷新也不会重发**；单轮最多 `joinMessageMaxPerRun` 人，突发（如开局换图）时游标只推进到已处理那条、剩余下轮续发 |
+| 自动平衡 | `jobs.ts` + `balance.ts` | **满人时**每分钟检查（一次处理所有分散 tag）：把分散的 `[tag]` 归到该 tag 人数最多的队（并列 `teamPriority` 蓝>绿>红）。流程：先给需移动者私聊 `balanceNotice` → 约 60s 后（下一轮 cron）`changeFaction` 换队 → 再 `balanceWarnDelaySeconds` 秒给该 tag 全员（含未移动）发 `balanceWarn`。随后**超编再平衡**：把最多队里「刚进服（`balanceNewJoinMinutes` 内）或 0 杀 0 死」的散人（优先击杀少、排除有 tag 的）挪到最少队，直到「最多 − 最少 ≤ `balanceTolerance`」。全程跳过 `whitelist`。跨 cron 状态机存 D1 flag `balance_plan`；结束后 `balanceCooldownSeconds` 冷却 |
 | 新对局欢迎 | `service.ts` + `welcome.ts` | `matchId` 变化时，欢迎当前在线的赞助商（VIP 用专属标语且优先，同一人只播一次） |
 | 封禁+公告 | `service.ts` `enforceBan` | 业力归零 → `POST /bans` 封禁 + `POST /broadcast` 全图公告 |
 | 错误日志 | `index.ts` + `db.ts` `logError` | fetch/cron 异常写进 D1 `worker_errors` 表 |

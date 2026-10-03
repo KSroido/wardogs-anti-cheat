@@ -23,6 +23,8 @@ interface JoinEvent {
   steamId: string;
   playerName: string;
   kind: string;
+  /** 事件原因：`staff`=管理员（含自动平衡）发起的换队，不触发玩家私聊规则 */
+  cause: string;
 }
 
 interface Cursor {
@@ -55,7 +57,8 @@ function extractEvents(data: unknown, kind: string): JoinEvent[] | null {
     const at = str(it.at ?? it.At);
     if (!steamId || !at) continue;
     const playerName = str(it.playerName ?? it.PlayerName);
-    out.push({ id: str(it.id ?? it.Id), at, steamId, playerName, kind: want });
+    const cause = str(it.cause ?? it.Cause);
+    out.push({ id: str(it.id ?? it.Id), at, steamId, playerName, kind: want, cause });
   }
   // 升序：先发生的事件先发
   out.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
@@ -193,6 +196,11 @@ export async function joinPoll(env: Env, ctx?: ExecutionContext): Promise<void> 
     const t = Date.parse(j.at);
     if (!Number.isFinite(t) || t <= cursorT) {
       lastId = j.id; // 双保险：不比游标新的一律跳过，但游标照样推进
+      lastAt = j.at;
+      continue;
+    }
+    if (j.cause === "staff") {
+      lastId = j.id; // 管理员/自动平衡发起的换队：不触发玩家私聊规则，但推进游标
       lastAt = j.at;
       continue;
     }

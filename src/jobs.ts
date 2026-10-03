@@ -5,6 +5,7 @@ import * as db from "./db";
 import { getPlayers, getStatus } from "./rcon";
 import type { Env } from "./types";
 import { extractPlayerCount, extractPlayerList, nowIso } from "./util";
+import { balancePoll } from "./balance";
 import { joinPoll } from "./join";
 
 export async function runMinuteJob(env: Env, ctx?: ExecutionContext): Promise<void> {
@@ -14,12 +15,15 @@ export async function runMinuteJob(env: Env, ctx?: ExecutionContext): Promise<vo
   const full = count > CONFIG.serverFullThreshold;
   await db.setFlag(env.DB, "server_full", full ? "1" : "0");
 
-  // 2) 拉玩家列表（欢迎播报 + 改名检测共用）
+  // 2) 拉玩家列表（欢迎播报 + 改名检测 + 自动平衡共用）
   const players = await getPlayers(env);
   const list = extractPlayerList(players.data);
 
   // 3) 进服处理（join 事件）：所有人私聊须知；赞助商额外全服广播「欢迎赞助商 xxx 进入游戏~」
   await joinPoll(env, ctx);
+
+  // 3.5) 自动平衡（满人才检测；已开始的计划即使掉出满人也执行完）
+  await balancePoll(env, ctx, full, list);
 
   // 4) 满人时才做改名检测
   if (!full) return;
