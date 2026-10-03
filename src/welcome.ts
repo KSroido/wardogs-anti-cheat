@@ -6,7 +6,7 @@
 
 import { CONFIG } from "./config";
 import * as db from "./db";
-import { broadcast, getPlayers, getStatus, type RconResult } from "./rcon";
+import { broadcast, getPlayers, getStatus, whisper, type RconResult } from "./rcon";
 import type { Env } from "./types";
 import { extractPlayerCount, extractPlayerList, hasPlayersArray } from "./util";
 
@@ -42,6 +42,9 @@ function welcomeText(name: string): string {
   return `欢迎赞助商 ${name} 进入游戏~`;
 }
 
+const ENTER_MSG =
+  "欢迎来到WDCN, 本服禁止圈外攻击卡车, 禁止圈外与卡圈边地雷, 圈内不受限制 圈边缓冲100米 NO ATTACKING NOR MINING TRUCKS OOCZ! CZ BUFFERS 100METERS MORE 如遇疑似外挂可前往oopz 651916提交录屏举报，对于特别明显的作弊亦可接受截图证据，被证实的作弊者将被官方同步永封 本服务器反作弊较为严格, 漏封少, 误封多, 无证据禁止鉴挂影响公屏氛围, 违者封禁1日, 如需免排权限请加群私聊群主";
+
 /**
  * 新对局时（matchId 变化）：欢迎所有在线的赞助商，设置 flag。
  * - 在线 → 发欢迎 + flag=1（加入 welcome_flagged）
@@ -59,6 +62,7 @@ export async function welcomeOnNewMatch(env: Env): Promise<void> {
   for (const id of CONFIG.welcomeList) {
     if (online.has(id)) {
       await broadcast(env, welcomeText(online.get(id) || id));
+      await whisper(env, id, ENTER_MSG);
       flagged.push(id);
     }
   }
@@ -70,7 +74,7 @@ export async function welcomeOnNewMatch(env: Env): Promise<void> {
  * - flag=1 且在线 → 不动
  * - flag=1 且离线 → flag=0
  * - flag=0 且离线 → 保持 0
- * - flag=0 且在线 → flag=1 + 发欢迎
+ * - flag=0 且在线 → flag=1 + 发欢迎 + 发进服悄悄话
  * - 名单不可信 → 整个轮询跳过，flag 保持原样
  */
 export async function welcomePoll(env: Env, res: RconResult): Promise<void> {
@@ -92,6 +96,7 @@ export async function welcomePoll(env: Env, res: RconResult): Promise<void> {
       flagged.delete(id);
     } else if (!isFlagged && isOnline) {
       await broadcast(env, welcomeText(online.get(id) || id));
+      await whisper(env, id, ENTER_MSG);
       flagged.add(id);
     }
   }

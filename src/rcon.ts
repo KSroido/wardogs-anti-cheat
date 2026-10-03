@@ -129,6 +129,22 @@ export async function broadcast(env: Env, message: string): Promise<RconResult> 
   return nwRequest(env, "/api/servers/" + encodeURIComponent(id) + "/broadcast", "POST", { message });
 }
 
+/** 私聊/悄悄话（单人）：尝试常用的 Nightwatch 接口 */
+export async function whisper(env: Env, steamId: string, message: string): Promise<RconResult> {
+  const id = await getServerId(env);
+  if (!id) return { ok: false, status: 0, data: { error: "no server id" } };
+  // 常见路径：/players/{steamId}/message 或 /players/{steamId}/whisper
+  const p1 = `/api/servers/${encodeURIComponent(id)}/players/${encodeURIComponent(steamId)}/message`;
+  const r1 = await nwRequest(env, p1, "POST", { message });
+  if (r1.ok) return r1;
+  const p2 = `/api/servers/${encodeURIComponent(id)}/players/${encodeURIComponent(steamId)}/whisper`;
+  const r2 = await nwRequest(env, p2, "POST", { message });
+  if (r2.ok) return r2;
+  const p3 = `/api/servers/${encodeURIComponent(id)}/whisper`;
+  const r3 = await nwRequest(env, p3, "POST", { steamId, message });
+  return r3;
+}
+
 /** 解封：DELETE /api/servers/{id}/bans/{steamId} */
 export async function unban(env: Env, steamId: string): Promise<RconResult> {
   const id = await getServerId(env);
