@@ -14,6 +14,8 @@ export interface Env {
   NIGHTWATCH_PASSWORD?: string;
   /** 可选：封禁发生时 POST 一条通知到该 webhook（Discord/Telegram/Server酱等） */
   NOTIFY_WEBHOOK?: string;
+  /** Qonzer API key（查服务器/对局信息） */
+  QONZER_API_KEY?: string;
 }
 
 // Nightwatch 转发来的击杀事件（内部归一化后的形状，字段来源见 docs/DATA_FORMAT.md）
