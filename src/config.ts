@@ -80,10 +80,12 @@ export const CONFIG = {
   /** 进服私聊内容：每个玩家进服时单独发这一句（留空则不发送） */
   joinMessage:
     "欢迎来到WDCN, 本服禁止圈外攻击卡车, 禁止圈外与卡圈边地雷, 圈内不受限制 圈边缓冲100米 NO ATTACKING NOR MINING TRUCKS OOCZ! CZ BUFFERS 100METERS MORE 如遇疑似外挂可前往oopz 651916提交录屏举报，对于特别明显的作弊亦可接受截图证据，被证实的作弊者将被官方同步永封 本服务器反作弊较为严格, 漏封少, 误封多, 无证据禁止鉴挂影响公屏氛围, 违者封禁1日, 每日下午暖服时前20人赠送2日免排队权限+抽一张加速器周卡; 如需额外免排队权限/赞助服务器请加群私聊群主",
-  /** 同一玩家两次进服私聊的最小间隔（分钟），防换图/重连刷屏；0 = 不限制 */
-  joinMessageCooldownMinutes: 15,
+  /** 同一玩家两次进服私聊的最小间隔（分钟）。0 = 不限制（每次进服/重进都发）；>0 可防连点/重连刷屏 */
+  joinMessageCooldownMinutes: 0,
   /** 进服事件超过该分钟数不再补发（worker 停机过久时避免一次性刷屏）；0 = 不限制 */
-  joinMessageMaxAgeMinutes: 30
+  joinMessageMaxAgeMinutes: 30,
+  /** 单次 cron 最多给多少人发（防服务器重启瞬间几十人同时进服打爆子请求上限/超时）；0 = 不限制。剩余下一分钟继续 */
+  joinMessageMaxPerRun: 15
 };
 
 /** 取玩家的初始/重置业力：白名单内用 whitelistKarma，其他人用 initialKarma */

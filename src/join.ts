@@ -6,8 +6,8 @@
 // 关键前提：这份日志**不保证会刷新**（可能长时间返回同一批最新事件，或最新一条一直不变）。
 //   所以去重不能只看「时间新」，必须用事件 id 精确去重，否则会一直给最后进服的人重发：
 //   - join_cursor    记录「上一条已处理事件」的 {id, at}。若本轮最新事件 id 与它相同，
-//                    说明没有任何新进服，直接返回；
-//   - join_last_sent 每个 steamId 的最近发送时间，冷却期内不重复发（防换图/重连刷屏）。
+//                    说明没有任何新进服，直接返回；触发单轮上限时只推进到已处理的那条，剩余下轮继续；
+//   - join_last_sent 每个 steamId 的最近发送时间（可选冷却，默认 0 = 每次进服都发）。
 
 import { CONFIG } from "./config";
 import * as db from "./db";
@@ -129,14 +129,34 @@ export async function joinPoll(env: Env): Promise<void> {
   const now = Date.now();
   const cooldownMs = CONFIG.joinMessageCooldownMinutes * 60_000;
   const maxAgeMs = CONFIG.joinMessageMaxAgeMinutes * 60_000;
+  const cap = CONFIG.joinMessageMaxPerRun;
   const sent = parseSent(await db.getFlag(env.DB, SENT_KEY));
+
+  // 游标只推进到「本轮真正处理到的最后一条」。若触发单轮上限就这么停，剩余事件下一分钟继续，
+  // 避免服务器重启瞬间几十人同时进服、子请求数/耗时被一次性打爆。
+  let lastId = cursor.id;
+  let lastAt = cursor.at;
+  let sentCount = 0;
 
   for (let i = start; i < joins.length; i++) {
     const j = joins[i];
     const t = Date.parse(j.at);
-    if (!Number.isFinite(t) || t <= cursorT) continue; // 双保险：不比游标新的一律跳过
-    if (maxAgeMs > 0 && now - t > maxAgeMs) continue; // 太旧不补发（游标照样推进）
-    if (cooldownMs > 0 && now - (sent[j.steamId] ?? 0) < cooldownMs) continue; // 冷却窗口内
+    if (!Number.isFinite(t) || t <= cursorT) {
+      lastId = j.id; // 双保险：不比游标新的一律跳过，但游标照样推进
+      lastAt = j.at;
+      continue;
+    }
+    if (maxAgeMs > 0 && now - t > maxAgeMs) {
+      lastId = j.id; // 太旧不补发，但游标照样推进
+      lastAt = j.at;
+      continue;
+    }
+    if (cooldownMs > 0 && now - (sent[j.steamId] ?? 0) < cooldownMs) {
+      lastId = j.id; // 冷却窗口内，跳过但推进游标
+      lastAt = j.at;
+      continue;
+    }
+    if (cap > 0 && sentCount >= cap) break; // 达到单轮上限：停在这里，剩余下轮继续
 
     // 所有人：私聊进服须知
     const r = await whisper(env, j.steamId, CONFIG.joinMessage);
@@ -147,6 +167,10 @@ export async function joinPoll(env: Env): Promise<void> {
       const b = await broadcast(env, welcomeText(j.playerName || j.steamId));
       if (b.ok) sent[j.steamId] = now;
     }
+
+    sentCount++;
+    lastId = j.id;
+    lastAt = j.at;
   }
 
   // 清理冷却表：只保留还在冷却窗口内的记录（至少留 1 小时）
@@ -159,6 +183,8 @@ export async function joinPoll(env: Env): Promise<void> {
     await db.setFlag(env.DB, SENT_KEY, JSON.stringify(pruned));
   }
 
-  // 无论发没发成功，游标都推进到最新，避免下一轮重试同一条
-  await db.setFlag(env.DB, CURSOR_KEY, JSON.stringify({ id: newest.id, at: newest.at }));
+  // 游标推进到本轮处理到的最后一条（没触发上限时就是最新）；未处理完的下一轮继续
+  if (lastId && lastAt && (lastId !== cursor.id || lastAt !== cursor.at)) {
+    await db.setFlag(env.DB, CURSOR_KEY, JSON.stringify({ id: lastId, at: lastAt }));
+  }
 }

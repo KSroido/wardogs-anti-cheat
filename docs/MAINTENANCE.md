@@ -82,8 +82,9 @@ src/
 | `whisperMaxLength` | `256` | 单条 whisper 最大字符数（Nightwatch 实测 256 通过、257→400）。`whisper()` 超长自动分段 |
 | `joinMessageEnabled` | `true` | 进服私聊总开关 |
 | `joinMessage` | 一段长文 | 每个玩家进服时私聊的内容（超长自动分条，见 `whisperMaxLength`） |
-| `joinMessageCooldownMinutes` | `15` | 同一玩家两次进服私聊的最小间隔，防换图/重连刷屏；0=不限制 |
+| `joinMessageCooldownMinutes` | `0` | 同一玩家两次进服私聊的最小间隔；`0`=不限制，**每次进服/重进都发**。>0 可防连点/重连刷屏 |
 | `joinMessageMaxAgeMinutes` | `30` | 进服事件超过该时长不再补发（worker 停机过久防刷屏）；0=不限制 |
+| `joinMessageMaxPerRun` | `15` | 单次 cron 最多给多少人发（防服务器重启瞬间几十人同时进服打爆子请求上限/超时），剩余下轮继续；0=不限制 |
 
 > 改完 `config.ts` 后，执行 `npm run deploy` 生效。
 
@@ -136,7 +137,7 @@ interface Rule {
 | 每局重置 | `service.ts` `maybeResetMatch` | `matchId` 变化时重置所有玩家 karma + 统计 + 已扣规则 |
 | VAC 检测 | `steam.ts` + `service.ts` | 新玩家或超 24h 查 Steam，有 VAC 历史扣 `vacHistoryAmount` |
 | 改名检测 | `jobs.ts` | 每分钟轮询 `/players`，同 steamId 换名记入 `name_changes` |
-| 进服处理 | `jobs.ts` + `join.ts` | 每分钟拉 `GET /api/server-log?kind=join`：新进服者私聊须知；赞助商额外全服广播「欢迎赞助商 xxx 进入游戏~」。按事件 id 去重，**日志不刷新也不会重发** |
+| 进服处理 | `jobs.ts` + `join.ts` | 每分钟拉 `GET /api/server-log?kind=join`：新进服者私聊须知（冷却默认关闭，**每次进服/重进都发**）；赞助商额外全服广播「欢迎赞助商 xxx 进入游戏喵~」。按事件 id 精确去重，**日志不刷新也不会重发**；单轮最多 `joinMessageMaxPerRun` 人，服务器重启突发时游标只推进到已处理那条、剩余下轮续发 |
 | 新对局欢迎 | `service.ts` + `welcome.ts` | `matchId` 变化时，欢迎当前在线的赞助商 |
 | 封禁+公告 | `service.ts` `enforceBan` | 业力归零 → `POST /bans` 封禁 + `POST /broadcast` 全图公告 |
 | 错误日志 | `index.ts` + `db.ts` `logError` | fetch/cron 异常写进 D1 `worker_errors` 表 |
