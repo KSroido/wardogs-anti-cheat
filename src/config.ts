@@ -95,7 +95,7 @@ export const CONFIG = {
     "每日下午暖服时前20人赠送2日免排队权限+抽一张加速器周卡 如需额外免排队权限/换队权限/赞助服务器等请加群私聊群主"
   ],
   /** 进服私聊分条之间的间隔（秒）；0=连发 */
-  joinMessageGapSeconds: 10,
+  joinMessageGapSeconds: 15,
   /** 同一玩家两次进服私聊的最小间隔（分钟）。0 = 不限制（每次进服/重进都发）；>0 可防连点/重连刷屏 */
   joinMessageCooldownMinutes: 0,
   /** 进服事件超过该分钟数不再补发（worker 停机过久时避免一次性刷屏）；0 = 不限制 */
