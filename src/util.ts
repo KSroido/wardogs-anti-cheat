@@ -69,3 +69,20 @@ export function extractPlayerList(data: unknown): Array<{ steamId: string; name:
       faction: String(p.faction ?? "")
     }));
 }
+
+/**
+ * 校验 /players 响应里「确实带 players 数组」。
+ * 用来区分「服务器真的没人」和「接口软失败」（HTTP 200 但 body 是错误信息）。
+ */
+export function hasPlayersArray(data: unknown): boolean {
+  if (data == null || typeof data !== "object") return false;
+  return Array.isArray((data as Record<string, unknown>).players);
+}
+
+/** 从 /status 响应里取当前在线人数 */
+export function extractPlayerCount(data: unknown): number {
+  const o = (data ?? {}) as Record<string, unknown>;
+  const players = (o.players ?? {}) as Record<string, unknown>;
+  const n = Number(players.current ?? 0);
+  return Number.isFinite(n) ? n : 0;
+}

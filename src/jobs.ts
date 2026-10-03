@@ -4,7 +4,7 @@ import { CONFIG } from "./config";
 import * as db from "./db";
 import { getPlayers, getStatus } from "./rcon";
 import type { Env } from "./types";
-import { extractPlayerList, nowIso } from "./util";
+import { extractPlayerCount, extractPlayerList, nowIso } from "./util";
 import { welcomePoll } from "./welcome";
 
 export async function runMinuteJob(env: Env): Promise<void> {
@@ -19,7 +19,7 @@ export async function runMinuteJob(env: Env): Promise<void> {
   const list = extractPlayerList(players.data);
 
   // 3) 赞助商欢迎状态迁移（同一局内，按 flag 判断重进）
-  await welcomePoll(env, list, players.ok);
+  await welcomePoll(env, players);
 
   // 4) 满人时才做改名检测
   if (!full) return;
@@ -28,11 +28,4 @@ export async function runMinuteJob(env: Env): Promise<void> {
     await db.ensurePlayer(env.DB, p.steamId, p.name, p.faction);
     await db.recordName(env.DB, p.steamId, p.name, "", nowIso());
   }
-}
-
-function extractPlayerCount(data: unknown): number {
-  const o = (data ?? {}) as Record<string, unknown>;
-  const players = (o.players ?? {}) as Record<string, unknown>;
-  const n = Number(players.current ?? 0);
-  return Number.isFinite(n) ? n : 0;
 }
