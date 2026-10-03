@@ -82,11 +82,11 @@ docs/MAINTENANCE.md  维护指南（config/规则/部署/密钥，改代码先�
 | `frequent_rename` | 30 分钟窗口内改名 ≥ 3 次 | 100 |
 | `vac_history` | Steam 有 VAC 历史（`NumberOfVACBans > 0`） | 50 |
 | `too_far_kill` | 有过远击杀（`contextTags` 命中 `TooFar` / `LongShot`） | 50 |
-| `kd_hs_severe` | 击杀 ≥ 10 且 K/D ≥ 10 且爆头率 ≥ 45%（**重度疑似作弊**） | 100 |
-| `kd_hs_suspect` | 击杀 ≥ 10 且 K/D ≥ 10 且爆头率 ≥ 15%（**轻度疑似作弊**） | 50 |
+| `kd_hs_severe` | 击杀 ≥ 10 且 K/D ≥ 10 且爆头率 ≥ 56%（**重度疑似作弊**） | 100 |
+| `kd_hs_suspect` | 击杀 ≥ 15 且 K/D ≥ 10 且爆头率 ≥ 15%（**轻度疑似作弊**） | 50 |
 | `headshot_rate_high` | 爆头率 ≥ 60% **且击杀 ≥ 15** | 100 |
-| `kd_high` | 击杀 ≥ 20 且 K/D > 8 **且爆头率 > 35%** | 100 |
-| `kills_high` | 击杀 > 30 **且爆头率 > 45%** | 100 |
+| `kd_high` | 击杀 ≥ 20 且 K/D > 7 **且爆头率 ≥ 40%** | 100 |
+| `kills_high` | 击杀 > 25 **且爆头率 > 45%** **且 K/D ≥ 3.5** | 100 |
 
 - 求值语义见 `config.ts` 的 `ruleSemantics`（`all` 累加 / `short-circuit` 短路）。
 - 每条规则**每局只扣一次**（`fired_rules` 去重），换局时随 karma 一起重置。

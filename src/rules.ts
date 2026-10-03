@@ -89,7 +89,7 @@ export const RULES: Rule[] = [
     evaluate: (c) =>
       c.kills >= CONFIG.kdMinKills &&
       c.killDeathRatio > CONFIG.kdThreshold &&
-      c.headshotPercent > CONFIG.kdMinHeadshotPercent
+      c.headshotPercent >= CONFIG.kdMinHeadshotPercent
         ? {
             hit: true,
             amount: CONFIG.kdAmount,
@@ -101,11 +101,13 @@ export const RULES: Rule[] = [
     id: "kills_high",
     label: "Too many kills (infantry only)",
     evaluate: (c) =>
-      c.kills > CONFIG.killsHighThreshold && c.headshotPercent > CONFIG.killsMinHeadshotPercent
+      c.kills > CONFIG.killsHighThreshold &&
+      c.headshotPercent > CONFIG.killsMinHeadshotPercent &&
+      c.killDeathRatio >= CONFIG.killsMinKd
         ? {
             hit: true,
             amount: CONFIG.killsHighAmount,
-            reason: `${c.kills} kills / HS ${c.headshotPercent.toFixed(1)}%`
+            reason: `${c.kills} kills / K/D ${c.killDeathRatio.toFixed(2)} / HS ${c.headshotPercent.toFixed(1)}%`
           }
         : { hit: false, amount: 0, reason: "" }
   }

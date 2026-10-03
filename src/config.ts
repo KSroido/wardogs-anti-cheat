@@ -31,23 +31,24 @@ export const CONFIG = {
   headshotPercentThreshold: 60,
   headshotMinKills: 15,
   headshotAmount: 100,
-  // K/D：击杀 >= kdMinKills 且 K/D > kdThreshold 且爆头率 > kdMinHeadshotPercent → 扣 kdAmount
+  // K/D：击杀 >= kdMinKills 且 K/D > kdThreshold 且爆头率 >= kdMinHeadshotPercent → 扣 kdAmount
   kdMinKills: 20,
-  kdThreshold: 8,
+  kdThreshold: 7,
   kdAmount: 100,
-  kdMinHeadshotPercent: 35,
-  // 击杀总数：击杀 > killsHighThreshold 且爆头率 > killsMinHeadshotPercent → 扣 killsHighAmount
-  killsHighThreshold: 30,
+  kdMinHeadshotPercent: 40,
+  // 击杀总数：击杀 > killsHighThreshold 且爆头率 > killsMinHeadshotPercent 且 K/D >= killsMinKd → 扣 killsHighAmount
+  killsHighThreshold: 25,
   killsHighAmount: 100,
   killsMinHeadshotPercent: 45,
+  killsMinKd: 3.5,
 
   // 重度疑似作弊：击杀 >= severeMinKills 且 K/D >= severeMinKd 且爆头率 >= severeMinHeadshotPercent → 扣 severeAmount
   severeMinKills: 10,
   severeMinKd: 10,
-  severeMinHeadshotPercent: 45,
+  severeMinHeadshotPercent: 56,
   severeAmount: 100,
   // 轻度疑似作弊：击杀 >= suspectMinKills 且 K/D >= suspectMinKd 且爆头率 >= suspectMinHeadshotPercent → 扣 suspectAmount
-  suspectMinKills: 10,
+  suspectMinKills: 15,
   suspectMinKd: 10,
   suspectMinHeadshotPercent: 15,
   suspectAmount: 50,
