@@ -133,16 +133,23 @@ export async function broadcast(env: Env, message: string): Promise<RconResult> 
 export async function whisper(env: Env, steamId: string, message: string): Promise<RconResult> {
   const id = await getServerId(env);
   if (!id) return { ok: false, status: 0, data: { error: "no server id" } };
-  // 常见路径：/players/{steamId}/message 或 /players/{steamId}/whisper
-  const p1 = `/api/servers/${encodeURIComponent(id)}/players/${encodeURIComponent(steamId)}/message`;
-  const r1 = await nwRequest(env, p1, "POST", { message });
-  if (r1.ok) return r1;
-  const p2 = `/api/servers/${encodeURIComponent(id)}/players/${encodeURIComponent(steamId)}/whisper`;
-  const r2 = await nwRequest(env, p2, "POST", { message });
-  if (r2.ok) return r2;
-  const p3 = `/api/servers/${encodeURIComponent(id)}/whisper`;
-  const r3 = await nwRequest(env, p3, "POST", { steamId, message });
-  return r3;
+  const candidates = [
+    `/api/servers/${encodeURIComponent(id)}/players/${encodeURIComponent(steamId)}/message`,
+    `/api/servers/${encodeURIComponent(id)}/players/${encodeURIComponent(steamId)}/whisper`,
+    `/api/servers/${encodeURIComponent(id)}/players/${encodeURIComponent(steamId)}/chat`,
+    `/api/servers/${encodeURIComponent(id)}/whisper`,
+    `/api/servers/${encodeURIComponent(id)}/chat/whisper`
+  ];
+  let last: RconResult = { ok: false, status: 0, data: { error: "no attempt" } };
+  for (const p of candidates) {
+    const r = await nwRequest(env, p, "POST", { steamId, message });
+    if (r.ok) return r;
+    last = r;
+  }
+  // 最后再试不带 steamId 的 message 体
+  const r4 = await nwRequest(env, `/api/servers/${encodeURIComponent(id)}/players/${encodeURIComponent(steamId)}/message`, "POST", { message });
+  if (r4.ok) return r4;
+  return last;
 }
 
 /** 解封：DELETE /api/servers/{id}/bans/{steamId} */
