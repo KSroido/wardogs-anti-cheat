@@ -22,6 +22,7 @@ interface JoinEvent {
   at: string;
   steamId: string;
   playerName: string;
+  kind: string;
 }
 
 interface Cursor {
@@ -54,7 +55,7 @@ function extractEvents(data: unknown, kind: string): JoinEvent[] | null {
     const at = str(it.at ?? it.At);
     if (!steamId || !at) continue;
     const playerName = str(it.playerName ?? it.PlayerName);
-    out.push({ id: str(it.id ?? it.Id), at, steamId, playerName });
+    out.push({ id: str(it.id ?? it.Id), at, steamId, playerName, kind: want });
   }
   // 升序：先发生的事件先发
   out.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
@@ -216,8 +217,9 @@ export async function joinPoll(env: Env, ctx?: ExecutionContext): Promise<void> 
       if (r.ok) sent[j.steamId] = now;
     }
 
-    // 赞助商：全服广播欢迎（VIP 用专属标语，优先）
-    if (CONFIG.welcomeEnabled && (isVip || CONFIG.welcomeList.includes(j.steamId))) {
+    // 赞助商全服广播欢迎：只在「进服/加载选队」(team) 时播；换边(switch)不重播欢迎
+    const isSponsor = isVip || CONFIG.welcomeList.includes(j.steamId);
+    if (CONFIG.welcomeEnabled && isSponsor && j.kind === "team") {
       const text = isVip ? vipWelcomeText(j.playerName || j.steamId) : welcomeText(j.playerName || j.steamId);
       const b = await broadcast(env, text);
       if (b.ok) sent[j.steamId] = now;
