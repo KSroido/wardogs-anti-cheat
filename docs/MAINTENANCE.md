@@ -15,7 +15,7 @@
 | 想改什么 | 文件 | 说明 |
 | --- | --- | --- |
 | **判定阈值 / 扣分数值** | `src/config.ts` | 所有规则数值都在这里 |
-| **欢迎名单（老板）** | `src/config.ts` | `welcomeList` 数组 |
+| **欢迎名单（老板）** | `src/config.ts` | `welcomeList` 数组（普通赞助商）；`vipList`（永久赞助商/大老板，标语规格更高、优先） |
 | **进服私聊文案/开关** | `src/config.ts` | `joinMessage` / `joinMessageEnabled`（超长自动分条） |
 | **满人阈值** | `src/config.ts` | `serverFullThreshold` |
 | **新增/改规则逻辑** | `src/rules.ts` | `RULES` 数组 |
@@ -77,6 +77,8 @@ src/
 | `whitelist` | 1 个 steamId | 高手白名单：名单内**规则照常判定**，只是初始/重置业力用 `whitelistKarma`。加人只动这里 |
 | `whitelistKarma` | 150 | 白名单玩家的业力（普通玩家 100） |
 | `welcomeEnabled` | `true` | 赞助商欢迎总开关（进服广播 + 新对局广播） |
+| `welcomeList` | 5 个 steamId | 普通赞助商名单：进服/新局时全服广播「欢迎赞助商 xxx 进入游戏喵~」 |
+| `vipList` | `[]` | 永久赞助商（大老板）名单：进服/新局广播「蓬荜生辉 ★ 欢迎永久赞助商 xxx 大驾光临」，**优先于 `welcomeList`**（同时命中只播 VIP 那句） |
 | `banReasonSuffix` | `"申诉请加群"` | 封禁理由末尾统一追加的申诉提示（可留空不追加） |
 | `banReasonMaxLength` | `160` | 封禁理由最大字符数（含后缀），超长时截断中间规则明细，**保证后缀一定保留** |
 | `whisperMaxLength` | `256` | 单条 whisper 最大字符数（Nightwatch 实测 256 通过、257→400）。`whisper()` 超长自动分段 |
@@ -137,8 +139,8 @@ interface Rule {
 | 每局重置 | `service.ts` `maybeResetMatch` | `matchId` 变化时重置所有玩家 karma + 统计 + 已扣规则 |
 | VAC 检测 | `steam.ts` + `service.ts` | 新玩家或超 24h 查 Steam，有 VAC 历史扣 `vacHistoryAmount` |
 | 改名检测 | `jobs.ts` | 每分钟轮询 `/players`，同 steamId 换名记入 `name_changes` |
-| 进服处理 | `jobs.ts` + `join.ts` | 每分钟拉 `GET /api/server-log?kind=join`：新进服者私聊须知（冷却默认关闭，**每次进服/重进都发**）；赞助商额外全服广播「欢迎赞助商 xxx 进入游戏喵~」。按事件 id 精确去重，**日志不刷新也不会重发**；单轮最多 `joinMessageMaxPerRun` 人，服务器重启突发时游标只推进到已处理那条、剩余下轮续发 |
-| 新对局欢迎 | `service.ts` + `welcome.ts` | `matchId` 变化时，欢迎当前在线的赞助商 |
+| 进服处理 | `jobs.ts` + `join.ts` | 每分钟拉 `GET /api/server-log?kind=join`：新进服者私聊须知（冷却默认关闭，**每次进服/重进都发**）；赞助商额外全服广播（`vipList` → 「蓬荜生辉 ★ 欢迎永久赞助商 xxx 大驾光临」，`welcomeList` → 「欢迎赞助商 xxx 进入游戏喵~」，VIP 优先）。按事件 id 精确去重，**日志不刷新也不会重发**；单轮最多 `joinMessageMaxPerRun` 人，服务器重启突发时游标只推进到已处理那条、剩余下轮续发 |
+| 新对局欢迎 | `service.ts` + `welcome.ts` | `matchId` 变化时，欢迎当前在线的赞助商（VIP 用专属标语且优先，同一人只播一次） |
 | 封禁+公告 | `service.ts` `enforceBan` | 业力归零 → `POST /bans` 封禁 + `POST /broadcast` 全图公告 |
 | 错误日志 | `index.ts` + `db.ts` `logError` | fetch/cron 异常写进 D1 `worker_errors` 表 |
 

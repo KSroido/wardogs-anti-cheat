@@ -13,7 +13,7 @@ import { CONFIG } from "./config";
 import * as db from "./db";
 import { broadcast, getServerLog, whisper } from "./rcon";
 import type { Env } from "./types";
-import { welcomeText } from "./welcome";
+import { vipWelcomeText, welcomeText } from "./welcome";
 
 interface JoinEvent {
   id: string;
@@ -162,10 +162,14 @@ export async function joinPoll(env: Env): Promise<void> {
     const r = await whisper(env, j.steamId, CONFIG.joinMessage);
     if (r.ok) sent[j.steamId] = now;
 
-    // 赞助商：额外全服广播欢迎
-    if (CONFIG.welcomeEnabled && CONFIG.welcomeList.includes(j.steamId)) {
-      const b = await broadcast(env, welcomeText(j.playerName || j.steamId));
-      if (b.ok) sent[j.steamId] = now;
+    // 赞助商：额外全服广播欢迎（永久赞助商 vipList 优先，用更高规格的专属标语）
+    if (CONFIG.welcomeEnabled) {
+      const isVip = CONFIG.vipList.includes(j.steamId);
+      if (isVip || CONFIG.welcomeList.includes(j.steamId)) {
+        const text = isVip ? vipWelcomeText(j.playerName || j.steamId) : welcomeText(j.playerName || j.steamId);
+        const b = await broadcast(env, text);
+        if (b.ok) sent[j.steamId] = now;
+      }
     }
 
     sentCount++;

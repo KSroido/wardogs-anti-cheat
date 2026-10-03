@@ -41,20 +41,32 @@ export function welcomeText(name: string): string {
   return `欢迎赞助商 ${name} 进入游戏喵~`;
 }
 
+/** 永久赞助商（大老板）专属标语，规格高于普通赞助商 */
+export function vipWelcomeText(name: string): string {
+  return `蓬荜生辉 ★ 欢迎永久赞助商 ${name} 大驾光临`;
+}
+
 /**
  * 新对局时（matchId 变化）：欢迎所有当前在线的赞助商。
+ * 永久赞助商（vipList）用专属标语且优先；普通赞助商（welcomeList）用普通标语；同一个人只播一次。
  * 名单不可信 → 本轮跳过，不播报。
  */
 export async function welcomeOnNewMatch(env: Env): Promise<void> {
   if (!CONFIG.welcomeEnabled) return;
-  if (CONFIG.welcomeList.length === 0) return;
+  if (CONFIG.welcomeList.length === 0 && CONFIG.vipList.length === 0) return;
 
   const online = await resolveOnline(env, await getPlayers(env));
   if (!online) return;
 
+  const seen = new Set<string>();
+  for (const id of CONFIG.vipList) {
+    if (seen.has(id)) continue;
+    seen.add(id);
+    if (online.has(id)) await broadcast(env, vipWelcomeText(online.get(id) || id));
+  }
   for (const id of CONFIG.welcomeList) {
-    if (online.has(id)) {
-      await broadcast(env, welcomeText(online.get(id) || id));
-    }
+    if (seen.has(id)) continue;
+    seen.add(id);
+    if (online.has(id)) await broadcast(env, welcomeText(online.get(id) || id));
   }
 }
