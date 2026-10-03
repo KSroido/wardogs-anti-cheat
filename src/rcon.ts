@@ -129,27 +129,22 @@ export async function broadcast(env: Env, message: string): Promise<RconResult> 
   return nwRequest(env, "/api/servers/" + encodeURIComponent(id) + "/broadcast", "POST", { message });
 }
 
-/** 私聊/悄悄话（单人）：尝试常用的 Nightwatch 接口 */
+/**
+ * 私聊/悄悄话（单人）：POST /api/servers/{id}/players/{steamId}/message { message }
+ *
+ * 该路径由 Nightwatch 前端 js/api.js 的 whisper() 确认（同文件里 warn/punish 只是额外带 kind），
+ * 成功返回 HTTP 204（无响应体）。body 只放 message，steamId 走 URL 路径。
+ */
 export async function whisper(env: Env, steamId: string, message: string): Promise<RconResult> {
   const id = await getServerId(env);
   if (!id) return { ok: false, status: 0, data: { error: "no server id" } };
-  const candidates = [
-    `/api/servers/${encodeURIComponent(id)}/players/${encodeURIComponent(steamId)}/message`,
-    `/api/servers/${encodeURIComponent(id)}/players/${encodeURIComponent(steamId)}/whisper`,
-    `/api/servers/${encodeURIComponent(id)}/players/${encodeURIComponent(steamId)}/chat`,
-    `/api/servers/${encodeURIComponent(id)}/whisper`,
-    `/api/servers/${encodeURIComponent(id)}/chat/whisper`
-  ];
-  let last: RconResult = { ok: false, status: 0, data: { error: "no attempt" } };
-  for (const p of candidates) {
-    const r = await nwRequest(env, p, "POST", { steamId, message });
-    if (r.ok) return r;
-    last = r;
-  }
-  // 最后再试不带 steamId 的 message 体
-  const r4 = await nwRequest(env, `/api/servers/${encodeURIComponent(id)}/players/${encodeURIComponent(steamId)}/message`, "POST", { message });
-  if (r4.ok) return r4;
-  return last;
+  const path =
+    "/api/servers/" +
+    encodeURIComponent(id) +
+    "/players/" +
+    encodeURIComponent(steamId) +
+    "/message";
+  return nwRequest(env, path, "POST", { message });
 }
 
 /** 解封：DELETE /api/servers/{id}/bans/{steamId} */

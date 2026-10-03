@@ -27,6 +27,7 @@
 | `DELETE /api/servers/{serverId}/bans/{steamId}` | 解封 |
 | `POST /api/servers/{serverId}/broadcast` | 全服公告，body `{ message }` |
 | `POST /api/servers/{serverId}/players/{steamId}/kick` | 踢人 |
+| `POST /api/servers/{serverId}/players/{steamId}/message` | **私聊/悄悄话**，body `{ message }`（可选 `kind`：`warn` / `punish`），成功返回 **204** |
 
 > `createBan` 还支持 `expiresAtUtc`（临时封禁）和 `playerName`；离线玩家也能封，记录后下次进服生效。
 
@@ -38,6 +39,7 @@
 | `getPlayers(env)` | 玩家列表（改名检测） |
 | `banPlayer(env, steamId, reason)` | 永久封禁单玩家 |
 | `broadcast(env, message)` | 全服公告 |
+| `whisper(env, steamId, message)` | 私聊/悄悄话（单人） |
 | `unban(env, steamId)` | 解封 |
 | `banAndAnnounce(env, name, steamId, reason)` | **封禁 + 公告**（作弊封禁后广播） |
 
