@@ -90,9 +90,35 @@ function cursorTime(c: Cursor): number {
   return Number.isFinite(t) ? t : 0;
 }
 
+/** 进服私聊：第一条立即发，其余每条间隔 gapSeconds 秒（用 ctx.waitUntil 放后台，不阻塞 cron） */
+async function sendJoinMessage(env: Env, steamId: string, ctx?: ExecutionContext) {
+  const parts = CONFIG.joinMessages.map((p) => p.trim()).filter(Boolean);
+  if (parts.length === 0) return { ok: false, status: 0, data: { error: "empty message" } };
+
+  const first = await whisper(env, steamId, parts[0]);
+  if (!first.ok || parts.length === 1) return first;
+
+  const gapMs = Math.max(0, CONFIG.joinMessageGapSeconds) * 1000;
+  const rest = parts.slice(1);
+  const task = async () => {
+    for (const p of rest) {
+      if (gapMs > 0) await new Promise((resolve) => setTimeout(resolve, gapMs));
+      try {
+        await whisper(env, steamId, p);
+      } catch (e) {
+        const err = e as Error;
+        await db.logError(env.DB, "join-message", `delayed whisper to ${steamId} failed: ${String(err.message ?? err)}`);
+      }
+    }
+  };
+  if (ctx) ctx.waitUntil(task());
+  else await task();
+  return first;
+}
+
 /** 每分钟：把**新的** join 事件变成逐人私聊。响应不可信时保持游标原样，下轮重试。 */
-export async function joinPoll(env: Env): Promise<void> {
-  if (!CONFIG.joinMessageEnabled || !CONFIG.joinMessage.trim()) return;
+export async function joinPoll(env: Env, ctx?: ExecutionContext): Promise<void> {
+  if (!CONFIG.joinMessageEnabled || CONFIG.joinMessages.every((p) => !p.trim())) return;
 
   const res = await getServerLog(env, { kind: "join", take: 100 });
   const joins = extractJoins(res.data);
@@ -158,8 +184,8 @@ export async function joinPoll(env: Env): Promise<void> {
     }
     if (cap > 0 && sentCount >= cap) break; // 达到单轮上限：停在这里，剩余下轮继续
 
-    // 所有人：私聊进服须知
-    const r = await whisper(env, j.steamId, CONFIG.joinMessage);
+    // 所有人：私聊进服须知（分条，条间按 joinMessageGapSeconds 间隔）
+    const r = await sendJoinMessage(env, j.steamId, ctx);
     if (r.ok) sent[j.steamId] = now;
 
     // 赞助商：额外全服广播欢迎（永久赞助商 vipList 优先，用更高规格的专属标语）

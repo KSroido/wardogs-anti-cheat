@@ -16,7 +16,7 @@
 | --- | --- | --- |
 | **判定阈值 / 扣分数值** | `src/config.ts` | 所有规则数值都在这里 |
 | **欢迎名单（老板）** | `src/config.ts` | `welcomeList` 数组（普通赞助商）；`vipList`（永久赞助商/大老板，标语规格更高、优先） |
-| **进服私聊文案/开关** | `src/config.ts` | `joinMessage` / `joinMessageEnabled`（超长自动分条） |
+| **进服私聊文案/开关** | `src/config.ts` | `joinMessages` 数组（每条一条私聊）/ `joinMessageEnabled` / `joinMessageGapSeconds`（条间隔秒） |
 | **满人阈值** | `src/config.ts` | `serverFullThreshold` |
 | **新增/改规则逻辑** | `src/rules.ts` | `RULES` 数组 |
 | **击杀字段映射** | `src/service.ts` | `toKill()` 函数 |
@@ -83,7 +83,8 @@ src/
 | `banReasonMaxLength` | `160` | 封禁理由最大字符数（含后缀），超长时截断中间规则明细，**保证后缀一定保留** |
 | `whisperMaxLength` | `256` | 单条 whisper 最大字符数（Nightwatch 实测 256 通过、257→400）。`whisper()` 超长自动分段 |
 | `joinMessageEnabled` | `true` | 进服私聊总开关 |
-| `joinMessage` | 一段长文 | 每个玩家进服时私聊的内容（超长自动分条，见 `whisperMaxLength`） |
+| `joinMessages` | 2 条 | 每个玩家进服时**分条私聊**的内容数组；每条发一条 whisper（单条仍受 `whisperMaxLength` 限制） |
+| `joinMessageGapSeconds` | `10` | 分条之间的间隔秒数（用 `ctx.waitUntil` 后台延迟发送，不阻塞 cron）；0=连发 |
 | `joinMessageCooldownMinutes` | `0` | 同一玩家两次进服私聊的最小间隔；`0`=不限制，**每次进服/重进都发**。>0 可防连点/重连刷屏 |
 | `joinMessageMaxAgeMinutes` | `30` | 进服事件超过该时长不再补发（worker 停机过久防刷屏）；0=不限制 |
 | `joinMessageMaxPerRun` | `15` | 单次 cron 最多给多少人发（防服务器重启瞬间几十人同时进服打爆子请求上限/超时），剩余下轮继续；0=不限制 |
@@ -139,7 +140,7 @@ interface Rule {
 | 每局重置 | `service.ts` `maybeResetMatch` | `matchId` 变化时重置所有玩家 karma + 统计 + 已扣规则 |
 | VAC 检测 | `steam.ts` + `service.ts` | 新玩家或超 24h 查 Steam，有 VAC 历史扣 `vacHistoryAmount` |
 | 改名检测 | `jobs.ts` | 每分钟轮询 `/players`，同 steamId 换名记入 `name_changes` |
-| 进服处理 | `jobs.ts` + `join.ts` | 每分钟拉 `GET /api/server-log?kind=join`：新进服者私聊须知（冷却默认关闭，**每次进服/重进都发**）；赞助商额外全服广播（`vipList` → 「蓬荜生辉 ★ 欢迎永久赞助商 xxx 大驾光临」，`welcomeList` → 「欢迎赞助商 xxx 进入游戏喵~」，VIP 优先）。按事件 id 精确去重，**日志不刷新也不会重发**；单轮最多 `joinMessageMaxPerRun` 人，服务器重启突发时游标只推进到已处理那条、剩余下轮续发 |
+| 进服处理 | `jobs.ts` + `join.ts` | 每分钟拉 `GET /api/server-log?kind=join`：新进服者私聊须知（按 `joinMessages` 分条，条间隔 `joinMessageGapSeconds` 秒；冷却默认关闭，**每次进服/重进都发**）；赞助商额外全服广播（`vipList` → 「蓬荜生辉 ★ 欢迎永久赞助商 xxx 大驾光临」，`welcomeList` → 「欢迎赞助商 xxx 进入游戏喵~」，VIP 优先）。按事件 id 精确去重，**日志不刷新也不会重发**；单轮最多 `joinMessageMaxPerRun` 人，服务器重启突发时游标只推进到已处理那条、剩余下轮续发 |
 | 新对局欢迎 | `service.ts` + `welcome.ts` | `matchId` 变化时，欢迎当前在线的赞助商（VIP 用专属标语且优先，同一人只播一次） |
 | 封禁+公告 | `service.ts` `enforceBan` | 业力归零 → `POST /bans` 封禁 + `POST /broadcast` 全图公告 |
 | 错误日志 | `index.ts` + `db.ts` `logError` | fetch/cron 异常写进 D1 `worker_errors` 表 |

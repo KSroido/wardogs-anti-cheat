@@ -10,7 +10,7 @@ export default {
   // 每分钟 cron：更新 server_full flag + 满人时检测改名 + 欢迎播报
   async scheduled(event: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
     try {
-      await runMinuteJob(env);
+      await runMinuteJob(env, ctx);
     } catch (e) {
       const err = e as Error;
       await db.logError(env.DB, "scheduled", String(err.message ?? err));
