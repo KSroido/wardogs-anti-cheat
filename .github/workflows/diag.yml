@@ -1,0 +1,25 @@
+name: Diag (temporary)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Query D1
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_SEND_METRICS: "false"
+        run: |
+          echo "=== flags ==="
+          npx --yes wrangler@3 d1 execute wardogs-anticheat --remote --command "SELECT key, value, updated_at FROM flags WHERE key IN ('server_full','current_match','balance_plan','balance_last_done','auto_balance')" 
+          echo "=== recent worker_errors (latest 20) ==="
+          npx --yes wrangler@3 d1 execute wardogs-anticheat --remote --command "SELECT id, at, source, substr(message,1,300) AS message FROM worker_errors ORDER BY id DESC LIMIT 20"
+          echo "=== total worker_errors ==="
+          npx --yes wrangler@3 d1 execute wardogs-anticheat --remote --command "SELECT COUNT(*) AS errs FROM worker_errors"
