@@ -113,6 +113,17 @@ export const CONFIG = {
   /** 播报间隔（分钟） */
   truckNoticeIntervalMinutes: 10,
 
+  // ---------- 地雷硬规则 ----------
+
+  /** 地雷硬规则开关：击杀事件 cause 命中 mineBanKeywords 时，永久封禁击杀者（=埋雷者）。**不受满人限制** */
+  mineBanEnabled: true,
+  /** 伤害来源关键字（cause 子串，忽略大小写）：命中即视为「放地雷」。可加 "ied" 等 */
+  mineBanKeywords: ["mine"],
+  /** 地雷封禁理由（写进 ban reason，末尾会自动追加申诉提示） */
+  mineBanReason: "禁止放地雷",
+  /** 地雷封禁全服公告文案（`{name}` 会替换成玩家名） */
+  mineBanAnnounce: "{name}因放置地雷被封禁, 申诉请加Q群",
+
   // ---------- 自动平衡（按 [clan tag] 归队 + 超编再平衡）----------
 
   /** 自动平衡总开关（编译期默认）；运行时可用 D1 flag `auto_balance=0` 强制关闭 */

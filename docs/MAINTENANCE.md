@@ -95,6 +95,10 @@ src/
 | `truckNoticeEnabled` | `true` | 定时全服播报总开关（编译期）。运行时可用 D1 flag `truck_notice='0'` 强制关闭 |
 | `truckNotice` | 见 config.ts | 定时播报文案（卡车规则，128 字，单条广播内发完） |
 | `truckNoticeIntervalMinutes` | `10` | 播报间隔（分钟）：距上次**成功**播报满该值就再播一次 |
+| `mineBanEnabled` | `true` | 地雷硬规则开关：击杀 `cause` 命中 `mineBanKeywords` → **永久封禁击杀者（埋雷者）**。**不受满人限制**，非满人也执行 |
+| `mineBanKeywords` | `["mine"]` | 伤害来源(cause)关键字（子串、忽略大小写）：命中即视为「放地雷」。可加 `"ied"` 等；载具类名不算 |
+| `mineBanReason` | `禁止放地雷` | 地雷封禁理由（末尾自动追加 `banReasonSuffix`） |
+| `mineBanAnnounce` | `{name}因放置地雷被封禁, 申诉请加Q群` | 地雷封禁全服公告文案，`{name}` 替换为玩家名 |
 | `autoBalanceEnabled` | `true` | 自动平衡总开关（编译期）。运行时可用 D1 flag `auto_balance='0'` 强制关闭 |
 | `teamPriority` | `["Lonestar","Manticore","Valkyra"]` | 队伍优先级（并列取舍）：蓝 `Lonestar` > 绿 `Manticore` > 红 `Valkyra` |
 | `balanceNotice` | `1分钟后将自动平衡相同战队的到同一队伍, 请勿买装备` | 归队前私聊（发给需要移动的人） |
@@ -167,6 +171,7 @@ interface Rule {
 | 定时播报 | `jobs.ts` + `notice.ts` | 每分钟 cron 检查，距上次**成功**播报满 `truckNoticeIntervalMinutes`（默认 10）分钟就全服广播一次 `truckNotice`（卡车规则，128 字单条）。与是否满人无关；上次时间存 D1 flag `truck_notice_at`，广播失败不更新、下分钟自动重试；运行时可用 flag `truck_notice='0'` 关闭 |
 | 新对局欢迎 | `service.ts` + `welcome.ts` | `matchId` 变化时，欢迎当前在线的赞助商（VIP 用专属标语且优先，同一人只播一次） |
 | 封禁+公告 | `service.ts` `enforceBan` | 业力归零 → `POST /bans` 封禁 + `POST /broadcast` 全图公告 |
+| 地雷硬规则 | `service.ts` `enforceMineBan` | 击杀事件 `cause` 含 `mineBanKeywords`（默认 `mine`，实测线上为 `ID.Item.ATMine`）→ 立即**永久封禁击杀者（埋雷者）**，理由 `mineBanReason`，全服公告 `mineBanAnnounce`。**不受满人限制**；同一玩家只处理一次（`actions.action='mineban'` 去重，防重复封禁刷屏）；自杀/自雷跳过（`killerId === victimId`）；只针对**击杀**，读不到地雷「放置」事件（无坐标/时间/放置者） |
 | 错误日志 | `index.ts` + `db.ts` `logError` | fetch/cron 异常写进 D1 `worker_errors` 表 |
 
 ## 5. 发布流程（⚠️ 每次改完代码必做，缺一步都不算完成）

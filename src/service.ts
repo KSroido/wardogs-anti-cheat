@@ -155,10 +155,27 @@ async function processKill(env: Env, ctx: ExecutionContext, k: KillEvent): Promi
     await db.addDeath(env.DB, killerId);
   }
 
-  // 4) 对击杀者做判定扣业力（后台做 VAC 查询，已缓存）
+  // 4) 地雷硬规则：cause 命中「地雷」关键字 → 永久封禁击杀者（=埋雷者）。不受满人限制
+  if (CONFIG.mineBanEnabled && killerId && killerId !== victimId && isMineCause(k.cause || "")) {
+    const reason = CONFIG.mineBanReason;
+    const queued = await db.queueActionOnce(env.DB, killerId, k.killer || "", "mineban", reason);
+    if (queued) {
+      ctx.waitUntil(enforceMineBan(env, killerId, k.killer || "", reason));
+    }
+  }
+
+  // 5) 对击杀者做判定扣业力（后台做 VAC 查询，已缓存）
   if (killerId) {
     await evaluatePlayer(env, ctx, killerId);
   }
+}
+
+/** 伤害来源(cause)是否属于地雷：按关键字子串匹配，忽略大小写；载具类名（如 MineLayer）不算 */
+function isMineCause(cause: string): boolean {
+  const c = (cause || "").toLowerCase();
+  if (!c) return false;
+  if (c.startsWith("vehicle.") || c.startsWith("id.vehicle.")) return false;
+  return CONFIG.mineBanKeywords.some((k) => k && c.includes(k.toLowerCase()));
 }
 
 async function evaluatePlayer(env: Env, ctx: ExecutionContext, steamId: string): Promise<void> {
@@ -227,6 +244,16 @@ async function enforceBan(env: Env, steamId: string, name: string, reason: strin
   }
   await notifyBan(env, name, steamId, reason, r.message);
   console.log(`[ban] ${name} (${steamId}) reason=${reason} -> ${JSON.stringify(r)}`);
+}
+
+async function enforceMineBan(env: Env, steamId: string, name: string, reason: string): Promise<void> {
+  const message = CONFIG.mineBanAnnounce.replace("{name}", name);
+  const r = await banAndAnnounce(env, name, steamId, reason, message);
+  if (r.ban.ok) {
+    await db.markActionExecuted(env.DB, steamId);
+  }
+  await notifyBan(env, name, steamId, reason, r.message);
+  console.log(`[mineban] ${name} (${steamId}) reason=${reason} -> ${JSON.stringify(r)}`);
 }
 
 async function notifyBan(env: Env, name: string, steamId: string, reason: string, message: string): Promise<void> {

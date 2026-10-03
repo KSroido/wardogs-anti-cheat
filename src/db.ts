@@ -225,6 +225,30 @@ export async function queueKick(
   return true;
 }
 
+/**
+ * 一次性动作入队：若该 steamId 已存在同名 action（无论 pending/executed）则跳过。
+ * 用于「一次即永久」的动作（如地雷永ban）：同一玩家只处理一次，避免重复封禁/公告刷屏。
+ * 返回值：true=本次新入队，false=已处理过。
+ */
+export async function queueActionOnce(
+  d1: D1Database,
+  steamId: string,
+  name: string,
+  action: string,
+  reason: string
+): Promise<boolean> {
+  const existing = await d1
+    .prepare(`SELECT id FROM actions WHERE steam_id = ? AND action = ? LIMIT 1`)
+    .bind(steamId, action)
+    .first();
+  if (existing) return false;
+  await d1
+    .prepare(`INSERT INTO actions (at, steam_id, name, action, reason, status) VALUES (?,?,?,?,?,?)`)
+    .bind(nowIso(), steamId, name, action, reason, "pending")
+    .run();
+  return true;
+}
+
 export async function markActionExecuted(d1: D1Database, steamId: string): Promise<void> {
   await d1
     .prepare(`UPDATE actions SET status = 'executed', executed_at = ? WHERE steam_id = ? AND status = 'pending'`)
