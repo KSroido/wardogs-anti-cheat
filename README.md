@@ -33,8 +33,9 @@ src/
   rules.ts      判定规则（函数列表 0..n-1，命中扣业力）
   rcon.ts       Nightwatch API 封装（封禁/公告/状态/玩家列表/私聊/换队）
   steam.ts      Steam Web API VAC 查询（带缓存）
-  jobs.ts       每分钟 cron：server_full + 改名检测 + 进服处理 + 自动平衡
+  jobs.ts       每分钟 cron：server_full + 改名检测 + 进服处理 + 自动平衡 + 定时播报
   join.ts       进服事件处理（私聊须知 + 赞助商广播；team/switch 事件 id 去重）
+  notice.ts     定时全服播报（卡车规则，默认每 10 分钟一次）
   balance.ts    自动平衡（按 [clan tag] 归队 + 超编再平衡；D1 状态机 + 延时）
   welcome.ts    新对局欢迎在线赞助商（matchId 变化时）
   config.ts     全局配置（阈值/扣分/关键字，占位数值待调）
@@ -79,6 +80,7 @@ docs/MAINTENANCE.md  维护指南（config/规则/部署/密钥，改代码先�
   - 满人时，cron 轮询 `GET /api/servers/{id}/players` 做**改名检测**（同 steamid 换名记入 `name_changes`）。
   - 击杀事件的**业力判定**也只在 `server_full = 1` 时执行（非满人只记录数据、不扣业力不封禁）。
   - 满人时还执行**自动平衡**（`balance.ts`）：把分散的 `[tag]` 归队（含同 tag 尚未选队的成员；单轮逐个 tag 移动，移完一个后失衡超过 `balanceMaxSpread` 即停），并做超编再平衡。详见 [docs/MAINTENANCE.md](docs/MAINTENANCE.md)；可用 D1 flag `auto_balance='0'` 关闭。
+- 与满人无关：cron 每分钟检查一次，距上次成功播报满 `truckNoticeIntervalMinutes`（默认 10）分钟就全服广播一次卡车规则 `truckNotice`（`notice.ts`）。可用 D1 flag `truck_notice='0'` 关闭。
 
 ## 判定规则
 

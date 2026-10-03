@@ -36,8 +36,9 @@ src/
   rules.ts      判定规则（函数列表 0..n-1）
   rcon.ts       Nightwatch 工作台 API 封装（登录/JWT/封禁/公告/状态/玩家/日志）
   steam.ts      Steam VAC 查询（带缓存）
-  jobs.ts       每分钟 cron：server_full + 改名检测 + 进服处理
+  jobs.ts       每分钟 cron：server_full + 改名检测 + 进服处理 + 定时播报
   join.ts       进服事件处理（私聊须知 + 赞助商广播；team/switch 事件 id 去重）
+  notice.ts     定时全服播报（卡车规则，默认每 10 分钟一次；D1 flag 记上次时间）
   balance.ts    自动平衡（按 [clan tag] 归队 + 超编再平衡；D1 状态机 + ctx.waitUntil 延时）
   welcome.ts    新对局欢迎在线赞助商（matchId 变化时）
   config.ts     全局配置（阈值/扣分/名单）
@@ -91,6 +92,9 @@ src/
 | `joinMessageCooldownMinutes` | `0` | 同一玩家两次进服私聊的最小间隔；`0`=不限制，**每次进服/重进都发**。>0 可防连点/重连刷屏 |
 | `joinMessageMaxAgeMinutes` | `30` | 进服事件超过该时长不再补发（worker 停机过久防刷屏）；0=不限制 |
 | `joinMessageMaxPerRun` | `15` | 单次 cron 最多给多少人发（防服务器重启瞬间几十人同时进服打爆子请求上限/超时），剩余下轮继续；0=不限制 |
+| `truckNoticeEnabled` | `true` | 定时全服播报总开关（编译期）。运行时可用 D1 flag `truck_notice='0'` 强制关闭 |
+| `truckNotice` | 见 config.ts | 定时播报文案（卡车规则，128 字，单条广播内发完） |
+| `truckNoticeIntervalMinutes` | `10` | 播报间隔（分钟）：距上次**成功**播报满该值就再播一次 |
 | `autoBalanceEnabled` | `true` | 自动平衡总开关（编译期）。运行时可用 D1 flag `auto_balance='0'` 强制关闭 |
 | `teamPriority` | `["Lonestar","Manticore","Valkyra"]` | 队伍优先级（并列取舍）：蓝 `Lonestar` > 绿 `Manticore` > 红 `Valkyra` |
 | `balanceNotice` | `1分钟后将自动平衡相同战队的到同一队伍, 请勿买装备` | 归队前私聊（发给需要移动的人） |
@@ -160,6 +164,7 @@ interface Rule {
 | 改名检测 | `jobs.ts` | 每分钟轮询 `/players`，同 steamId 换名记入 `name_changes` |
 | 进服处理 | `jobs.ts` + `join.ts` | 每分钟拉 `GET /api/server-log`（`kind=team`+`kind=switch`，见 `joinEventKinds`）：玩家**每次加载选队/换边**时私聊须知（按 `joinMessages` 分条，条间隔 `joinMessageGapSeconds` 秒，用 `ctx.waitUntil` 后台延迟发送；冷却默认关闭）。**`cause=staff` 的管理员/自动平衡换队跳过，不触发规则**。赞助商额外全服广播（`vipList` → 「蓬荜生辉 ★ 欢迎永久赞助商 xxx 大驾光临」，`welcomeList` → 「欢迎赞助商 xxx 进入游戏喵~」，VIP 优先；**VIP 不发私聊规则，只发欢迎**）。按事件 id 精确去重，**日志不刷新也不会重发**；单轮最多 `joinMessageMaxPerRun` 人，突发（如开局换图）时游标只推进到已处理那条、剩余下轮续发 |
 | 自动平衡 | `jobs.ts` + `balance.ts` | **满人时**每分钟检查：把分散的 `[tag]` 归到该 tag 已选队成员里人数最多的队（并列 `teamPriority` 蓝>绿>红），同 tag **还没选队**的成员也一并移过去（全都没选队则跳过）。单轮按顺序逐个 tag 归队，移完 1 个后若「最多 − 最少 ≤ `balanceMaxSpread`」才继续移下一个，否则本轮停止（**至少移 1 个**）。流程：先给需移动者私聊 `balanceNotice` → 约 60s 后（下一轮 cron）`changeFaction` 换队 → 再 `balanceWarnDelaySeconds` 秒给该 tag 全员（含未移动）发 `balanceWarn`。随后**超编再平衡**：把最多队里「刚进服（`balanceNewJoinMinutes` 内）或 0 杀 0 死」的散人（优先击杀少、排除有 tag 的）挪到最少队，直到「最多 − 最少 ≤ `balanceTolerance`」。全程跳过 `whitelist`。跨 cron 状态机存 D1 flag `balance_plan`；结束后 `balanceCooldownSeconds` 冷却 |
+| 定时播报 | `jobs.ts` + `notice.ts` | 每分钟 cron 检查，距上次**成功**播报满 `truckNoticeIntervalMinutes`（默认 10）分钟就全服广播一次 `truckNotice`（卡车规则，128 字单条）。与是否满人无关；上次时间存 D1 flag `truck_notice_at`，广播失败不更新、下分钟自动重试；运行时可用 flag `truck_notice='0'` 关闭 |
 | 新对局欢迎 | `service.ts` + `welcome.ts` | `matchId` 变化时，欢迎当前在线的赞助商（VIP 用专属标语且优先，同一人只播一次） |
 | 封禁+公告 | `service.ts` `enforceBan` | 业力归零 → `POST /bans` 封禁 + `POST /broadcast` 全图公告 |
 | 错误日志 | `index.ts` + `db.ts` `logError` | fetch/cron 异常写进 D1 `worker_errors` 表 |

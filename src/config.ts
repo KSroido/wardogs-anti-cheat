@@ -101,6 +101,16 @@ export const CONFIG = {
   /** 单次 cron 最多给多少人发（防服务器重启瞬间几十人同时进服打爆子请求上限/超时）；0 = 不限制。剩余下一分钟继续 */
   joinMessageMaxPerRun: 15,
 
+  // ---------- 定时全服播报 ----------
+
+  /** 定时播报总开关（编译期默认）；运行时可用 D1 flag `truck_notice=0` 强制关闭 */
+  truckNoticeEnabled: true,
+  /** 播报文案（每 truckNoticeIntervalMinutes 分钟全服广播一次） */
+  truckNotice:
+    "本服禁止攻击卡车禁地雷, 卡车司机下车后不受保护, 卡车副驾驶有人不受保护, 卡车撞人后不受保护, 卡车禁止用于武装渗透等用途 卡车司机故意钻空子则永ban司机和副驾驶 君子不立危墙, 请各位卡车司机避免瓜田李下, 远离交战区 尽量不载客 避免被误会为渗透",
+  /** 播报间隔（分钟） */
+  truckNoticeIntervalMinutes: 10,
+
   // ---------- 自动平衡（按 [clan tag] 归队 + 超编再平衡）----------
 
   /** 自动平衡总开关（编译期默认）；运行时可用 D1 flag `auto_balance=0` 强制关闭 */
