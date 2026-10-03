@@ -7,6 +7,7 @@ import { evaluateRules } from "./rules";
 import { getSteamBans } from "./steam";
 import type { Env, KillEvent, PlayerContext, RuleHit } from "./types";
 import { classifyCause, hasAnyTag, json, pick } from "./util";
+import { welcomeOnNewMatch } from "./welcome";
 
 type AnyObj = Record<string, unknown>;
 
@@ -113,6 +114,8 @@ async function maybeResetMatch(env: Env, newMatchId: string): Promise<void> {
   if (current === newMatchId) return;
   await db.resetMatch(env.DB);
   await db.setFlag(env.DB, "current_match", newMatchId);
+  // 新对局：欢迎在线的赞助商 + 设置 flag
+  await welcomeOnNewMatch(env);
 }
 
 async function processKill(env: Env, ctx: ExecutionContext, k: KillEvent): Promise<void> {

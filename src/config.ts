@@ -51,7 +51,7 @@ export const CONFIG = {
   serverFullThreshold: 95,
 
   /** 欢迎播报开关：false=暂停，true=开启 */
-  welcomeEnabled: false,
+  welcomeEnabled: true,
 
   /** 欢迎播报列表（赞助商名单）：这些人进入对局/新局时播报「欢迎赞助商 xxx 进入游戏~」 */
   welcomeList: ["76561198242579804", "76561198144091246", "76561198995860944", "76561198438733793", "76561198277726099"]

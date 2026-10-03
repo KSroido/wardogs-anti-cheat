@@ -55,3 +55,17 @@ export function forwardAuthorized(request: Request, env: { FORWARD_TOKEN?: strin
   const h = request.headers.get("Authorization") || "";
   return h === `Bearer ${env.FORWARD_TOKEN}`;
 }
+
+/** 解析 /players 响应（Nightwatch / Qonzer 的 {players:[...]} 结构） */
+export function extractPlayerList(data: unknown): Array<{ steamId: string; name: string; faction: string }> {
+  const o = (data ?? {}) as Record<string, unknown>;
+  const arr = o.players;
+  if (!Array.isArray(arr)) return [];
+  return arr
+    .filter((p): p is Record<string, unknown> => p != null && typeof p === "object")
+    .map((p) => ({
+      steamId: String(p.steamId ?? ""),
+      name: String(p.name ?? ""),
+      faction: String(p.faction ?? "")
+    }));
+}
