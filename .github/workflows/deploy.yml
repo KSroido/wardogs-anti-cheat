@@ -1,0 +1,51 @@
+name: Deploy to Cloudflare
+
+# 推 main 就自动：类型检查 → 部署 Worker → 部署 D1 迁移（见 README 注意事项）
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: # 允许手动重跑
+
+# 连续 push 时只保留最新一次部署，避免旧版本后到覆盖新版本
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Typecheck + Deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Deploy Worker to Cloudflare
+        uses: cloudflare/wrangler-action@v3
+        with:
+          # 密钥只从 GitHub Secrets 读取，绝不硬编码在本文件里
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: deploy
+        env:
+          WRANGLER_SEND_METRICS: "false"
+
+      - name: Summary
+        if: always()
+        run: echo "部署完成。检查 https://wardogs.ksroido.art/api/health"

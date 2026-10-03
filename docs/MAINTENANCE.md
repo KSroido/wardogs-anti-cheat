@@ -3,6 +3,13 @@
 > 给接手维护的人：本文档说明**改什么要动哪个文件**、各配置项含义、规则系统、部署流程。
 > 数据格式/字段映射见 `docs/DATA_FORMAT.md`，Nightwatch API 见 `docs/RCON.md`。
 
+> ## ⚠️ 动手前先看这条
+>
+> **改完任何代码 / 阈值 / 文档，都必须走完：类型检查（本地）→ `git commit` → `git push`。**
+> **推上 GitHub 后 Actions 会自动部署到 Cloudflare**，不需要手动 `wrangler deploy`。
+> **不允许只改本地不推 GitHub。**
+> 完整命令和验证清单见 [§5 发布流程](#5-发布流程-️-每次改完代码必做缺一步都不算完成)。
+
 ## 0. 快速索引：改什么 → 动哪个文件
 
 | 想改什么 | 文件 | 说明 |
@@ -124,20 +131,97 @@ interface Rule {
 | 封禁+公告 | `service.ts` `enforceBan` | 业力归零 → `POST /bans` 封禁 + `POST /broadcast` 全图公告 |
 | 错误日志 | `index.ts` + `db.ts` `logError` | fetch/cron 异常写进 D1 `worker_errors` 表 |
 
-## 5. 部署流程（改完代码后）
+## 5. 发布流程（⚠️ 每次改完代码必做，缺一步都不算完成）
 
-```bash
-npm install          # 首次 / 依赖变更时
-npx tsc --noEmit     # 类型检查（报错就修）
-npm run deploy       # 部署 Worker
+> **铁律：任何代码 / `config.ts` 阈值 / 文档改动，都必须走完下面 3 步。**
+> **不允许只改本地不部署，也不允许部署了不推 GitHub。**
+> 顺序：类型检查（本地）→ git commit → git push → **GitHub Actions 自动部署到 Cloudflare**。
 
-# 改了 schema.sql（加表/加列）时：
-npm run db:init      # 幂等建表（不会清数据）
-# 如果给已有表加列，db:init 不会生效，需手动 ALTER：
-# npx wrangler d1 execute wardogs-anticheat --remote --command="ALTER TABLE xxx ADD COLUMN yyy ..."
+### 5.0 部署方式：GitHub Actions 自动部署（推荐）
+
+推送 `main` 后，`.github/workflows/deploy.yml` 会自动跑：**装依赖 → 类型检查 → `wrangler deploy`**。
+你不需要再手动执行 `npx wrangler deploy`。
+
+仓库需要的两个 secret（已在仓库里配好，**不要把值写进任何文件**）：
+
+| Secret 名 | 用途 |
+| --- | --- |
+| `CLOUDFLARE_API_TOKEN` | Cloudflare API Token，需有 Workers Scripts + D1 权限 |
+| `CLOUDFLARE_ACCOUNT_ID` | Cloudflare Account ID |
+
+查看/更新（需本机装好 `gh` 并 `gh auth login`）：
+
+```powershell
+gh secret list --repo KSroido/wardogs-anti-cheat                      # 看有哪些
+gh secret set CLOUDFLARE_API_TOKEN --repo KSroido/wardogs-anti-cheat  # 交互输入，不落到命令历史
 ```
 
-> ⚠️ 不要用 `npm run db:reset`（会清空所有数据），除非你确定要推倒重来。
+> Worker 运行时密钥（`FORWARD_TOKEN` / `NIGHTWATCH_*` / `STEAM_API_KEY` 等）**只存在 Cloudflare**，
+> 用 `wrangler secret put` 管理（见 §6）。`wrangler deploy` **不会删除**已存在的 secret，所以 CI 部署不影响它们。
+
+### 5.1 日常流程（PowerShell）
+
+```powershell
+# 1) 本地类型检查 —— 必须无任何报错输出
+npx tsc --noEmit
+
+# 2) 提交
+git add -A
+git commit -m "简短中文说明这次改了什么"
+
+# 3) 推 GitHub —— 这一步触发自动部署
+git push
+```
+
+推送后看部署结果：
+
+```powershell
+gh run list --repo KSroido/wardogs-anti-cheat --limit 5      # 最近几次
+gh run watch --repo KSroido/wardogs-anti-cheat               # 实时看当前这次
+gh run view <run-id> --repo KSroido/wardogs-anti-cheat --log-failed   # 只看失败日志
+```
+
+### 5.2 部署后验证（4 项，逐条确认）
+
+```powershell
+# a) cron 心跳：server_full 的 updated_at 应该是 1 分钟内
+npx wrangler d1 execute wardogs-anticheat --remote --command="SELECT key, value, updated_at FROM flags WHERE key IN ('server_full','current_match')"
+
+# b) 异常日志：必须是 0
+npx wrangler d1 execute wardogs-anticheat --remote --command="SELECT COUNT(*) AS errs FROM worker_errors"
+
+# c) 若改了规则阈值：用真实统计模拟命中人数，确认没有异常大规模误伤
+npx wrangler d1 execute wardogs-anticheat --remote --command="SELECT COUNT(*) AS rows_now, SUM(CASE WHEN <新阈值条件> THEN 1 ELSE 0 END) AS hit_<规则名> FROM player_stats"
+```
+
+| 检查项 | 通过标准 |
+| --- | --- |
+| 类型检查 | `npx tsc --noEmit` 无输出 |
+| Action | `gh run list` 里最新一次是 `success`（绿色对勾） |
+| cron 心跳 | `flags.server_full` 的 `updated_at` 在 1 分钟内 |
+| 异常日志 | `worker_errors` 条数 = 0 |
+| 规则影响 | 模拟命中人数在可接受范围（改阈值后必做） |
+
+### 5.3 本地手动部署（仅在 CI 挂了 / 应急时用）
+
+```powershell
+$env:CLOUDFLARE_API_TOKEN = "<从密码管理器取，不要写进文档>"
+$env:WRANGLER_SEND_METRICS = "false"
+npx wrangler deploy
+```
+
+### 5.4 改了 `schema.sql` 的情况
+
+⚠️ **CI 只部署代码，不会执行 D1 迁移。** 表结构变更必须手动执行：
+
+```bash
+npm run db:init      # 幂等建表（不会清数据）
+
+# 给已有表加列时 db:init 不生效，必须手动 ALTER：
+npx wrangler d1 execute wardogs-anticheat --remote --command="ALTER TABLE xxx ADD COLUMN yyy TEXT"
+```
+
+> ⚠️ **不要用 `npm run db:reset`**（会清空所有真实数据），除非确定要推倒重来。日常改表一律用 `ALTER TABLE`。
 
 ## 6. 密钥管理
 

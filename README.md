@@ -104,6 +104,18 @@ docs/MAINTENANCE.md  维护指南（config/规则/部署/密钥，改代码先�
 | `NIGHTWATCH_USERNAME` | Nightwatch 工作台用户名（登录拿 JWT，**实际封禁/满人判断必设**） |
 | `NIGHTWATCH_PASSWORD` | Nightwatch 工作台密码（**实际封禁/满人判断必设**） |
 
+## 部署
+
+推送 `main` 即自动部署：`.github/workflows/deploy.yml` 会执行 **装依赖 → 类型检查 → `wrangler deploy`**（密钥走 GitHub Secrets，不入库）。
+
+```bash
+npx tsc --noEmit   # 本地类型检查
+git add -A && git commit -m "..." && git push
+```
+
+D1 表结构变更**不会**由 CI 执行，需手动 `npm run db:init` 或 `ALTER TABLE`。
+详见 [docs/MAINTENANCE.md §5](docs/MAINTENANCE.md)。
+
 ## 常用命令
 
 ```bash
