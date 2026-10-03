@@ -76,7 +76,7 @@ export const CONFIG = {
   welcomeList: ["76561198242579804", "76561198144091246", "76561198995860944", "76561198438733793", "76561198277726099"],
 
   /** 永久赞助商（大老板）名单：进服/新局时播报更高规格的专属标语，优先于 welcomeList（同一个人只播 VIP 那句） */
-  vipList: [] as string[],
+  vipList: ["76561198962361295"],
 
   /** 进服私聊开关：false=暂停，true=开启 */
   joinMessageEnabled: true,
