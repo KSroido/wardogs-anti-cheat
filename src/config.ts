@@ -49,8 +49,8 @@ export const CONFIG = {
   severeAmount: 100,
   // 轻度疑似作弊：击杀 >= suspectMinKills 且 K/D >= suspectMinKd 且爆头率 >= suspectMinHeadshotPercent → 扣 suspectAmount
   suspectMinKills: 15,
-  suspectMinKd: 10,
-  suspectMinHeadshotPercent: 15,
+  suspectMinKd: 12,
+  suspectMinHeadshotPercent: 20,
   suspectAmount: 50,
 
   /** 服务器「满人」判定阈值：当前玩家数 > 该值才开启检测（由每分钟 cron 更新 server_full flag） */

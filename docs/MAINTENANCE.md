@@ -61,7 +61,7 @@ src/
 | `killsMinKd` | 3.5 | 击杀数规则要求的 K/D 下限（≥ 该值） |
 | `severeMinKills` / `severeMinKd` / `severeMinHeadshotPercent` | 10 / 10 / 56 | 重度疑似作弊阈值（击杀≥ 且 K/D≥ 且 爆头率≥） |
 | `severeAmount` | 100 | 重度疑似作弊扣分（直接秒封） |
-| `suspectMinKills` / `suspectMinKd` / `suspectMinHeadshotPercent` | 15 / 10 / 15 | 轻度疑似作弊阈值（击杀≥ 且 K/D≥ 且 爆头率≥） |
+| `suspectMinKills` / `suspectMinKd` / `suspectMinHeadshotPercent` | 15 / 12 / 20 | 轻度疑似作弊阈值（击杀≥ 且 K/D≥ 且 爆头率≥） |
 | `suspectAmount` | 50 | 轻度疑似作弊扣分 |
 | `serverFullThreshold` | 95 | 满人判定：当前玩家数 > 该值才开启检测 |
 | `whitelist` | 1 个 steamId | 高手白名单：名单内**规则照常判定**，只是初始/重置业力用 `whitelistKarma`。加人只动这里 |
