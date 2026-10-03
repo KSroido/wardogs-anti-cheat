@@ -18,6 +18,8 @@ export async function welcomeOnNewMatch(env: Env): Promise<void> {
   if (CONFIG.welcomeList.length === 0) return;
 
   const players = await getPlayers(env);
+  // 拉取失败时不能当成「全员离线」，否则会把 flag 全清掉导致恢复后重复播报
+  if (!players.ok) return;
   const list = extractPlayerList(players.data);
   const onlineIds = new Set(list.map((p) => p.steamId));
   const nameMap = new Map(list.map((p) => [p.steamId, p.name]));
@@ -39,9 +41,11 @@ export async function welcomeOnNewMatch(env: Env): Promise<void> {
  * - flag=0 且离线 → 保持 0
  * - flag=0 且在线 → flag=1 + 发欢迎
  */
-export async function welcomePoll(env: Env, list: PlayerItem[]): Promise<void> {
+export async function welcomePoll(env: Env, list: PlayerItem[], onlineOk: boolean): Promise<void> {
   if (!CONFIG.welcomeEnabled) return;
   if (CONFIG.welcomeList.length === 0) return;
+  // 拉取失败时不动 flag，等下一分钟再判，避免把在线的人误判成离线而重复播报
+  if (!onlineOk) return;
 
   const onlineIds = new Set(list.map((p) => p.steamId));
   const nameMap = new Map(list.map((p) => [p.steamId, p.name]));

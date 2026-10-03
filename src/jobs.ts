@@ -19,7 +19,7 @@ export async function runMinuteJob(env: Env): Promise<void> {
   const list = extractPlayerList(players.data);
 
   // 3) 赞助商欢迎状态迁移（同一局内，按 flag 判断重进）
-  await welcomePoll(env, list);
+  await welcomePoll(env, list, players.ok);
 
   // 4) 满人时才做改名检测
   if (!full) return;
