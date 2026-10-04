@@ -135,6 +135,10 @@ export const CONFIG = {
   regionWhitelist: ["76561199712405026"],
   /** 区域不合规的封禁理由（末尾由 banPlayer 自动追加 banReasonSuffix「申诉请加群」） */
   regionBanReason: "regional connection timeout 检测到steam账户作弊特征码",
+  /** 每封禁 N 个才发一次服务器内消息（0=完全不发；中间的封禁一律忽略不发消息） */
+  regionAnnounceEvery: 4,
+  /** 区域封禁的服务器内消息文案（`{name}` 替换为**这一个**被封玩家名，中间的不列） */
+  regionAnnounceTemplate: "{name}因steam作弊特征码被封禁",
   /** Steam 区域信息缓存时长（毫秒），避免每分钟重复请求 Steam */
   regionCacheTtlMs: 1000 * 60 * 60 * 6,
 
