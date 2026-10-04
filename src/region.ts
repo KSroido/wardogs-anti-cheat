@@ -1,4 +1,4 @@
-// Steam 账户区域限制：非中国大陆 / 港澳台 / 新加坡（且挂了区域信息）→ 直接永久封禁 + 标记 region_allow=false
+// Steam 账户区域限制：非中国大陆 / 港澳台 / 新加坡 / 马来西亚（且挂了区域信息）→ 直接永久封禁 + 标记 region_allow=false
 // 静默处理：封禁不发服务器内公告/私聊，只写库+记 actions（避免刷屏）
 // 没挂区域信息 → 不处理（保持默认 region_allow=true）
 // regionWhitelist 里的 steamid 豁免：不查 Steam、不封禁，并复位 region_allow

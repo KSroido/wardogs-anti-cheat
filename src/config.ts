@@ -129,8 +129,8 @@ export const CONFIG = {
 
   /** 区域限制开关（编译期）；运行时可用 D1 flag `region_check=0` 关闭 */
   regionCheckEnabled: true,
-  /** 允许的 Steam 账户区域（loccountrycode）：中国大陆 + 港澳台 + 新加坡；其它（且挂了区域的）一律永ban */
-  regionAllowedCodes: ["CN", "HK", "MO", "TW", "SG"],
+  /** 允许的 Steam 账户区域（loccountrycode）：中国大陆 + 港澳台 + 新加坡 + 马来西亚；其它（且挂了区域的）一律永ban */
+  regionAllowedCodes: ["CN", "HK", "MO", "TW", "SG", "MY"],
   /** 区域限制专用白名单：这些 steamid 即使区域不在 regionAllowedCodes 也不封（与业力白名单 whitelist 无关） */
   regionWhitelist: ["76561199712405026"],
   /** 区域不合规的封禁理由（末尾由 banPlayer 自动追加 banReasonSuffix「申诉请加群」） */

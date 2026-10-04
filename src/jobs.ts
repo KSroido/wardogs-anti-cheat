@@ -27,7 +27,7 @@ export async function runMinuteJob(env: Env, ctx?: ExecutionContext): Promise<vo
   // 3.5) 自动平衡（满人才检测；已开始的计划即使掉出满人也执行完）
   await balancePoll(env, ctx, full, list);
 
-  // 3.55) Steam 账户区域限制：非中国大陆/港澳台/新加坡（且挂了区域）→ 永ban（与满人无关）
+  // 3.55) Steam 账户区域限制：非中国大陆/港澳台/新加坡/马来西亚（且挂了区域）→ 永ban（与满人无关）
   await regionCheck(env, list);
 
   // 3.6) 定时全服播报（卡车规则，每 truckNoticeIntervalMinutes 分钟一次，与满人无关）

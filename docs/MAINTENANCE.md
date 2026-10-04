@@ -100,7 +100,7 @@ src/
 | `mineBanReason` | `禁止放地雷` | 地雷封禁理由（末尾自动追加 `banReasonSuffix`） |
 | `mineBanAnnounce` | `{name}因放置地雷被封禁, 申诉请加Q群` | 地雷封禁全服公告文案，`{name}` 替换为玩家名 |
 | `regionCheckEnabled` | `true` | 区域限制开关（编译期）；运行时可用 D1 flag `region_check='0'` 关闭 |
-| `regionAllowedCodes` | `["CN","HK","MO","TW","SG"]` | 允许的区域（Steam `loccountrycode`）：中国大陆 + 港澳台 + 新加坡；其它（且挂了区域）永ban |
+| `regionAllowedCodes` | `["CN","HK","MO","TW","SG","MY"]` | 允许的区域（Steam `loccountrycode`）：中国大陆 + 港澳台 + 新加坡 + 马来西亚；其它（且挂了区域）永ban |
 | `regionWhitelist` | `["76561199712405026"]` | 区域限制**专用白名单**：这些 steamid 即使区域不合规也不封（不查 Steam、不写 `region_allow=0`，并把已有标记复位为 1）；与业力白名单 `whitelist` 相互独立 |
 | `regionBanReason` | `regional connection timeout 检测到steam账户作弊特征码` | 区域不合规封禁理由（末尾自动追加 `banReasonSuffix`）；封禁为**静默**，不发服务器内公告 |
 | `regionCacheTtlMs` | `21600000` | Steam 区域查询缓存（6h），避免每分钟重复请求 Steam |
@@ -180,7 +180,7 @@ interface Rule {
 | 新对局欢迎 | `service.ts` + `welcome.ts` | `matchId` 变化时，欢迎当前在线的赞助商（VIP 用专属标语且优先，同一人只播一次） |
 | 封禁+公告 | `service.ts` `enforceBan` | 业力归零 → `POST /bans` 封禁 + `POST /broadcast` 全图公告 |
 | 地雷硬规则 | `service.ts` `enforceMineBan` | 击杀事件 `cause` 含 `mineBanKeywords`（默认 `atmine`，即 `ID.Item.ATMine`，**仅 ATMine**）→ 立即**永久封禁击杀者（埋雷者）**，理由 `mineBanReason`，全服公告 `mineBanAnnounce`。**不受满人限制**；同一玩家只处理一次（`actions.action='mineban'` 去重，防重复封禁刷屏）；自杀/自雷跳过（`killerId === victimId`）；只针对**击杀**，读不到地雷「放置」事件（无坐标/时间/放置者） |
-| 区域限制 | `jobs.ts` + `region.ts` | 每分钟对在线玩家用 Steam `GetPlayerSummaries` 查 `loccountrycode`（按 `regionCacheTtlMs` 缓存）：非 `regionAllowedCodes`（`CN/HK/MO/TW/SG`）且**挂了区域** → `banPlayer` **永ban**（**静默，不发服务器内公告/私聊**）+ 置 `players.region_allow=0`；**没挂区域信息不处理**（默认 1）。`regionWhitelist` 里的 steamid 直接豁免（不查 Steam、不封，并复位 `region_allow=1`）。**不受满人限制**；`actions.action='regionban'` 去重（封禁失败则删记录，下轮重试）；可用 flag `region_check='0'` 关闭 |
+| 区域限制 | `jobs.ts` + `region.ts` | 每分钟对在线玩家用 Steam `GetPlayerSummaries` 查 `loccountrycode`（按 `regionCacheTtlMs` 缓存）：非 `regionAllowedCodes`（`CN/HK/MO/TW/SG/MY`）且**挂了区域** → `banPlayer` **永ban**（**静默，不发服务器内公告/私聊**）+ 置 `players.region_allow=0`；**没挂区域信息不处理**（默认 1）。`regionWhitelist` 里的 steamid 直接豁免（不查 Steam、不封，并复位 `region_allow=1`）。**不受满人限制**；`actions.action='regionban'` 去重（封禁失败则删记录，下轮重试）；可用 flag `region_check='0'` 关闭 |
 | 错误日志 | `index.ts` + `db.ts` `logError` | fetch/cron 异常写进 D1 `worker_errors` 表 |
 
 ## 5. 发布流程（⚠️ 每次改完代码必做，缺一步都不算完成）
