@@ -30,6 +30,11 @@
 | `POST /api/servers/{serverId}/broadcast` | 全服公告，body `{ message }` |
 | `POST /api/servers/{serverId}/players/{steamId}/kick` | 踢人 |
 | `POST /api/servers/{serverId}/players/{steamId}/message` | **私聊/悄悄话**，body `{ message }`（可选 `kind`：`warn` / `punish`），成功返回 **204** |
+| `GET /api/servers/{serverId}/reserved-slots` | 预留位列表 → `{ reservedSlots: [{ steamId, name, reason, expiresAtUtc }] }`。`expiresAtUtc` 为空 = **永久**预留。由前端 `js/api.js` 的 `reservedSlots()` 确认 |
+| `POST /api/servers/{serverId}/reserved-slots` | 新增/覆盖预留位，body `{ steamId, playerName, expiresAtUtc(ISO UTC), reason }`；`expiresAtUtc` 留空 = 永久。由前端 `js/api.js` 的 `addReserved()` 确认 |
+| `DELETE /api/servers/{serverId}/reserved-slots/{steamId}` | 删除预留位 |
+
+> ⚠️ **`POST /reserved-slots` 是覆盖语义**：同一 steamId 再发一次会替换原来的 `expiresAtUtc`（原本剩 9 天，直接发「2 天」会变成 2 天）。要「加天数」必须先 `GET` 现有剩余到期，再写 `max(剩余, 现在) + N 天`（见 `src/reserved.ts`）。
 
 > `createBan` 还支持 `expiresAtUtc`（临时封禁）和 `playerName`；离线玩家也能封，记录后下次进服生效。
 
@@ -46,6 +51,8 @@
 | `whisper(env, steamId, message)` | 私聊/悄悄话（单人） |
 | `unban(env, steamId)` | 解封 |
 | `banAndAnnounce(env, name, steamId, reason)` | **封禁 + 公告**（作弊封禁后广播） |
+| `reservedSlots(env)` | 预留位列表（`reserved.ts` 计算叠加天数用） |
+| `setReservedSlot(env, steamId, playerName, expiresAtUtc, reason?)` | 新增/覆盖预留位（**覆盖**语义，注意先读剩余） |
 
 封禁后公告文案：`<name>因疑似作弊被封禁, 申诉请加Q群`
 

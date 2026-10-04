@@ -37,6 +37,7 @@ src/
   join.ts       进服事件处理（私聊须知 + 赞助商广播；team/switch 事件 id 去重）
   notice.ts     定时全服播报（卡车规则，默认每 10 分钟一次）
   balance.ts    自动平衡（按 [clan tag] 归队 + 超编再平衡；D1 状态机 + 延时）
+  reserved.ts   每日预留位赠送（人少时给进服够久的人「叠加」N 天 reserved slot）
   welcome.ts    新对局欢迎在线赞助商（matchId 变化时）
   config.ts     全局配置（阈值/扣分/关键字，占位数值待调）
   types.ts      类型 + Env 绑定
@@ -83,6 +84,7 @@ docs/MAINTENANCE.md  维护指南（config/规则/部署/密钥，改代码先�
 - 与满人无关：cron 每分钟检查一次，距上次成功播报满 `truckNoticeIntervalMinutes`（默认 10）分钟就全服广播一次卡车规则 `truckNotice`（`notice.ts`）。可用 D1 flag `truck_notice='0'` 关闭。
 - 与满人无关（硬规则）：击杀事件 `cause` 命中 `config.ts` 的 `mineBanKeywords`（默认 `atmine`，即线上的 `ID.Item.ATMine`，**仅 ATMine，不含 IED/C4**）→ 立即**永久封禁击杀者（埋雷者）**，理由 `禁止放地雷`，全服公告「xxx因放置地雷被封禁」。**不受满人限制，非满人也执行**；同一玩家只处理一次（`actions.action='mineban'` 去重）；自杀/自雷跳过。见 `service.ts` `enforceMineBan`。
 - 与满人无关（硬规则）：每轮 cron 用 Steam `GetPlayerSummaries` 查在线玩家的账户区域 `loccountrycode`（带缓存），非中国大陆/港澳台（`regionAllowedCodes` = `CN/HK/MO/TW/SG/MY/JP`）且**挂了区域** → **永久封禁**，理由 `regional connection timeout 检测到steam账户作弊特征码`（自动补「申诉请加群」），并置 `players.region_allow=0`；封禁默认静默，每封禁 4 个才全服公告一次 `xxx因steam作弊特征码被封禁`（只带一个人名，中间被封的名字忽略不发）。**没挂区域信息不处理**（保持默认 `region_allow=1`）；`config.ts` 的 `regionWhitelist` 可豁免指定 steamid。见 `region.ts`；可用 D1 flag `region_check='0'` 关闭。
+- 与满人无关（福利）：cron 每分钟检查，**在线人数 < 20**（人少/暖服）时，给「进服 ≥ 5 分钟」的在线玩家**额外叠加 2 天 reserved slot（免排队预留位）**。因为 Nightwatch 的预留位接口是**覆盖**语义，实现上先读现有剩余到期时间再写 `剩余 + 2 天`（剩 9 天 → 写入 11 天，不会被缩成 2 天）；**已是永久预留的人跳过**。**每人每天只赠一次**（D1 flag `reserved_daily_grants`，东八区当天）。见 `reserved.ts`；可用 D1 flag `reserved_grant='0'` 关闭。
 
 ## 判定规则
 

@@ -223,6 +223,39 @@ export async function unban(env: Env, steamId: string): Promise<RconResult> {
 }
 
 /**
+ * 预留位列表：GET /api/servers/{id}/reserved-slots
+ * 返回 { reservedSlots: [{ steamId, name, reason, expiresAtUtc }] }；expiresAtUtc 为空 = 永久预留。
+ * 由 Nightwatch 前端 js/api.js 的 reservedSlots() 确认。
+ */
+export async function reservedSlots(env: Env): Promise<RconResult> {
+  const id = await getServerId(env);
+  if (!id) return { ok: false, status: 0, data: { error: "no server id" } };
+  return nwRequest(env, "/api/servers/" + encodeURIComponent(id) + "/reserved-slots", "GET");
+}
+
+/**
+ * 新增/覆盖预留位：POST /api/servers/{id}/reserved-slots
+ * body：{ steamId, playerName, expiresAtUtc(ISO UTC，留空=永久), reason }
+ * ⚠️ 这是**覆盖**语义：同一个 steamId 再发一次会替换掉原来的 expiresAtUtc，
+ * 所以「加天数」必须自己先读剩余时间再算总量（见 reserved.ts）。
+ * 由 Nightwatch 前端 js/api.js 的 addReserved() 确认。
+ */
+export async function setReservedSlot(
+  env: Env,
+  steamId: string,
+  playerName: string,
+  expiresAtUtc: string,
+  reason?: string
+): Promise<RconResult> {
+  const id = await getServerId(env);
+  if (!id) return { ok: false, status: 0, data: { error: "no server id" } };
+  const body: Record<string, string> = { steamId, playerName: playerName || "" };
+  if (expiresAtUtc) body.expiresAtUtc = expiresAtUtc;
+  if (reason) body.reason = reason;
+  return nwRequest(env, "/api/servers/" + encodeURIComponent(id) + "/reserved-slots", "POST", body);
+}
+
+/**
  * 封禁并全服公告：作弊玩家封禁后广播。
  * 默认公告文案：xxx因疑似作弊被封禁, 申诉请加Q群
  * 可传 message 覆盖（如地雷硬规则用「因放置地雷被封禁」）。

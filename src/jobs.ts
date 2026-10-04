@@ -9,6 +9,7 @@ import { balancePoll } from "./balance";
 import { joinPoll } from "./join";
 import { truckNotice } from "./notice";
 import { regionCheck } from "./region";
+import { dailyReservedSlots } from "./reserved";
 
 export async function runMinuteJob(env: Env, ctx?: ExecutionContext): Promise<void> {
   // 1) 服务器状态 → 更新 server_full flag（人数 > 阈值才开启检测）
@@ -30,7 +31,10 @@ export async function runMinuteJob(env: Env, ctx?: ExecutionContext): Promise<vo
   // 3.55) Steam 账户区域限制：非中国大陆/港澳台/新加坡/马来西亚/日本（且挂了区域）→ 永ban（与满人无关）
   await regionCheck(env, list);
 
-  // 3.6) 定时全服播报（卡车规则，每 truckNoticeIntervalMinutes 分钟一次，与满人无关）
+  // 3.6) 每日预留位赠送：人少（< reservedGrantPlayerLimit）时给进服够久的人额外叠加天数（与满人无关）
+  await dailyReservedSlots(env, list);
+
+  // 3.7) 定时全服播报（卡车规则，每 truckNoticeIntervalMinutes 分钟一次，与满人无关）
   await truckNotice(env);
 
   // 4) 满人时才做改名检测

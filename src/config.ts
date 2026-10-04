@@ -142,6 +142,22 @@ export const CONFIG = {
   /** Steam 区域信息缓存时长（毫秒），避免每分钟重复请求 Steam */
   regionCacheTtlMs: 1000 * 60 * 60 * 6,
 
+  // ---------- 每日预留位赠送（reserved slot）----------
+
+  /** 预留位赠送总开关（编译期）；运行时可用 D1 flag `reserved_grant=0` 关闭 */
+  reservedGrantEnabled: true,
+  /** 在线人数**小于**该值时才赠送（人少/暖服时）；>= 该值直接跳过 */
+  reservedGrantPlayerLimit: 20,
+  /** 进服时长至少达到该分钟数才赠送（避免刚连上就白拿） */
+  reservedGrantMinMinutes: 5,
+  /**
+   * 每次赠送天数，**额外叠加**到剩余预留时间上。
+   * 例：昨天给了 10 天、今天还剩 9 天 → 写入 9+2=11 天（而不是覆盖成 2 天）。
+   */
+  reservedGrantDays: 2,
+  /** 写入预留位时记录的备注原因（Nightwatch 预留位列表里可见） */
+  reservedGrantReason: "auto-daily",
+
   // ---------- 自动平衡（按 [clan tag] 归队 + 超编再平衡）----------
 
   /** 自动平衡总开关（编译期默认）；运行时可用 D1 flag `auto_balance=0` 强制关闭 */
