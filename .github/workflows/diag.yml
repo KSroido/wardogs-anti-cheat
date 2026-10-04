@@ -1,0 +1,25 @@
+name: Diag (temporary)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: find ding karma
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_SEND_METRICS: "false"
+        run: |
+          echo "=== players named ding ==="
+          npx --yes wrangler@3 d1 execute wardogs-anticheat --remote --command "SELECT name, steam_id, karma, fired_rules, region_allow, updated_at FROM players WHERE name LIKE '%ding%' ORDER BY updated_at DESC LIMIT 20"
+          echo "=== their stats ==="
+          npx --yes wrangler@3 d1 execute wardogs-anticheat --remote --command "SELECT p.name, p.karma, s.kills, s.deaths, s.headshots, s.headshot_percent, s.kill_death_ratio, s.too_far_kills FROM players p LEFT JOIN stats s ON s.steam_id = p.steam_id WHERE p.name LIKE '%ding%' LIMIT 20"
+          echo "=== pending actions for them ==="
+          npx --yes wrangler@3 d1 execute wardogs-anticheat --remote --command "SELECT name, steam_id, action, reason, status, at FROM actions WHERE name LIKE '%ding%' ORDER BY id DESC LIMIT 20"
