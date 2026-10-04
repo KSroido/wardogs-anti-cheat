@@ -101,7 +101,7 @@ src/
 | `mineBanAnnounce` | `{name}因放置地雷被封禁, 申诉请加Q群` | 地雷封禁全服公告文案，`{name}` 替换为玩家名 |
 | `regionCheckEnabled` | `true` | 区域限制开关（编译期）；运行时可用 D1 flag `region_check='0'` 关闭 |
 | `regionAllowedCodes` | `["CN","HK","MO","TW","SG","MY"]` | 允许的区域（Steam `loccountrycode`）：中国大陆 + 港澳台 + 新加坡 + 马来西亚；其它（且挂了区域）永ban |
-| `regionWhitelist` | `["76561199712405026"]` | 区域限制**专用白名单**：这些 steamid 即使区域不合规也不封（不查 Steam、不写 `region_allow=0`，并把已有标记复位为 1）；与业力白名单 `whitelist` 相互独立 |
+| `regionWhitelist` | `["76561199712405026","76561199549990732"]` | 区域限制**专用白名单**：这些 steamid 即使区域不合规也不封（不查 Steam、不写 `region_allow=0`，并把已有标记复位为 1）；与业力白名单 `whitelist` 相互独立 |
 | `regionBanReason` | `regional connection timeout 检测到steam账户作弊特征码` | 区域不合规封禁理由（末尾自动追加 `banReasonSuffix`） |
 | `regionAnnounceEvery` | `4` | 每封禁 N 个才发一次服务器内消息（`0` = 完全不发）；中间的封禁一律忽略不发消息 |
 | `regionAnnounceTemplate` | `{name}因steam作弊特征码被封禁` | 上述节流消息的文案，`{name}` 只替换为**这一个**被封玩家名（中间被封的名字不列） |
