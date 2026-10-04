@@ -79,7 +79,7 @@ src/
 | `suspectAmount` | 50 | 轻度疑似作弊扣分 |
 | `extremeMinKills` / `extremeMinKd` / `extremeMinHeadshotPercent` | 22 / 10 / 20 | 刷杀组合阈值（击杀≥ 且 K/D≥ 且爆头率≥），用于抓「K/D 高但爆头率不夸张」的挂 |
 | `extremeAmount` | 100 | 刷杀组合扣分（扣满即封；改成 50 就只扣一半不直接封） |
-| `serverFullThreshold` | 95 | 满人判定：当前玩家数 > 该值才开启检测 |
+| `serverFullThreshold` | 90 | 满人判定：当前玩家数 **>=** 该值才开启检测（含等于） |
 | `whitelist` | 1 个 steamId | 高手白名单：名单内**规则照常判定**，只是初始/重置业力用 `whitelistKarma`。加人只动这里 |
 | `whitelistKarma` | 150 | 白名单玩家的业力（普通玩家 100） |
 | `welcomeEnabled` | `true` | 赞助商欢迎总开关（进服广播 + 新对局广播） |
@@ -181,7 +181,7 @@ interface Rule {
 
 | 机制 | 位置 | 说明 |
 | --- | --- | --- |
-| 满人开关 | `jobs.ts` | 每分钟查 `/status` 人数，> `serverFullThreshold` 才置 `server_full=1`；非满人只记录不判定 |
+| 满人开关 | `jobs.ts` | 每分钟查 `/status` 人数，**>=** `serverFullThreshold`（默认 90）才置 `server_full=1`；非满人只记录不判定 |
 | 每局重置 | `service.ts` `maybeResetMatch` | `matchId` 变化时重置所有玩家 karma + 统计 + 已扣规则 |
 | VAC 检测 | `steam.ts` + `service.ts` | 新玩家或超 24h 查 Steam，有 VAC 历史扣 `vacHistoryAmount` |
 | 改名检测 | `jobs.ts` | 每分钟轮询 `/players`，同 steamId 换名记入 `name_changes` |

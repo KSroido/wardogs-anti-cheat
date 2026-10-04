@@ -15,7 +15,7 @@ export async function runMinuteJob(env: Env, ctx?: ExecutionContext): Promise<vo
   // 1) 服务器状态 → 更新 server_full flag（人数 > 阈值才开启检测）
   const status = await getStatus(env);
   const count = extractPlayerCount(status.data);
-  const full = count > CONFIG.serverFullThreshold;
+  const full = count >= CONFIG.serverFullThreshold;
   await db.setFlag(env.DB, "server_full", full ? "1" : "0");
 
   // 2) 拉玩家列表（欢迎播报 + 改名检测 + 自动平衡共用）

@@ -58,8 +58,11 @@ export const CONFIG = {
   extremeMinHeadshotPercent: 20,
   extremeAmount: 100,
 
-  /** 服务器「满人」判定阈值：当前玩家数 > 该值才开启检测（由每分钟 cron 更新 server_full flag） */
-  serverFullThreshold: 95,
+  /**
+   * 服务器「满人」判定阈值：当前玩家数 >= 该值才开启检测（由每分钟 cron 更新 server_full flag）。
+   * 注意是 **>=**（含等于），不是 >。
+   */
+  serverFullThreshold: 90,
 
   /** 高手白名单：名单内的 steamId 初始业力用 whitelistKarma（更高），但**规则照常判定** */
   whitelist: ["76561198074392042"], // Kinja

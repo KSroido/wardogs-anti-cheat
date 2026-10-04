@@ -77,7 +77,7 @@ docs/MAINTENANCE.md  维护指南（config/规则/部署/密钥，改代码先�
 ## 满人开关 + 定时任务
 
 - 每分钟 cron（`*/1 * * * *`）调 `GET /api/servers/{id}/status` 拿当前人数，写入 D1 `flags` 表的 `server_full`。
-- **人数 > 95（`config.ts` 的 `serverFullThreshold`）才开启检测**：
+- **人数 ≥ 90（`config.ts` 的 `serverFullThreshold`，含等于）才开启检测**：
   - 满人时，cron 轮询 `GET /api/servers/{id}/players` 做**改名检测**（同 steamid 换名记入 `name_changes`）。
   - 击杀事件的**业力判定**也只在 `server_full = 1` 时执行（非满人只记录数据、不扣业力不封禁）。
   - 满人时还执行**自动平衡**（`balance.ts`）：把分散的 `[tag]` 归队（含同 tag 尚未选队的成员；单轮逐个 tag 移动，移完一个后失衡超过 `balanceMaxSpread` 即停），并做超编再平衡。详见 [docs/MAINTENANCE.md](docs/MAINTENANCE.md)；可用 D1 flag `auto_balance='0'` 关闭。
