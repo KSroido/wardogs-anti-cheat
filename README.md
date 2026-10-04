@@ -82,7 +82,7 @@ docs/MAINTENANCE.md  维护指南（config/规则/部署/密钥，改代码先�
   - 满人时还执行**自动平衡**（`balance.ts`）：把分散的 `[tag]` 归队（含同 tag 尚未选队的成员；单轮逐个 tag 移动，移完一个后失衡超过 `balanceMaxSpread` 即停），并做超编再平衡。详见 [docs/MAINTENANCE.md](docs/MAINTENANCE.md)；可用 D1 flag `auto_balance='0'` 关闭。
 - 与满人无关：cron 每分钟检查一次，距上次成功播报满 `truckNoticeIntervalMinutes`（默认 10）分钟就全服广播一次卡车规则 `truckNotice`（`notice.ts`）。可用 D1 flag `truck_notice='0'` 关闭。
 - 与满人无关（硬规则）：击杀事件 `cause` 命中 `config.ts` 的 `mineBanKeywords`（默认 `atmine`，即线上的 `ID.Item.ATMine`，**仅 ATMine，不含 IED/C4**）→ 立即**永久封禁击杀者（埋雷者）**，理由 `禁止放地雷`，全服公告「xxx因放置地雷被封禁」。**不受满人限制，非满人也执行**；同一玩家只处理一次（`actions.action='mineban'` 去重）；自杀/自雷跳过。见 `service.ts` `enforceMineBan`。
-- 与满人无关（硬规则）：每轮 cron 用 Steam `GetPlayerSummaries` 查在线玩家的账户区域 `loccountrycode`（带缓存），非中国大陆/港澳台（`regionAllowedCodes` = `CN/HK/MO/TW`）且**挂了区域** → **永久封禁**，理由 `regional connection timeout 检测到steam账户作弊特征码`（自动补「申诉请加群」），并置 `players.region_allow=0`；**没挂区域信息不处理**（保持默认 `region_allow=1`）；`config.ts` 的 `regionWhitelist` 可豁免指定 steamid。见 `region.ts`；可用 D1 flag `region_check='0'` 关闭。
+- 与满人无关（硬规则）：每轮 cron 用 Steam `GetPlayerSummaries` 查在线玩家的账户区域 `loccountrycode`（带缓存），非中国大陆/港澳台（`regionAllowedCodes` = `CN/HK/MO/TW`）且**挂了区域** → **永久封禁**，理由 `regional connection timeout 检测到steam账户作弊特征码`（自动补「申诉请加群」），并置 `players.region_allow=0`；封禁成功后全服公告 `regionBanAnnounce`（`xxx因steam作弊特征码被踢出`）。**没挂区域信息不处理**（保持默认 `region_allow=1`）；`config.ts` 的 `regionWhitelist` 可豁免指定 steamid。见 `region.ts`；可用 D1 flag `region_check='0'` 关闭。
 
 ## 判定规则
 

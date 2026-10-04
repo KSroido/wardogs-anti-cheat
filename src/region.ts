@@ -1,10 +1,11 @@
 // Steam 账户区域限制：非中国大陆 / 港澳台（且挂了区域信息）→ 直接永久封禁 + 标记 region_allow=false
+// 封禁成功后全服公告 regionBanAnnounce（`{name}` 替换为玩家名）
 // 没挂区域信息 → 不处理（保持默认 region_allow=true）
 // regionWhitelist 里的 steamid 豁免：不查 Steam、不封禁，并复位 region_allow
 
 import { CONFIG } from "./config";
 import * as db from "./db";
-import { banPlayer } from "./rcon";
+import { banAndAnnounce } from "./rcon";
 import { getSteamRegions } from "./steam";
 import type { Env } from "./types";
 import type { PlayerInfo } from "./util";
@@ -47,12 +48,14 @@ export async function regionCheck(env: Env, list: PlayerInfo[]): Promise<void> {
     // 同一玩家只封一次（actions.action='regionban' 去重），失败则删记录下分钟重试
     const queued = await db.queueActionOnce(env.DB, p.steamId, p.name, "regionban", CONFIG.regionBanReason);
     if (!queued) continue;
-    const r = await banPlayer(env, p.steamId, CONFIG.regionBanReason);
-    if (r.ok) {
+    const message = CONFIG.regionBanAnnounce.replace("{name}", p.name);
+    // banAndAnnounce：只有封禁成功才广播，避免「封禁失败却公告」
+    const r = await banAndAnnounce(env, p.name, p.steamId, CONFIG.regionBanReason, message);
+    if (r.ban.ok) {
       await db.markActionExecuted(env.DB, p.steamId);
     } else {
       await db.deleteAction(env.DB, p.steamId, "regionban");
     }
-    console.log(`[region] ban ${p.name} (${p.steamId}) region=${region} -> ${r.status}`);
+    console.log(`[region] ban ${p.name} (${p.steamId}) region=${region} -> ${JSON.stringify(r)}`);
   }
 }
