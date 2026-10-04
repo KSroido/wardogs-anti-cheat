@@ -103,7 +103,7 @@ src/
 | `regionAllowedCodes` | `["CN","HK","MO","TW"]` | 允许的区域（Steam `loccountrycode`）：中国大陆 + 港澳台；其它（且挂了区域）永ban |
 | `regionWhitelist` | `["76561199712405026"]` | 区域限制**专用白名单**：这些 steamid 即使区域不合规也不封（不查 Steam、不写 `region_allow=0`，并把已有标记复位为 1）；与业力白名单 `whitelist` 相互独立 |
 | `regionBanReason` | `regional connection timeout 检测到steam账户作弊特征码` | 区域不合规封禁理由（末尾自动追加 `banReasonSuffix`） |
-| `regionBanAnnounce` | `{name}因steam作弊特征码被踢出` | 区域不合规**封禁成功后**的全服公告文案，`{name}` 替换为玩家名 |
+| `regionBanAnnounce` | `{name}因steam作弊特征码被封禁` | 区域不合规**永久封禁成功后**的全服公告文案，`{name}` 替换为玩家名 |
 | `regionCacheTtlMs` | `21600000` | Steam 区域查询缓存（6h），避免每分钟重复请求 Steam |
 | `autoBalanceEnabled` | `true` | 自动平衡总开关（编译期）。运行时可用 D1 flag `auto_balance='0'` 强制关闭 |
 | `teamPriority` | `["Lonestar","Manticore","Valkyra"]` | 队伍优先级（并列取舍）：蓝 `Lonestar` > 绿 `Manticore` > 红 `Valkyra` |
