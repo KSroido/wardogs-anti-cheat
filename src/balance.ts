@@ -10,7 +10,7 @@
 //   3) 目标队 = 该 tag 已选队成员里人数最多的队；并列时按 teamPriority（蓝 Lonestar > 绿 Manticore > 红 Valkyra）。
 //      还没选队（faction 为空）的成员也一并移到该目标队，和本部落会合（全都没选队则跳过）。
 //   4) 移动前给需要移动的人私聊 balanceNotice；等待 balanceWaitSeconds 秒（跨 cron）后 changeFaction。
-//   5) 换队后等 balanceWarnDelaySeconds 秒，给该 tag 所有人（含未被移动的）发 balanceWarn。
+//   5) 换队后等 balanceAnnounceDelaySeconds 秒，全服公告 balanceAnnounce。
 //   6) 超编再平衡：平衡到「最多队 - 最少队 <= balanceTolerance」。
 //   7) 全程跳过白名单（CONFIG.whitelist）；有 tag 的玩家不参与再平衡的随机挑选。
 //
@@ -19,7 +19,7 @@
 
 import { CONFIG } from "./config";
 import * as db from "./db";
-import { changeFaction, getServerLog, whisper } from "./rcon";
+import { broadcast, changeFaction, getServerLog, whisper } from "./rcon";
 import type { Env } from "./types";
 import type { PlayerInfo } from "./util";
 
@@ -245,20 +245,13 @@ async function executePlan(env: Env, ctx: ExecutionContext | undefined, plan: Ba
     rebalanced = await rebalance(env, updated, recent);
   }
 
-  // 3) 等 balanceWarnDelaySeconds 秒，给相关 tag 全员（含未移动的）发警告
-  const members: MemberRef[] = [];
-  for (const g of groups) for (const m of g.members) members.push(m);
-  if (members.length > 0) {
-    const delayMs = Math.max(0, CONFIG.balanceWarnDelaySeconds) * 1000;
+  // 3) 等 balanceAnnounceDelaySeconds 秒，全服公告（平衡已完成）
+  if (groups.length > 0) {
+    const delayMs = Math.max(0, CONFIG.balanceAnnounceDelaySeconds) * 1000;
     const task = async () => {
       if (delayMs > 0) await sleep(delayMs);
-      for (const m of members) {
-        try {
-          await whisper(env, m.steamId, CONFIG.balanceWarn);
-        } catch (e) {
-          await db.logError(env.DB, "balance", `warn ${m.steamId} failed: ${String((e as Error).message ?? e)}`);
-        }
-      }
+      const r = await broadcast(env, CONFIG.balanceAnnounce);
+      if (!r.ok) await db.logError(env.DB, "balance", `announce failed: ${r.status}`);
     };
     if (ctx) ctx.waitUntil(task());
     else await task();
