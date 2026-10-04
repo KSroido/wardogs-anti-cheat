@@ -147,7 +147,7 @@ export const CONFIG = {
   /** 归队前私聊（发给需要移动的人） */
   balanceNotice: "1分钟后将自动平衡相同战队的到同一队伍, 请勿买装备",
   /** 归队后警告（发给该 tag 所有人，含未被移动的） */
-  balanceWarn: "请勿进入其他队伍做眼, 违者永ban部队tag",
+  balanceWarn: "平衡已完成, 请勿进入其他队伍做眼, 违者永ban部队tag",
   /** 发完通知到执行换队的等待秒数（跨 cron，分钟粒度，实际约 60s） */
   balanceWaitSeconds: 60,
   /** 换队完成后到发警告的等待秒数（用 ctx.waitUntil 后台延迟） */
