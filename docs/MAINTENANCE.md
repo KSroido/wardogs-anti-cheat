@@ -77,6 +77,8 @@ src/
 | `severeAmount` | 100 | 重度疑似作弊扣分（直接秒封） |
 | `suspectMinKills` / `suspectMinKd` / `suspectMinHeadshotPercent` | 15 / 12 / 20 | 轻度疑似作弊阈值（击杀≥ 且 K/D≥ 且 爆头率≥） |
 | `suspectAmount` | 50 | 轻度疑似作弊扣分 |
+| `extremeMinKills` / `extremeMinKd` / `extremeMinHeadshotPercent` | 22 / 10 / 20 | 刷杀组合阈值（击杀≥ 且 K/D≥ 且爆头率≥），用于抓「K/D 高但爆头率不夸张」的挂 |
+| `extremeAmount` | 100 | 刷杀组合扣分（扣满即封；改成 50 就只扣一半不直接封） |
 | `serverFullThreshold` | 95 | 满人判定：当前玩家数 > 该值才开启检测 |
 | `whitelist` | 1 个 steamId | 高手白名单：名单内**规则照常判定**，只是初始/重置业力用 `whitelistKarma`。加人只动这里 |
 | `whitelistKarma` | 150 | 白名单玩家的业力（普通玩家 100） |

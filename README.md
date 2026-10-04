@@ -95,6 +95,7 @@ docs/MAINTENANCE.md  维护指南（config/规则/部署/密钥，改代码先�
 | `too_far_kill` | 有过远击杀（`contextTags` 命中 `TooFar` / `LongShot`） | 50 |
 | `kd_hs_severe` | 击杀 ≥ 10 且 K/D ≥ 10 且爆头率 ≥ 56%（**重度疑似作弊**） | 100 |
 | `kd_hs_suspect` | 击杀 ≥ 15 且 K/D ≥ 12 且爆头率 ≥ 20%（**轻度疑似作弊**） | 50 |
+| `kd_hs_extreme` | 击杀 ≥ 22 且 K/D ≥ 10 且爆头率 ≥ 20%（**刷杀组合**，扣满 100 直接封） | 100 |
 | `headshot_rate_high` | 爆头率 ≥ 60% **且击杀 ≥ 15** | 100 |
 | `kd_high` | 击杀 ≥ 20 且 K/D > 7 **且爆头率 ≥ 40%** | 100 |
 | `kills_high` | 击杀 > 25 **且爆头率 > 45%** **且 K/D ≥ 3.5** | 100 |

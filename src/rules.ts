@@ -76,6 +76,20 @@ export const RULES: Rule[] = [
         : { hit: false, amount: 0, reason: "" }
   },
   {
+    id: "kd_hs_extreme",
+    label: "Extreme K/D + headshot combo",
+    evaluate: (c) =>
+      c.kills >= CONFIG.extremeMinKills &&
+      c.killDeathRatio >= CONFIG.extremeMinKd &&
+      c.headshotPercent >= CONFIG.extremeMinHeadshotPercent
+        ? {
+            hit: true,
+            amount: CONFIG.extremeAmount,
+            reason: `kills ${c.kills} / K/D ${c.killDeathRatio.toFixed(2)} / HS ${c.headshotPercent.toFixed(1)}%`
+          }
+        : { hit: false, amount: 0, reason: "" }
+  },
+  {
     id: "headshot_rate_high",
     label: "Headshot rate too high",
     evaluate: (c) =>

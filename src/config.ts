@@ -52,6 +52,11 @@ export const CONFIG = {
   suspectMinKd: 12,
   suspectMinHeadshotPercent: 20,
   suspectAmount: 50,
+  // 刷杀组合：击杀 >= extremeMinKills 且 K/D >= extremeMinKd 且爆头率 >= extremeMinHeadshotPercent → 扣 extremeAmount（默认直接封）
+  extremeMinKills: 22,
+  extremeMinKd: 10,
+  extremeMinHeadshotPercent: 20,
+  extremeAmount: 100,
 
   /** 服务器「满人」判定阈值：当前玩家数 > 该值才开启检测（由每分钟 cron 更新 server_full flag） */
   serverFullThreshold: 95,
