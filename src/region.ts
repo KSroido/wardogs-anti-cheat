@@ -1,5 +1,6 @@
 // Steam 账户区域限制：非中国大陆 / 港澳台（且挂了区域信息）→ 直接永久封禁 + 标记 region_allow=false
 // 没挂区域信息 → 不处理（保持默认 region_allow=true）
+// regionWhitelist 里的 steamid 豁免：不查 Steam、不封禁，并复位 region_allow
 
 import { CONFIG } from "./config";
 import * as db from "./db";
@@ -16,10 +17,19 @@ export async function regionCheck(env: Env, list: PlayerInfo[]): Promise<void> {
   const players = list.filter((p) => p.steamId);
   if (players.length === 0) return;
 
-  const regions = await getSteamRegions(env.STEAM_API_KEY, players.map((p) => p.steamId));
+  // 白名单豁免：不查 Steam、不封禁；并复位 region_allow（条件更新，值没变不写库）
+  const wl = new Set(CONFIG.regionWhitelist);
+  const targets: PlayerInfo[] = [];
+  for (const p of players) {
+    if (wl.has(p.steamId)) await db.setRegionAllow(env.DB, p.steamId, true);
+    else targets.push(p);
+  }
+  if (targets.length === 0) return;
+
+  const regions = await getSteamRegions(env.STEAM_API_KEY, targets.map((p) => p.steamId));
   const allowed = new Set(CONFIG.regionAllowedCodes.map((c) => c.toUpperCase()));
 
-  for (const p of players) {
+  for (const p of targets) {
     const region = regions.get(p.steamId);
     if (!region) continue; // 没挂区域信息 → 不处理
 
