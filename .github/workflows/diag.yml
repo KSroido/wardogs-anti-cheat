@@ -1,0 +1,23 @@
+name: Diag (temporary)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Add region_allow column
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_SEND_METRICS: "false"
+        run: |
+          echo "=== ALTER TABLE players ADD COLUMN region_allow ==="
+          npx --yes wrangler@3 d1 execute wardogs-anticheat --remote --command "ALTER TABLE players ADD COLUMN region_allow INTEGER NOT NULL DEFAULT 1"
+          echo "=== verify ==="
+          npx --yes wrangler@3 d1 execute wardogs-anticheat --remote --command "SELECT * FROM pragma_table_info('players') WHERE name = 'region_allow'"
