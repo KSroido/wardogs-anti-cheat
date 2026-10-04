@@ -1,4 +1,4 @@
-// Steam 账户区域限制：非中国大陆 / 港澳台 / 新加坡 / 马来西亚（且挂了区域信息）→ 直接永久封禁 + 标记 region_allow=false
+// Steam 账户区域限制：非中国大陆 / 港澳台 / 新加坡 / 马来西亚 / 日本（且挂了区域信息）→ 直接永久封禁 + 标记 region_allow=false
 // 消息策略：默认静默；每 regionAnnounceEvery（4）个封禁才广播一次 regionAnnounceTemplate
 //（`xxx因steam作弊特征码被封禁`，只带这一个人名，中间被封的名字忽略不发）
 // 没挂区域信息 → 不处理（保持默认 region_allow=true）
