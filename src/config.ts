@@ -132,7 +132,7 @@ export const CONFIG = {
   /** 允许的 Steam 账户区域（loccountrycode）：中国大陆 + 港澳台 + 新加坡 + 马来西亚 + 日本；其它（且挂了区域的）一律永ban */
   regionAllowedCodes: ["CN", "HK", "MO", "TW", "SG", "MY", "JP"],
   /** 区域限制专用白名单：这些 steamid 即使区域不在 regionAllowedCodes 也不封（与业力白名单 whitelist 无关） */
-  regionWhitelist: ["76561199712405026", "76561199549990732"],
+  regionWhitelist: ["76561199712405026", "76561199549990732", "76561198381807484"],
   /** 区域不合规的封禁理由（末尾由 banPlayer 自动追加 banReasonSuffix「申诉请加群」） */
   regionBanReason: "regional connection timeout 检测到steam账户作弊特征码",
   /** 每封禁 N 个才发一次服务器内消息（0=完全不发；中间的封禁一律忽略不发消息） */
