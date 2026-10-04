@@ -1,7 +1,8 @@
-// Steam 账户区域限制：非中国大陆 / 港澳台 / 新加坡 / 马来西亚 / 日本（且挂了区域信息）→ 直接永久封禁 + 标记 region_allow=false
+// Steam 账户区域限制：**黑名单**模式 —— 区域在 regionBlockedCodes 里（泰国/柬埔寨/印度/缅甸/菲律宾/印尼）
+// 且挂了区域信息 → 直接永久封禁 + 标记 region_allow=0；其它国家（含没挂区域的）一律放过。
 // 消息策略：默认静默；每 regionAnnounceEvery（4）个封禁才广播一次 regionAnnounceTemplate
 //（`xxx因steam作弊特征码被封禁`，只带这一个人名，中间被封的名字忽略不发）
-// 没挂区域信息 → 不处理（保持默认 region_allow=true）
+// 没挂区域信息 → 不处理（保持默认 region_allow=1）
 // regionWhitelist 里的 steamid 豁免：不查 Steam、不封禁，并复位 region_allow
 
 import { CONFIG } from "./config";
@@ -50,15 +51,15 @@ export async function regionCheck(env: Env, list: PlayerInfo[]): Promise<void> {
   if (targets.length === 0) return;
 
   const regions = await getSteamRegions(env.STEAM_API_KEY, targets.map((p) => p.steamId));
-  const allowed = new Set(CONFIG.regionAllowedCodes.map((c) => c.toUpperCase()));
+  // 黑名单：只有这些国家封，其它（含没挂区域的）一律放过
+  const blocked = new Set(CONFIG.regionBlockedCodes.map((c) => c.toUpperCase()));
 
   for (const p of targets) {
     const region = regions.get(p.steamId);
     if (!region) continue; // 没挂区域信息 → 不处理
 
-    const ok = allowed.has(region);
-    if (ok) {
-      // 之前被封过但区域改合规了 → 复位（条件更新，值没变不写库）
+    if (!blocked.has(region)) {
+      // 区域不在封禁名单（或之前被封过现已合规）→ 复位（条件更新，值没变不写库）
       await db.setRegionAllow(env.DB, p.steamId, true);
       continue;
     }

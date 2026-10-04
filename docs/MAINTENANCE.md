@@ -103,7 +103,7 @@ src/
 | `mineBanReason` | `禁止放地雷` | 地雷封禁理由（末尾自动追加 `banReasonSuffix`） |
 | `mineBanAnnounce` | `{name}因放置地雷被封禁, 申诉请加Q群` | 地雷封禁全服公告文案，`{name}` 替换为玩家名 |
 | `regionCheckEnabled` | `true` | 区域限制开关（编译期）；运行时可用 D1 flag `region_check='0'` 关闭 |
-| `regionAllowedCodes` | `["CN","HK","MO","TW","SG","MY","JP"]` | 允许的区域（Steam `loccountrycode`）：中国大陆 + 港澳台 + 新加坡 + 马来西亚 + 日本；其它（且挂了区域）永ban |
+| `regionBlockedCodes` | `["TH","KH","IN","MM","PH","ID"]` | **封禁**的区域（Steam `loccountrycode`）—— 泰国/柬埔寨/印度/缅甸/菲律宾/印尼。**黑名单模式：只有这几个国家永ban，其它国家（含港澳台、日韩、欧美、东南亚其余国家）一律放过** |
 | `regionWhitelist` | `["76561199712405026","76561199549990732","76561198381807484"]` | 区域限制**专用白名单**：这些 steamid 即使区域不合规也不封（不查 Steam、不写 `region_allow=0`，并把已有标记复位为 1）；与业力白名单 `whitelist` 相互独立。**注意：白名单不回溯解封**，此前已被封的需另行走 `unban` |
 | `regionBanReason` | `regional connection timeout 检测到steam账户作弊特征码` | 区域不合规封禁理由（末尾自动追加 `banReasonSuffix`） |
 | `regionAnnounceEvery` | `4` | 每封禁 N 个才发一次服务器内消息（`0` = 完全不发）；中间的封禁一律忽略不发消息 |
@@ -191,7 +191,7 @@ interface Rule {
 | 新对局欢迎 | `service.ts` + `welcome.ts` | `matchId` 变化时，欢迎当前在线的赞助商（VIP 用专属标语且优先，同一人只播一次） |
 | 封禁+公告 | `service.ts` `enforceBan` | 业力归零 → `POST /bans` 封禁 + `POST /broadcast` 全图公告 |
 | 地雷硬规则 | `service.ts` `enforceMineBan` | 击杀事件 `cause` 含 `mineBanKeywords`（默认 `atmine`，即 `ID.Item.ATMine`，**仅 ATMine**）→ 立即**永久封禁击杀者（埋雷者）**，理由 `mineBanReason`，全服公告 `mineBanAnnounce`。**不受满人限制**；同一玩家只处理一次（`actions.action='mineban'` 去重，防重复封禁刷屏）；自杀/自雷跳过（`killerId === victimId`）；只针对**击杀**，读不到地雷「放置」事件（无坐标/时间/放置者） |
-| 区域限制 | `jobs.ts` + `region.ts` | 每分钟对在线玩家用 Steam `GetPlayerSummaries` 查 `loccountrycode`（按 `regionCacheTtlMs` 缓存）：非 `regionAllowedCodes`（`CN/HK/MO/TW/SG/MY/JP`）且**挂了区域** → `banPlayer` **永ban** + 置 `players.region_allow=0`；封禁本身**静默**，每 `regionAnnounceEvery`（默认 4）个才广播一次 `regionAnnounceTemplate`（只带一个人名，中间被封的忽略不发；计数存 D1 flag `region_ban_count`，广播失败不计数）。**没挂区域信息不处理**（默认 1）。`regionWhitelist` 里的 steamid 直接豁免（不查 Steam、不封，并复位 `region_allow=1`）。**不受满人限制**；`actions.action='regionban'` 去重（封禁失败则删记录，下轮重试）；可用 flag `region_check='0'` 关闭 |
+| 区域限制 | `jobs.ts` + `region.ts` | 每分钟对在线玩家用 Steam `GetPlayerSummaries` 查 `loccountrycode`（按 `regionCacheTtlMs` 缓存）：区域在 `regionBlockedCodes`（`TH/KH/IN/MM/PH/ID` = 泰国/柬埔寨/印度/缅甸/菲律宾/印尼）里 → `banPlayer` **永ban** + 置 `players.region_allow=0`；**其它国家一律放过**（黑名单模式，`CN/HK/MO/TW/SG/MY/JP` 等均不封）；封禁本身**静默**，每 `regionAnnounceEvery`（默认 4）个才广播一次 `regionAnnounceTemplate`（只带一个人名，中间被封的忽略不发；计数存 D1 flag `region_ban_count`，广播失败不计数）。**没挂区域信息不处理**（默认 1）。`regionWhitelist` 里的 steamid 直接豁免（不查 Steam、不封，并复位 `region_allow=1`）。**不受满人限制**；`actions.action='regionban'` 去重（封禁失败则删记录，下轮重试）；可用 flag `region_check='0'` 关闭 |
 | 每日预留位 | `jobs.ts` + `reserved.ts` | 每分钟 cron：**北京时间 ≥ `reservedGrantWindowStartHour`（默认 12，即 12:00~24:00 暖服时段）且在线人数 < `reservedGrantPlayerLimit`（默认 20，人少/暖服）**时，给「进服 ≥ `reservedGrantMinMinutes`（默认 5 分钟，取 server-log `kind=join` 最近一次 join）」且**今天还没赠过**的在线玩家，**额外叠加** `reservedGrantDays`（默认 2）天预留位。**00:00~11:59 直接跳过且不消耗当天额度**（避免夜里零星挂机的人把下午额度先用掉）。⚠️ `POST /reserved-slots` 是**覆盖**语义，所以先 `GET` 现有剩余到期，取 `base = max(剩余到期, 现在)` 再写 `base + 2 天`（剩 9 天 → 写入 11 天，不会把 9 天缩成 2 天）。**已是永久预留（`expiresAtUtc` 为空）的人跳过**，避免把永久降级成 2 天。**每人每天只赠一次**（D1 flag `reserved_daily_grants`，只保留东八区当天；写失败不记录、下分钟重试）；不满足条件时完全不请求 API；运行时可用 flag `reserved_grant='0'` 关闭 |
 | 错误日志 | `index.ts` + `db.ts` `logError` | fetch/cron 异常写进 D1 `worker_errors` 表 |
 
