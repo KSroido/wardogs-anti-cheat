@@ -148,6 +148,13 @@ export const CONFIG = {
   reservedGrantEnabled: true,
   /** 在线人数**小于**该值时才赠送（人少/暖服时）；>= 该值直接跳过 */
   reservedGrantPlayerLimit: 20,
+  /**
+   * 暖服时段起始小时（**北京时间**，0..23）：只有北京时间 >= 该小时才赠送。
+   * 默认 12 表示只在 12:00~24:00 发放 —— 00:00~11:59 直接跳过且**不消耗当天额度**，
+   * 避免夜里零星挂机的人把下午暖服那一批人的额度先用了。
+   * 想恢复「只要人少就随时发」把它设为 0。
+   */
+  reservedGrantWindowStartHour: 12,
   /** 进服时长至少达到该分钟数才赠送（避免刚连上就白拿） */
   reservedGrantMinMinutes: 5,
   /**

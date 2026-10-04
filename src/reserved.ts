@@ -1,10 +1,12 @@
 // 每日预留位赠送（reserved slot）
 //
 // 规则（见 config.ts）：
-//   1) 在线人数 < reservedGrantPlayerLimit（默认 20，人少/暖服）时启动；
-//   2) 给「进服时长 ≥ reservedGrantMinMinutes（默认 5 分钟）」的在线玩家，
+//   1) **北京时间处于暖服时段** reservedGrantWindowStartHour~24:00（默认 12:00 起）才启动；
+//      00:00~11:59 直接返回，不消耗当天额度（避免夜里零星几个挂机的人把下午的额度先用了）；
+//   2) 在线人数 < reservedGrantPlayerLimit（默认 20，人少/暖服）时启动；
+//   3) 给「进服时长 ≥ reservedGrantMinMinutes（默认 5 分钟）」的在线玩家，
 //      额外叠加 reservedGrantDays（默认 2）天预留位；
-//   3) 每人每天只赠一次（记录在 D1 flag reserved_daily_grants，失败不记录、下分钟重试）。
+//   4) 每人每天只赠一次（记录在 D1 flag reserved_daily_grants，失败不记录、下分钟重试）。
 //
 // ⚠️ 关键：Nightwatch 的 POST /reserved-slots 是**覆盖**语义 —— 直接发「2 天」会把玩家已有的
 // 预留时间**缩短**（原本还剩 9 天 → 变成 2 天）。所以必须先 GET 现有剩余到期时间，
@@ -28,6 +30,17 @@ const DAY_MS = 86_400_000;
 /** 今天日期（东八区），用于「每人每天只赠一次」 */
 function todayCst(now: number): string {
   return new Date(now + 8 * 3600_000).toISOString().slice(0, 10);
+}
+
+/** 北京时间的小时数（0..23），用于暖服时段判断 */
+function cstHour(now: number): number {
+  return new Date(now + 8 * 3600_000).getUTCHours();
+}
+
+/** 是否处于暖服时段（[reservedGrantWindowStartHour, 24)），不在则不消耗当天额度 */
+function inGrantWindow(now: number): boolean {
+  const start = Math.min(23, Math.max(0, Math.trunc(CONFIG.reservedGrantWindowStartHour)));
+  return cstHour(now) >= start;
 }
 
 function str(v: unknown): string {
@@ -103,6 +116,9 @@ async function saveDone(env: Env, today: string, done: Set<string>): Promise<voi
 export async function dailyReservedSlots(env: Env, list: PlayerInfo[]): Promise<void> {
   if (!CONFIG.reservedGrantEnabled) return;
   if ((await db.getFlag(env.DB, "reserved_grant")) === "0") return;
+
+  // 暖服时段：北京时间 00:00~reservedGrantWindowStartHour（默认 12:00）不赠，也不消耗当天额度
+  if (!inGrantWindow(Date.now())) return;
 
   // 人数条件：必须「有人且少于上限」（0 人时没有任何在线玩家可赠）
   if (list.length === 0 || list.length >= CONFIG.reservedGrantPlayerLimit) return;
