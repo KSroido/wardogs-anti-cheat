@@ -58,3 +58,60 @@ export async function getSteamBans(
   for (const id of missing) if (!out.has(id)) out.set(id, EMPTY);
   return out;
 }
+
+// ---------- Steam 账户区域（loccountrycode） ----------
+
+const regionCache = new Map<string, { at: number; region: string | null }>();
+
+/**
+ * Steam 账户区域：GetPlayerSummaries v2 的 `loccountrycode`（玩家资料上挂的区域，可能没设置）。
+ * 每批最多 100 个；返回 Map<steamId, region|null>，null=未挂区域/查不到。带缓存。
+ */
+export async function getSteamRegions(
+  steamApiKey: string | undefined,
+  steamIds: string[]
+): Promise<Map<string, string | null>> {
+  const out = new Map<string, string | null>();
+  const missing: string[] = [];
+  const now = Date.now();
+
+  for (const id of steamIds) {
+    const hit = regionCache.get(id);
+    if (hit && now - hit.at < CONFIG.regionCacheTtlMs) out.set(id, hit.region);
+    else missing.push(id);
+  }
+
+  if (missing.length && steamApiKey) {
+    for (let i = 0; i < missing.length; i += 100) {
+      const batch = missing.slice(i, i + 100);
+      const url =
+        "https://api.steampowered.com/ISteamUser/GetPlayerSummaries/v2/?key=" +
+        encodeURIComponent(steamApiKey) +
+        "&steamids=" +
+        batch.map(encodeURIComponent).join(",");
+      try {
+        const res = await fetch(url);
+        if (!res.ok) continue;
+        const data = (await res.json()) as { response?: { players?: Array<Record<string, unknown>> } };
+        for (const p of data.response?.players ?? []) {
+          const id = String(p.steamid ?? "");
+          if (!id) continue;
+          const region = p.loccountrycode ? String(p.loccountrycode).toUpperCase() : null;
+          out.set(id, region);
+          regionCache.set(id, { at: now, region });
+        }
+      } catch {
+        // Steam 不可达时静默降级，不阻断主流程
+      }
+    }
+  }
+
+  // 未查到的一律 null（=不处理），并缓存避免反复请求
+  for (const id of missing) {
+    if (!out.has(id)) {
+      out.set(id, null);
+      regionCache.set(id, { at: now, region: null });
+    }
+  }
+  return out;
+}

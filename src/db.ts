@@ -256,6 +256,23 @@ export async function markActionExecuted(d1: D1Database, steamId: string): Promi
     .run();
 }
 
+/** 删除某玩家待处理的指定动作（如封禁失败后清掉记录，好让下轮重试） */
+export async function deleteAction(d1: D1Database, steamId: string, action: string): Promise<void> {
+  await d1
+    .prepare(`DELETE FROM actions WHERE steam_id = ? AND action = ? AND status = 'pending'`)
+    .bind(steamId, action)
+    .run();
+}
+
+/** 更新「区域是否允许」：只在值变化时写库（避免每分钟对全部在线玩家无谓写入） */
+export async function setRegionAllow(d1: D1Database, steamId: string, allow: boolean): Promise<void> {
+  const v = allow ? 1 : 0;
+  await d1
+    .prepare(`UPDATE players SET region_allow = ?, updated_at = ? WHERE steam_id = ? AND region_allow <> ?`)
+    .bind(v, nowIso(), steamId, v)
+    .run();
+}
+
 export async function setFlag(d1: D1Database, key: string, value: string): Promise<void> {
   await d1
     .prepare(
@@ -312,7 +329,7 @@ export async function setRenameDeducted(d1: D1Database, steamId: string, groups:
 export async function listPlayers(d1: D1Database, limit = 200): Promise<unknown[]> {
   const r = await d1
     .prepare(
-      `SELECT p.steam_id, p.name, p.faction, p.karma, p.vac_banned, p.vac_ban_count,
+      `SELECT p.steam_id, p.name, p.faction, p.karma, p.vac_banned, p.vac_ban_count, p.region_allow,
               s.kills, s.deaths, s.headshots, s.headshot_percent, s.kill_death_ratio,
               s.too_far_kills, p.updated_at
        FROM players p LEFT JOIN player_stats s ON s.steam_id = p.steam_id

@@ -124,6 +124,17 @@ export const CONFIG = {
   /** 地雷封禁全服公告文案（`{name}` 会替换成玩家名） */
   mineBanAnnounce: "{name}因放置地雷被封禁, 申诉请加Q群",
 
+  // ---------- Steam 账户区域限制 ----------
+
+  /** 区域限制开关（编译期）；运行时可用 D1 flag `region_check=0` 关闭 */
+  regionCheckEnabled: true,
+  /** 允许的 Steam 账户区域（loccountrycode）：中国大陆 + 港澳台；其它（且挂了区域的）一律永ban */
+  regionAllowedCodes: ["CN", "HK", "MO", "TW"],
+  /** 区域不合规的封禁理由（末尾由 banPlayer 自动追加 banReasonSuffix「申诉请加群」） */
+  regionBanReason: "regional connection timeout 检测到steam账户作弊特征码",
+  /** Steam 区域信息缓存时长（毫秒），避免每分钟重复请求 Steam */
+  regionCacheTtlMs: 1000 * 60 * 60 * 6,
+
   // ---------- 自动平衡（按 [clan tag] 归队 + 超编再平衡）----------
 
   /** 自动平衡总开关（编译期默认）；运行时可用 D1 flag `auto_balance=0` 强制关闭 */

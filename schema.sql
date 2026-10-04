@@ -54,6 +54,7 @@ CREATE TABLE IF NOT EXISTS players (
   vac_ban_count      INTEGER DEFAULT 0,
   days_since_last_ban INTEGER,
   community_banned   INTEGER DEFAULT 0,
+  region_allow       INTEGER NOT NULL DEFAULT 1,
   vac_checked_at     TEXT,
   created_at         TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at         TEXT NOT NULL DEFAULT (datetime('now'))

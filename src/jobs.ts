@@ -8,6 +8,7 @@ import { extractPlayerCount, extractPlayerList, nowIso } from "./util";
 import { balancePoll } from "./balance";
 import { joinPoll } from "./join";
 import { truckNotice } from "./notice";
+import { regionCheck } from "./region";
 
 export async function runMinuteJob(env: Env, ctx?: ExecutionContext): Promise<void> {
   // 1) 服务器状态 → 更新 server_full flag（人数 > 阈值才开启检测）
@@ -25,6 +26,9 @@ export async function runMinuteJob(env: Env, ctx?: ExecutionContext): Promise<vo
 
   // 3.5) 自动平衡（满人才检测；已开始的计划即使掉出满人也执行完）
   await balancePoll(env, ctx, full, list);
+
+  // 3.55) Steam 账户区域限制：非中国/港澳台（且挂了区域）→ 永ban（与满人无关）
+  await regionCheck(env, list);
 
   // 3.6) 定时全服播报（卡车规则，每 truckNoticeIntervalMinutes 分钟一次，与满人无关）
   await truckNotice(env);
