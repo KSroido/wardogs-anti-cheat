@@ -124,10 +124,13 @@ src/
 ```ts
 interface Rule {
   id: string;     // 规则唯一 id（会写进 karma_events 审计表）
-  label: string;  // 人类可读名（会写进封禁理由）
+  label: string;  // 人类可读名（默认会写进封禁理由）
+  banReason?: string; // 可选：封禁理由文案；填了就用它，不暴露规则细节（如 frequent_rename 固定写 "cheat"）
   evaluate: (ctx: PlayerContext) => { hit: boolean; amount: number; reason: string };
 }
 ```
+
+> 封禁理由构造（`service.ts`）：`hits.map(h => h.banReason ?? \`${h.label}: ${h.reason}\`).join("; ")`。想让某条规则封禁时只说 `cheat`，给它加 `banReason: "cheat"`（`frequent_rename` 已这么配置，审计表 `karma_events` 仍保留完整 `label`/`reason`）。
 
 `evaluate` 的入参 `ctx` 是玩家聚合统计（`PlayerContext`），字段见 `src/types.ts`。
 

@@ -7,6 +7,8 @@ import type { Evaluation, PlayerContext, RuleHit } from "./types";
 export interface Rule {
   id: string;
   label: string;
+  /** 可选：命中后写进「封禁理由」的文案。不填则用 `${label}: ${reason}`。用于不想暴露规则细节的规则 */
+  banReason?: string;
   evaluate: (ctx: PlayerContext) => { hit: boolean; amount: number; reason: string };
 }
 
@@ -14,6 +16,8 @@ export const RULES: Rule[] = [
   {
     id: "frequent_rename",
     label: "Frequent renames (same SteamID)",
+    // 封禁理由只写 cheat，不暴露「频繁改名」这个判定
+    banReason: "cheat",
     evaluate: (c) =>
       c.renameCount >= CONFIG.renameCountThreshold
         ? {
@@ -119,7 +123,7 @@ export function evaluateRules(ctx: PlayerContext): Evaluation {
   for (const rule of RULES) {
     const r = rule.evaluate(ctx);
     if (r.hit) {
-      hits.push({ ruleId: rule.id, label: rule.label, amount: r.amount, reason: r.reason });
+      hits.push({ ruleId: rule.id, label: rule.label, amount: r.amount, reason: r.reason, banReason: rule.banReason });
       total += r.amount;
       if (CONFIG.ruleSemantics === "short-circuit") break;
     }

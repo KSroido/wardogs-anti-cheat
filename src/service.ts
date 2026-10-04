@@ -227,8 +227,8 @@ async function evaluatePlayer(env: Env, ctx: ExecutionContext, steamId: string):
     const karma = await db.applyKarma(env.DB, steamId, player.name, hits, total);
     await db.markRulesFired(env.DB, steamId, hits.map((h) => h.ruleId));
     if (karma <= CONFIG.kickThreshold) {
-      // 封禁理由：列出具体触发的规则 + 数值
-      const reason = hits.map((h) => `${h.label}: ${h.reason}`).join("; ");
+      // 封禁理由：默认列出具体触发的规则 + 数值；规则若指定了 banReason（如频繁改名只写 cheat）则用它
+      const reason = hits.map((h) => h.banReason ?? `${h.label}: ${h.reason}`).join("; ");
       const queued = await db.queueKick(env.DB, steamId, player.name, reason);
       if (queued) {
         ctx.waitUntil(enforceBan(env, steamId, player.name, reason));
