@@ -56,7 +56,7 @@ export interface PlayerRow {
   vac_ban_count: number;
   days_since_last_ban: number | null;
   community_banned: number;
-  /** 区域是否允许：1=允许（默认），0=区域不合规（非中国/港澳台） */
+  /** 区域是否允许：1=允许（默认），0=区域不合规（非中国/港澳台/新加坡） */
   region_allow: number;
   vac_checked_at: string | null;
   created_at: string;
