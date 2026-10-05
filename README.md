@@ -38,7 +38,7 @@ src/
   join.ts       进服事件处理（私聊须知 + 赞助商广播；team/switch 事件 id 去重）
   notice.ts     定时全服播报（卡车规则，默认每 10 分钟一次）
   balance.ts    自动平衡（按 [clan tag] 归队 + 超编再平衡；D1 状态机 + 延时）
-  reserved.ts   暖服奖励（人数跨越20时给在场所有人叠加2天免排卡 + 公告 + 每天抽奖）+ 暖服提示播报
+  reserved.ts   暖服奖励（人数跨越20时给在场所有人叠加2天免排卡 + 公告 + 每天抽奖）
   region.ts     Steam 账户区域限制（黑名单：泰/柬/印/缅/菲/印尼）
   welcome.ts    新对局欢迎在线赞助商（matchId 变化时）
   config.ts     全局配置（阈值/扣分/关键字，占位数值待调）
@@ -101,7 +101,7 @@ docs/MAINTENANCE.md  维护指南（config/规则/部署/密钥，改代码先�
 - 与满人无关（硬规则）：击杀事件 `cause` 命中 `config.ts` 的 `mineBanKeywords`（默认 `atmine`，即线上的 `ID.Item.ATMine`，**仅 ATMine，不含 IED/C4**）→ 立即**永久封禁击杀者（埋雷者）**，理由 `禁止放地雷`，全服公告「xxx因放置地雷被封禁」。**不受满人限制，非满人也执行**；同一玩家只处理一次（`actions.action='mineban'` 去重）；自杀/自雷跳过。见 `service.ts` `enforceMineBan`。
 - 与满人无关（硬规则）：每轮 cron 用 Steam `GetPlayerSummaries` 查在线玩家的账户区域 `loccountrycode`（带缓存），**黑名单模式** —— 区域在 `regionBlockedCodes`（=`TH/KH/IN/MM/PH/ID`，泰国/柬埔寨/印度/缅甸/菲律宾/印尼）里 → **永久封禁**，理由 `regional connection timeout 检测到steam账户作弊特征码`（自动补「申诉请加群」），并置 `players.region_allow=0`；**其它国家一律放过**（含中国大陆/港澳台/日韩/欧美）。封禁默认静默，每封禁 4 个才全服公告一次 `xxx因steam作弊特征码被封禁`（只带一个人名，中间被封的名字忽略不发）。**没挂区域信息不处理**（保持默认 `region_allow=1`）；`config.ts` 的 `regionWhitelist` 可豁免指定 steamid。见 `region.ts`；可用 D1 flag `region_check='0'` 关闭。
 - 与满人无关（福利）：**暖服奖励** —— cron 每分钟检查，**北京时间 10:00~22:59（23:00 整点停）**且**上一轮人数 < 20、这一轮 >= 20**（服务器从冷到暖满跨越阈值的那一刻）时：①给当前在线**所有玩家**叠加 2 天 reserved slot（免排卡，每人每天一次，人数抖动再次跨越只补发给没拿到的人）；②全服公告一条 `xx xx xxx 恭喜获得暖服免排２日卡`；③**每天抽奖一次**：从当前在线玩家（排除服主 `reservedDrawExclude`）随机 1 人，公告 `恭喜xxx中奖暖服礼品：加速器周卡，加群领奖哦～（可换免排周卡）`。因 Nightwatch 预留位接口是**覆盖**语义，先读现有剩余到期时间再写 `剩余 + 2 天`（剩 9 天 → 写入 11 天，不会缩成 2 天）；**已是永久预留的人跳过**。见 `reserved.ts`；可用 D1 flag `reserved_grant='0'` 关闭。
-- 与满人无关（提示）：**人数 ≤ 20 且 > 0 时，每分钟全服播报一次** `暖服挂机时如果在商人购买页面就不会被踢出哦～　暖服会自动赠送免排卡哦～`（`warmupBroadcastTick`）；可用 D1 flag `warmup_broadcast='0'` 关闭。
+- 与满人无关（提示）：**暖服期（人数 ≤ 20）玩家 picked 选队时，悄悄话给一次** `暖服挂机时如果在商人购买页面就不会被踢出哦～　暖服会自动赠送免排卡哦～`，**每人每天一次**（flag `warmup_tip_sent` 记当天已发名单，跨天自动重置）；不发全服播报、不影响规则私聊的冷却与单轮上限；VIP 不发；可用 D1 flag `warmup_tip='0'` 关闭。见 `join.ts`。
 
 ## 判定规则
 

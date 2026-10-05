@@ -34,6 +34,29 @@ interface Cursor {
 
 const CURSOR_KEY = "join_cursor";
 const SENT_KEY = "join_last_sent";
+/** 暖服提示「每人每天一次」的已发名单：{ "2026-10-05": ["765...", ...] } */
+const TIP_SENT_KEY = "warmup_tip_sent";
+
+/** 东八区当天日期（暖服提示去重用） */
+function todayCst(now: number): string {
+  return new Date(now + 8 * 3600_000).toISOString().slice(0, 10);
+}
+
+async function loadTipSent(env: Env, today: string): Promise<Set<string>> {
+  try {
+    const raw = await db.getFlag(env.DB, TIP_SENT_KEY);
+    const v = raw ? JSON.parse(raw) : null;
+    const list = v && typeof v === "object" ? (v as Record<string, unknown>)[today] : null;
+    return new Set(Array.isArray(list) ? list.map((x) => str(x)).filter(Boolean) : []);
+  } catch {
+    return new Set<string>();
+  }
+}
+
+async function saveTipSent(env: Env, today: string, sent: Set<string>): Promise<void> {
+  // 只留今天这份（昨天的没必要留）
+  await db.setFlag(env.DB, TIP_SENT_KEY, JSON.stringify({ [today]: [...sent] }));
+}
 
 function str(v: unknown): string {
   if (typeof v === "string") return v;
@@ -144,9 +167,23 @@ async function sendJoinMessage(env: Env, steamId: string, ctx?: ExecutionContext
   return first;
 }
 
-/** 每分钟：把**新的**触发事件（team/switch）变成逐人私聊。响应不可信时保持游标原样，下轮重试。 */
-export async function joinPoll(env: Env, ctx?: ExecutionContext): Promise<void> {
-  if (!CONFIG.joinMessageEnabled || CONFIG.joinMessages.every((p) => !p.trim())) return;
+/**
+ * 每分钟：把**新的**触发事件（team/switch）变成逐人私聊。响应不可信时保持游标原样，下轮重试。
+ *
+ * `onlineCount`：当前在线人数（由 jobs 传入），用于判断是不是暖服期（人数 <= warmupTipMaxPlayers），
+ * 暖服期玩家 picked（加载完选队）时额外给一条**每人每天一次**的暖服提示悄悄话。
+ */
+export async function joinPoll(env: Env, ctx?: ExecutionContext, onlineCount = 0): Promise<void> {
+  const rulesOn = CONFIG.joinMessageEnabled && CONFIG.joinMessages.some((p) => p.trim());
+  const tipText = CONFIG.warmupTipMessage.trim();
+  // 暖服提示：开关开、文案非空、当前有人且处于暖服期（人数 <= 上限）
+  const tipOn =
+    CONFIG.warmupTipEnabled &&
+    tipText.length > 0 &&
+    onlineCount > 0 &&
+    onlineCount <= CONFIG.warmupTipMaxPlayers &&
+    (await db.getFlag(env.DB, "warmup_tip")) !== "0";
+  if (!rulesOn && !tipOn) return;
 
   const events = await fetchTriggerEvents(env);
   if (!events) return; // 响应不可信 → 不动游标
@@ -185,6 +222,11 @@ export async function joinPoll(env: Env, ctx?: ExecutionContext): Promise<void> 
   const cap = CONFIG.joinMessageMaxPerRun;
   const sent = parseSent(await db.getFlag(env.DB, SENT_KEY));
 
+  // 暖服提示的「今天已发过」名单（每人每天一次）
+  const tipToday = todayCst(now);
+  const tipSent = tipOn ? await loadTipSent(env, tipToday) : new Set<string>();
+  let tipDirty = false;
+
   // 游标只推进到「本轮真正处理到的最后一条」。若触发单轮上限就这么停，剩余事件下一分钟继续，
   // 避免服务器重启瞬间几十人同时进服、子请求数/耗时被一次性打爆。
   let lastId = cursor.id;
@@ -209,6 +251,15 @@ export async function joinPoll(env: Env, ctx?: ExecutionContext): Promise<void> 
       lastAt = j.at;
       continue;
     }
+    // 暖服提示：只在 picked(team) 时发一次（每人每天一次），与规则私聊的冷却/单轮上限互不影响
+    if (tipOn && j.kind === "team" && !CONFIG.vipList.includes(j.steamId) && !tipSent.has(j.steamId)) {
+      const t0 = await whisper(env, j.steamId, tipText);
+      if (t0.ok) {
+        tipSent.add(j.steamId);
+        tipDirty = true;
+      }
+    }
+
     if (cooldownMs > 0 && now - (sent[j.steamId] ?? 0) < cooldownMs) {
       lastId = j.id; // 冷却窗口内，跳过但推进游标
       lastAt = j.at;
@@ -237,6 +288,9 @@ export async function joinPoll(env: Env, ctx?: ExecutionContext): Promise<void> 
     lastId = j.id;
     lastAt = j.at;
   }
+
+  // 暖服提示已发名单落盘（只在本轮真发出去时写）
+  if (tipDirty) await saveTipSent(env, tipToday, tipSent);
 
   // 清理冷却表：只保留还在冷却窗口内的记录（至少留 1 小时）
   if (Object.keys(sent).length) {

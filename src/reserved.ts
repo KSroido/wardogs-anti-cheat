@@ -212,11 +212,4 @@ export async function dailyReservedSlots(env: Env, list: PlayerInfo[]): Promise<
   );
 }
 
-/** 暖服提示播报：在线人数 <= 上限（且 > 0）时，每分钟全服播一次。与满人无关。 */
-export async function warmupBroadcastTick(env: Env, onlineCount: number): Promise<void> {
-  if (!CONFIG.warmupBroadcastEnabled) return;
-  if ((await db.getFlag(env.DB, "warmup_broadcast")) === "0") return;
-  if (onlineCount <= 0 || onlineCount > CONFIG.warmupBroadcastMaxPlayers) return;
-  const r = await broadcast(env, CONFIG.warmupBroadcast);
-  if (!r.ok) await db.logError(env.DB, "warmup_broadcast", `failed: ${r.status}`);
-}
+

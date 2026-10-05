@@ -180,14 +180,14 @@ export const CONFIG = {
   /** 抽奖排除名单（服主不参与抽奖） */
   reservedDrawExclude: ["76561198322901040"],
 
-  // ---------- 暖服提示播报 ----------
+  // ---------- 暖服提示（进服 picked 时的一次性悄悄话）----------
 
-  /** 暖服提示播报开关（编译期）；运行时可用 D1 flag `warmup_broadcast='0'` 关闭 */
-  warmupBroadcastEnabled: true,
-  /** 在线人数 <= 该值（且 > 0）时，每分钟全服播一次暖服提示 */
-  warmupBroadcastMaxPlayers: 20,
-  /** 播报文案 */
-  warmupBroadcast: "暖服挂机时如果在商人购买页面就不会被踢出哦～　暖服会自动赠送免排卡哦～",
+  /** 暖服提示开关（编译期）；运行时可用 D1 flag `warmup_tip='0'` 关闭 */
+  warmupTipEnabled: true,
+  /** 当前在线人数 <= 该值时才发（暖服期才需要提示；满人了发也没意义） */
+  warmupTipMaxPlayers: 20,
+  /** 提示文案：玩家 picked（加载完选队）时悄悄话发一次（每人每天一次） */
+  warmupTipMessage: "暖服挂机时如果在商人购买页面就不会被踢出哦～　暖服会自动赠送免排卡哦～",
 
   // ---------- 自动平衡（按 [clan tag] 归队 + 超编再平衡）----------
 

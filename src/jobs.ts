@@ -9,7 +9,7 @@ import { balancePoll } from "./balance";
 import { joinPoll } from "./join";
 import { truckNotice } from "./notice";
 import { regionCheck } from "./region";
-import { dailyReservedSlots, warmupBroadcastTick } from "./reserved";
+import { dailyReservedSlots } from "./reserved";
 
 export async function runMinuteJob(env: Env, ctx?: ExecutionContext): Promise<void> {
   // 1) 服务器状态 → 更新 server_full flag（人数 > 阈值才开启检测）
@@ -23,7 +23,8 @@ export async function runMinuteJob(env: Env, ctx?: ExecutionContext): Promise<vo
   const list = extractPlayerList(players.data);
 
   // 3) 进服处理（join 事件）：所有人私聊须知；赞助商额外全服广播「欢迎赞助商 xxx 进入游戏~」
-  await joinPoll(env, ctx);
+  //    人数一并传进去：暖服期（<= warmupTipMaxPlayers）picked 时给一次暖服提示悄悄话
+  await joinPoll(env, ctx, list.length);
 
   // 3.5) 自动平衡（满人才检测；已开始的计划即使掉出满人也执行完）
   await balancePoll(env, ctx, full, list);
@@ -34,10 +35,7 @@ export async function runMinuteJob(env: Env, ctx?: ExecutionContext): Promise<vo
   // 3.6) 暖服奖励：人数跨越阈值（上一轮 < N，这一轮 >= N）时给在场所有人叠加免排卡 + 公告 + 抽奖（与满人无关）
   await dailyReservedSlots(env, list);
 
-  // 3.7) 暖服提示播报：人数 <= warmupBroadcastMaxPlayers 时每分钟全服播一次（与满人无关）
-  await warmupBroadcastTick(env, list.length);
-
-  // 3.8) 定时全服播报（卡车规则，每 truckNoticeIntervalMinutes 分钟一次，与满人无关）
+  // 3.7) 定时全服播报（卡车规则，每 truckNoticeIntervalMinutes 分钟一次，与满人无关）
   await truckNotice(env);
 
   // 4) 满人时才做改名检测（批量：1 次查询 + 1 次 batch，不再逐人 3~4 次 D1 调用）
