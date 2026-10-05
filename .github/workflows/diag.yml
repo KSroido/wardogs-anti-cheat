@@ -18,10 +18,13 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           WRANGLER_SEND_METRICS: "false"
         run: |
-          echo "=== tail 560s ==="
+          echo "=== tail 700s（覆盖一个完整 10 分钟窗口）==="
           date -u
-          timeout 560 npx --yes wrangler@3 tail --config wrangler.cron.jsonc 2>&1 \
-            | grep -aE '\[cron\]|\[join\]' > /tmp/tail.txt || true
+          timeout 700 npx --yes wrangler@3 tail --config wrangler.cron.jsonc 2>&1 \
+            | grep -aE '\[notice\]|Error' > /tmp/t.txt || true
           date -u
-          echo "=== lines: $(wc -l < /tmp/tail.txt) ==="
-          cat /tmp/tail.txt
+          echo "=== 播报行数: $(grep -ac 'truck broadcast ok' /tmp/t.txt || echo 0) ==="
+          cat /tmp/t.txt
+          echo "=== truck_notice_at ==="
+          npx --yes wrangler@3 d1 execute wardogs-anticheat --remote \
+            --command "SELECT key, value, updated_at FROM flags WHERE key='truck_notice_at'"
