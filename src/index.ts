@@ -60,6 +60,7 @@ export default {
             nwBans: {
               ok: bans.ok,
               status: bans.status,
+              raw: JSON.stringify(bans.data).slice(0, 2000),
               count: nwRows.length,
               error: bans.ok ? undefined : bans.data,
               shape: nwRows[0] ? Object.keys(nwRows[0] as object) : [],
