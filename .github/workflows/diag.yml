@@ -14,15 +14,13 @@ jobs:
       - uses: actions/checkout@v4
       - name: probe
         run: |
-          {
-            echo "### A three players in players table"
-            npx --yes wrangler@3 d1 execute wardogs-anticheat --remote --command "SELECT steam_id, name, region_allow, karma, updated_at FROM players WHERE steam_id IN ('76561198852613917','76561199126297178','76561199808433148')" 2>&1
-            echo "### B regionban actions"
-            npx --yes wrangler@3 d1 execute wardogs-anticheat --remote --command "SELECT at, steam_id, name, action, reason, status, executed_at FROM actions WHERE action='regionban' ORDER BY id DESC LIMIT 15" 2>&1
-            echo "### C region flags"
-            npx --yes wrangler@3 d1 execute wardogs-anticheat --remote --command "SELECT key, value, updated_at FROM flags WHERE key IN ('region_ban_count','region_check')" 2>&1
-            echo "### D all actions last 15"
-            npx --yes wrangler@3 d1 execute wardogs-anticheat --remote --command "SELECT at, steam_id, name, action, substr(reason,1,40) AS reason, status FROM actions ORDER BY id DESC LIMIT 15" 2>&1
-          } > /tmp/o.txt 2>&1
-          cat /tmp/o.txt
-          echo "### DONE"
+          set +e
+          echo "### A players"
+          npx --yes wrangler@3 d1 execute wardogs-anticheat --remote --command "SELECT steam_id, name, region_allow, karma FROM players WHERE steam_id IN ('76561198852613917','76561199126297178','76561199808433148')" 2>&1 | tail -25
+          echo "### B regionban actions"
+          npx --yes wrangler@3 d1 execute wardogs-anticheat --remote --command "SELECT at, steam_id, name, reason, status FROM actions WHERE action='regionban' ORDER BY id DESC LIMIT 15" 2>&1 | tail -35
+          echo "### C region flags"
+          npx --yes wrangler@3 d1 execute wardogs-anticheat --remote --command "SELECT key, value, updated_at FROM flags WHERE key LIKE 'region%'" 2>&1 | tail -20
+          echo "### D last actions"
+          npx --yes wrangler@3 d1 execute wardogs-anticheat --remote --command "SELECT at, steam_id, name, action, substr(reason,1,44) AS reason, status FROM actions ORDER BY id DESC LIMIT 15" 2>&1 | tail -35
+          echo "### DONE rc=$?"
