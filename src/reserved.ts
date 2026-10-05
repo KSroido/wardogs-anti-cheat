@@ -10,10 +10,9 @@
 // 触发后做三件事：
 //   a. 发卡：给当前在线的每个玩家额外叠加 reservedGrantDays（默认 2）天预留位
 //      （每人每天只发一次；人数抖动再次跨越时只补发给今天还没拿到的人）；
-//   b. 公告1（全服）：`名字1 名字2 … 恭喜获得暖服免排２日卡`
-//      —— 卡是发给**当前在线所有人**的，所以名字**一个不落**全列出来（不是只列本次新拿到卡的）；
-//      20 人左右拼一起常接近/超过 250 字符，故按名字边界拆成多条发（每条都带完整这句话），
-//      避免超长被服务端拒掉导致整条公告消失；
+//   b. 公告1（全服）：**当前在线的每个人各播一条** `xxx 恭喜获得暖服免排２日卡`
+//      —— 卡是发给所有人的，所以每人一条、名字一个不落（不是只列本次新拿到卡的，
+//      也不是把 20 个名字挤在一条里；一人一条天然不会超长被服务端拒掉）；
 //   c. 抽奖（**每天只抽一次**）：从当前在线玩家中排除 reservedDrawExclude（服主）后随机 1 人，
 //      公告2（全服）：`恭喜xx中奖暖服礼品：加速器周卡，加群领奖哦～（可换免排周卡）`。
 //      抽奖直接用「这一轮 cron 实时拿到的玩家列表」——触发瞬间之后又有人退/进，就以当前列表为准。
@@ -109,33 +108,20 @@ async function saveDone(env: Env, today: string, done: Set<string>): Promise<voi
 }
 
 /**
- * 把「所有人名字」拼成若干条公告：按 maxChars 贪心分组，**每条都带完整的前后缀**。
- * 好处：一条太长也不会丢名字（宁可拆成两条，也不会因为超长被服务端拒掉整条消失）。
- * 模板里没有 `{names}` 时退化成原样返回一条。
+ * 「当前在线的人每人各播一条」公告：一人一条，名字一个不落，也不会因太长被服务端拒掉。
+ * 模板里写 `{name}`（推荐，单人）；若写的是 `{names}` 则这一条只放一个人（不挤在一起）。
+ * 单条失败只记日志，不影响其它人（谁都可能被服务端拒，不重试）。
  */
-function buildAnnounceChunks(names: string[], template: string, maxChars: number): string[] {
-  const marker = "{names}";
-  const i = template.indexOf(marker);
-  if (i < 0) return names.length > 0 ? [template] : [];
-  const prefix = template.slice(0, i);
-  const suffix = template.slice(i + marker.length);
-  const fixed = prefix.length + suffix.length;
-  const limit = Math.max(fixed + 1, Math.trunc(maxChars));
-
-  const chunks: string[] = [];
-  let cur: string[] = [];
+async function announceEach(env: Env, template: string, names: string[]): Promise<void> {
+  if (names.length === 0) return;
+  const marker = template.includes("{name}") ? "{name}" : "{names}";
   for (const n of names) {
-    const cand = [...cur, n].join(" ");
-    if (cur.length > 0 && cand.length + fixed > limit) {
-      // 装不下 n → 先把**不含 n** 的当前组发出去，n 留给下一组（别重复发）
-      chunks.push(prefix + cur.join(" ") + suffix);
-      cur = [n];
-    } else {
-      cur.push(n);
+    const msg = template.replace(marker, n);
+    const r = await broadcast(env, msg);
+    if (!r.ok) {
+      await db.logError(env.DB, "reserved", `grant announce failed: ${r.status} (${n})`);
     }
   }
-  if (cur.length > 0) chunks.push(prefix + cur.join(" ") + suffix);
-  return chunks;
 }
 
 /**
@@ -207,21 +193,11 @@ export async function dailyReservedSlots(env: Env, list: PlayerInfo[]): Promise<
     }
     await saveDone(env, today, done);
 
-    // b) 公告1：卡是发给**当前在线所有人**的 → 名字一个不落全列出来（太长按名字边界拆成多条）
+    // b) 公告1：卡是发给**当前在线所有人**的 → 每人各播一条，名字一个不落
     const allNames = list
       .map((p) => (p.name || "").trim() || p.steamId)
       .filter((n): n is string => !!n);
-    const chunks = buildAnnounceChunks(
-      allNames,
-      CONFIG.reservedGrantAnnounce,
-      CONFIG.reservedGrantAnnounceMaxChars
-    );
-    for (const c of chunks) {
-      const r = await broadcast(env, c);
-      if (!r.ok) {
-        await db.logError(env.DB, "reserved", `grant announce failed: ${r.status} (${c.length} chars)`);
-      }
-    }
+    await announceEach(env, CONFIG.reservedGrantAnnounce, allNames);
   }
 
   // c) 抽奖（每天一次）：从当前在线玩家排除服主后随机 1 人
