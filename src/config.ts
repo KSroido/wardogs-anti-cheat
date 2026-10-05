@@ -162,7 +162,7 @@ export const CONFIG = {
    */
   regionBlockedCodes: ["TH", "KH", "IN", "MM", "PH", "ID","RU"],
   /** 区域限制专用白名单：这些 steamid 即使区域在 regionBlockedCodes 里也不封（与业力白名单 whitelist 无关） */
-  regionWhitelist: ["76561199712405026", "76561199549990732", "76561198381807484","76561198322901040"],
+  regionWhitelist: ["76561199712405026", "76561199549990732", "76561198381807484","76561198322901040","76561199026665218"],
   /**
    * 区域不合规的封禁理由（**不要**自己写「申诉请加群」：末尾由 banPlayer 自动追加
    * CONFIG.banReasonSuffix，格式为 `<理由> | 申诉请加群`）
