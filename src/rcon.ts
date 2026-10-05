@@ -148,9 +148,25 @@ export async function banPlayer(env: Env, steamId: string, reason: string, playe
 }
 
 /**
+ * 封禁共享/看门狗开关：GET /api/WardogsServer/{id}/ban-sync
+ * 四个开关（见 Nightwatch js/app.js:8354）：banWatchEnabled / sharedBansEnabled /
+ * sharedReservedSlotsEnabled / sharedAutoPunishEnabled。
+ * **banWatchEnabled（Ban watchdog）管的是 NW 有没有持续盯着 bans 表并重新下发** ——
+ * 服务器重启后封禁还在不在表里是一回事，NW 会不会把它重新推下去是另一回事，先看这个开关。
+ */
+export async function getBanSync(env: Env): Promise<RconResult> {
+  const id = await getServerId(env);
+  if (!id) return { ok: false, status: 0, data: { error: "no server id" } };
+  return nwRequest(env, "/api/WardogsServer/" + encodeURIComponent(id) + "/ban-sync", "GET");
+}
+
+/**
  * 封禁列表（面板 bans 表的原文）：GET /api/servers/{id}/bans
  * 由 Nightwatch 前端 js/api.js 的 bans() 确认（与 createBan / unban 同一组端点）。
- * 用途：核对「我们发出去的封禁到底有没有进面板」——面板里没有 = 只是被临时下到服务器上，重启即失效。
+ * 响应是 `{ bans: [...] }`，不是裸数组 —— 每条含 steamId / playerName / bannedAtUtc /
+ * bannedBy（人填的是用户名，游戏服自己产生的写 "Gameserver"）/ reason / expiresAtUtc /
+ * pendingJoin（只记在表里、还没下到服务器上 = 当时不在线，等进服时生效）/ watchedHere。
+ * 用途：核对「我们发出去的封禁到底有没有进面板」。
  */
 export async function listBans(env: Env): Promise<RconResult> {
   const id = await getServerId(env);

@@ -10,7 +10,7 @@
 //    查不到会跳过），但保留设置也无副作用。
 
 import * as db from "./db";
-import { getStatus, listBans } from "./rcon";
+import { getBanSync, getStatus, listBans } from "./rcon";
 import { ingest } from "./service";
 import type { Env } from "./types";
 import { authorized, forwardAuthorized, json } from "./util";
@@ -50,7 +50,12 @@ export default {
          */
         if (path === "/diagnose") {
           if (!forwardAuthorized(request, env)) return json({ error: "unauthorized" }, 401);
-          const [st, bans, ours] = await Promise.all([getStatus(env), listBans(env), db.listExecutedBans(env.DB)]);
+          const [st, bans, ours, sync] = await Promise.all([
+            getStatus(env),
+            listBans(env),
+            db.listExecutedBans(env.DB),
+            getBanSync(env)
+          ]);
           // GET /bans 的响应是 { bans: [...] }，不是裸数组（实测 2026-10-05）
           const bObj = bans.data && typeof bans.data === "object" ? (bans.data as Record<string, unknown>) : null;
           const nwRows: Record<string, unknown>[] = Array.isArray(bans.data)
@@ -76,6 +81,7 @@ export default {
           });
           return json({
             nw: { ok: st.ok, status: st.status, map: (st.data as Record<string, unknown> | undefined)?.map ?? null },
+            banSync: { ok: sync.ok, status: sync.status, data: sync.data },
             nwBans: {
               ok: bans.ok,
               status: bans.status,
