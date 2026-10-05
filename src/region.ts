@@ -17,20 +17,32 @@ const ANNOUNCE_COUNT_KEY = "region_ban_count";
 
 /**
  * 每封禁 regionAnnounceEvery 个才发一次服务器内消息，文案 regionAnnounceTemplate
- * （只带这一个人名，中间被封的名字忽略不发）。广播失败不计数，下一个被封的人再试。
+ * （只带这一个人名，中间被封的名字忽略不发）。广播失败会把计数退回去，下一个被封的人再试。
+ *
+ * 计数是**先抢锁再加**，不是「读完再写」：满人时一轮几十秒、两轮重叠的话，
+ * 双方会读到同一个旧计数，于是同一条公告发两遍，计数还多跳一次（后面的公告节奏全乱）。
  */
 async function maybeAnnounce(env: Env, name: string): Promise<void> {
   const every = Math.max(0, Math.floor(CONFIG.regionAnnounceEvery));
   if (every <= 0) return;
-  const cur = Number((await db.getFlag(env.DB, ANNOUNCE_COUNT_KEY)) || "0");
-  const n = (Number.isFinite(cur) && cur > 0 ? cur : 0) + 1;
+  const curRaw = await db.getFlag(env.DB, ANNOUNCE_COUNT_KEY);
+  const cur = curRaw === null ? 0 : Number(curRaw);
+  const base = Number.isFinite(cur) && cur > 0 ? cur : 0;
+  const n = base + 1;
+  const locked =
+    curRaw === null
+      ? await db.initFlag(env.DB, ANNOUNCE_COUNT_KEY, String(n)) // flag 还不存在 → 原子插入即抢到
+      : await db.claimFlag(env.DB, ANNOUNCE_COUNT_KEY, curRaw, String(n));
+  if (!locked) return; // 另一轮正在播公告，这一轮不重复播
+
   const msg = CONFIG.regionAnnounceTemplate.replace("{name}", name);
   const r = await broadcast(env, msg);
   if (!r.ok) {
     await db.logError(env.DB, "region", `announce failed: ${r.status}`);
+    // 广播失败不计数：把计数退回去（抢不回来就算了，只是下一次公告会早一点）
+    await db.claimFlag(env.DB, ANNOUNCE_COUNT_KEY, String(n), String(base));
     return;
   }
-  await db.setFlag(env.DB, ANNOUNCE_COUNT_KEY, String(n));
 }
 
 export async function regionCheck(env: Env, list: PlayerInfo[]): Promise<void> {

@@ -110,11 +110,21 @@ export async function ingest(request: Request, env: Env, ctx: ExecutionContext):
 }
 
 async function maybeResetMatch(env: Env, newMatchId: string): Promise<void> {
-  const current = await db.getFlag(env.DB, "current_match");
+  if (!newMatchId) return;
+  const KEY = "current_match";
+  // 换图瞬间击杀事件是**连着来**的，Nightwatch 会用并发请求转发，两个请求可能同时读到旧 matchId。
+  // 原来的「读 flag → 判断 → 重置 → 写 flag」是读改写，没有原子性：两边都认为该由自己换局，
+  // 于是 resetMatch 跑了两遍（把并发请求刚写入的本局统计全清空 = 数据丢失），欢迎播报也走两遍。
+  // 现在改成**先抢锁再干活**：只有把 flag 从旧值改成新值成功的那一轮才继续。
+  const current = await db.getFlag(env.DB, KEY);
   if (current === newMatchId) return;
+  const won =
+    current === null
+      ? await db.initFlag(env.DB, KEY, newMatchId) // flag 还不存在（首次运行）→ 原子插入即抢到
+      : await db.claimFlag(env.DB, KEY, current, newMatchId);
+  if (!won) return; // 输的请求只是本局的后续事件，不要重置、不要播报
   await db.resetMatch(env.DB);
-  await db.setFlag(env.DB, "current_match", newMatchId);
-  // 新对局：欢迎在线的赞助商 + 设置 flag
+  // 新对局：欢迎在线的赞助商（与 joinPoll 共用去重表，不会和那边重复播）
   await welcomeOnNewMatch(env);
 }
 

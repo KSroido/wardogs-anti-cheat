@@ -73,7 +73,7 @@ $gh = "C:\Program Files\GitHub CLI\gh.exe"   # gh 不在 PATH 里，Windows 上�
 npx wrangler d1 execute wardogs-anticheat --remote --command="SELECT key, value, updated_at FROM flags WHERE key IN ('server_full','current_match')"
 
 # b) 异常日志：必须是 0
-npx wrangler d1 execute wardogs-anticheat --remote --command="SELECT COUNT(*) AS errs FROM worker_errors WHERE at >= datetime('now','-1 day')"
+npx wrangler d1 execute wardogs-anticheat --remote --command="SELECT COUNT(*) AS errs FROM worker_errors WHERE datetime(at) >= datetime('now','-1 day')"
 
 # c) hook 健康
 Invoke-RestMethod https://wardogs.ksroido.art/      # 应返回 ok:true

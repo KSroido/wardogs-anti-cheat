@@ -148,11 +148,28 @@ export async function dailyReservedSlots(env: Env, list: PlayerInfo[]): Promise<
   const targets = list.filter((p) => p.steamId && !done.has(p.steamId));
   const needDraw = (await db.getFlag(env.DB, DRAW_DAY_KEY)) !== today;
 
-  if (!inGrantWindow(now) || !crossed || (targets.length === 0 && !needDraw)) {
+  if (!inGrantWindow(now) || !crossed) {
     // 不触发也要把本轮人数写回（下一轮比较用）；时段外同样更新，避免跨时段误判
     await db.setFlag(env.DB, PREV_COUNT_KEY, String(cur));
     return;
   }
+  if (targets.length === 0 && !needDraw) {
+    await db.setFlag(env.DB, PREV_COUNT_KEY, String(cur));
+    return;
+  }
+
+  // **先抢锁再发卡**：cron 不会等上一轮跑完，满人时一轮几十秒。
+  // 原来「读人数 → 判定 crossed → 发卡 → 写人数」是读改写，两轮重叠会同时判定成立，
+  // 于是同一批人被发两次卡、每人各播一条的公告也播两遍。
+  // 抢到才干活；干活失败就把人数改回旧值，下一轮条件仍满足时自动重试。
+  const locked =
+    prevRaw === null
+      ? await db.initFlag(env.DB, PREV_COUNT_KEY, String(cur))
+      : await db.claimFlag(env.DB, PREV_COUNT_KEY, prevRaw, String(cur));
+  if (!locked) return; // 另一轮正在发
+  const undoLock = async () => {
+    if (prev !== null && Number.isFinite(prev)) await db.setFlag(env.DB, PREV_COUNT_KEY, String(prev));
+  };
 
   // a) 发卡：当前在线且今天没拿过的人
   const days = Math.max(0, CONFIG.reservedGrantDays);
@@ -162,8 +179,9 @@ export async function dailyReservedSlots(env: Env, list: PlayerInfo[]): Promise<
   if (targets.length > 0) {
     const rr = await reservedSlots(env);
     if (!rr.ok) {
-      // 整轮失败：不写 PREV_COUNT_KEY，下一轮（人数条件仍满足时）自动重试
+      // 整轮失败：把人数改回旧值，下一轮（人数条件仍满足时）自动重试
       await db.logError(env.DB, "reserved", `list failed: ${rr.status}`);
+      await undoLock();
       return;
     }
     const current = parseReserved(rr.data);
@@ -212,8 +230,9 @@ export async function dailyReservedSlots(env: Env, list: PlayerInfo[]): Promise<
         await db.setFlag(env.DB, DRAW_DAY_KEY, today);
         console.log(`[reserved] draw winner: ${winner.name} (${winner.steamId}) pool=${pool.length}`);
       } else {
-        // 抽奖公告失败：不写 PREV_COUNT_KEY，下一轮重试抽奖
+        // 抽奖公告失败：把人数改回旧值，下一轮重试抽奖
         await db.logError(env.DB, "reserved", `draw announce failed: ${r.status}`);
+        await undoLock();
         return;
       }
     } else {
@@ -222,8 +241,7 @@ export async function dailyReservedSlots(env: Env, list: PlayerInfo[]): Promise<
     }
   }
 
-  // 全部成功后才写本轮人数（下一轮比较用）
-  await db.setFlag(env.DB, PREV_COUNT_KEY, String(cur));
+  // PREV_COUNT_KEY 已经在开头发卡前抢锁写掉了，这里不用再写。
   console.log(
     `[reserved] warmup trigger: prev=${prev} cur=${cur} granted=${grantedNames.length}` +
       ` skippedPermanent=${skippedPermanent} draw=${needDraw ? "yes" : "no"}`

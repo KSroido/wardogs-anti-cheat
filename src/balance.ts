@@ -213,10 +213,14 @@ async function recentJoinSet(env: Env): Promise<Set<string>> {
   return set;
 }
 
-async function executePlan(env: Env, ctx: ExecutionContext | undefined, plan: BalancePlan): Promise<void> {
+async function executePlan(env: Env, ctx: ExecutionContext | undefined, plan: BalancePlan, planRaw: string): Promise<void> {
+  // **消费计划**：把 PLAN_KEY 从这份快照原子地清空，重叠的两轮只有一个拿得到执行权。
+  // 不消费的话两轮都会读到同一份「已到点」的计划 → 换边执行两遍、公告也播两遍。
+  if (!(await db.claimFlag(env.DB, PLAN_KEY, planRaw, ""))) return;
+
   // 计划太旧（worker 停机等）直接丢弃，避免用过期名单乱动
   if (Date.now() - plan.announceAt > CONFIG.balancePlanMaxAgeMinutes * 60_000) {
-    await db.setFlag(env.DB, PLAN_KEY, "");
+    console.log(`[balance] plan expired, dropped (age=${Math.round((Date.now() - plan.announceAt) / 1000)}s)`);
     return;
   }
 
@@ -257,7 +261,7 @@ async function executePlan(env: Env, ctx: ExecutionContext | undefined, plan: Ba
     else await task();
   }
 
-  await db.setFlag(env.DB, PLAN_KEY, "");
+  // PLAN_KEY 已在函数开头被「消费」成空串，这里不要再写（会把并发生成的新计划抹掉）。
   await db.setFlag(env.DB, DONE_KEY, String(Date.now()));
   console.log(
     `[balance] done: ${groups.length} tag(s), ${rebalanced} rebalanced` +
@@ -280,9 +284,10 @@ export async function balancePoll(
   if (!CONFIG.autoBalanceEnabled) return;
   if ((await db.getFlag(env.DB, "auto_balance")) === "0") return;
 
-  const plan = parsePlan(await db.getFlag(env.DB, PLAN_KEY));
-  if (plan) {
-    if (Date.now() - plan.announceAt >= CONFIG.balanceWaitSeconds * 1000) await executePlan(env, ctx, plan);
+  const planRaw = await db.getFlag(env.DB, PLAN_KEY);
+  const plan = parsePlan(planRaw);
+  if (plan && planRaw) {
+    if (Date.now() - plan.announceAt >= CONFIG.balanceWaitSeconds * 1000) await executePlan(env, ctx, plan, planRaw);
     return;
   }
 
@@ -297,6 +302,14 @@ export async function balancePoll(
   const groups = selectGroups(roster, detectGroups(roster));
   if (groups.length === 0) return;
 
+  // **先抢锁再发通知**：cron 不会等上一轮跑完，满人时一轮几十秒。
+  // 原来「查 plan → 发通知 → 存 plan」是读改写，两轮重叠时都会看到没有 plan，
+  // 于是「即将换队」的私聊被发两遍、还存了两份互相覆盖的计划。
+  const snapshot = JSON.stringify({ announceAt: Date.now(), roster } satisfies BalancePlan);
+  const locked =
+    planRaw === null ? await db.initFlag(env.DB, PLAN_KEY, snapshot) : await db.claimFlag(env.DB, PLAN_KEY, planRaw, snapshot);
+  if (!locked) return; // 另一轮已经排好计划了
+
   // 预通知：发给所有需要移动的人
   let notified = 0;
   for (const g of groups) {
@@ -307,8 +320,6 @@ export async function balancePoll(
     }
   }
 
-  // 存快照 + 计划，下轮 cron 到点执行
-  await db.setFlag(env.DB, PLAN_KEY, JSON.stringify({ announceAt: Date.now(), roster } satisfies BalancePlan));
   console.log(
     `[balance] announce: ${groups.length} tag(s), notified ${notified} mover(s) ` +
       `[${groups.map((g) => `${g.tag}->${g.targetFaction}(${g.movers.length})`).join(", ")}]`

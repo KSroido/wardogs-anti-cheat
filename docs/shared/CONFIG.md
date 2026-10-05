@@ -54,6 +54,9 @@
 | `welcomeEnabled` | `true` | 赞助商欢迎播报总开关（进服广播 + 新对局广播） | — |
 | `welcomeList` | 6 个 steamId | 普通赞助商：进服/新局全服广播「欢迎赞助商 xxx 进入游戏喵~」 | — |
 | `vipList` | `["76561198962361295"]` | 永久赞助商（大老板）：播专属标语「蓬荜生辉 ★ 欢迎永久赞助商 xxx 大驾光临」，**优先于 `welcomeList`**；**VIP 不发私聊规则**，只发全服欢迎 | — |
+| `welcomeRepeatGuardMinutes` | `6` | **同一赞助商两次欢迎广播的最小间隔**。欢迎有**两个入口**（换局的 `welcomeOnNewMatch` + 进服选队的 `joinPoll`），换图时全员重新选队 → 两个入口必然撞车，不去重就是全服播两遍。`0`=不限制（会重复播） | — |
+
+> 去重靠 `flags.welcome_sent`（`{steamId:毫秒}`）+ D1 条件更新抢锁，两个 Worker（hook / cron）共用同一张表。
 
 ## 4. 进服私聊（`join.ts`）
 
@@ -64,10 +67,15 @@
 | `joinMessages` | 5 条 | 每个玩家进服时**分条私聊**的内容；每条发一条 whisper，按数组顺序、中间间隔 `joinMessageGapSeconds` 秒 |
 | `joinMessageGapSeconds` | `15` | 分条间隔秒数（用 `ctx.waitUntil` 后台延迟发送，不阻塞 cron）；`0`=连发 |
 | `joinMessageCooldownMinutes` | `0` | 同一玩家两次私聊的最小间隔；`0`=不限制（每次进服都发）。>0 可防重连刷屏 |
+| `joinEventRepeatGuardMinutes` | `3` | **同一次「加载」产生的重复事件**去重窗口。一次加载可能连着产生两条 `team`（重新选队 / 换完阵营又换回来），会把整套 5 条须知重发一遍。取 3 分钟：重新选队都在几秒内完成，真的退服重进（>3 分钟）不受影响。`0`=不限制 |
 | `joinMessageMaxAgeMinutes` | `30` | 进服事件超过该时长不再补发（Worker 停机过久防一次性刷屏）；`0`=不限制 |
 | `joinMessageMaxPerRun` | `15` | 单轮 cron 最多给多少人发（防服务器重启瞬间几十人进服打爆子请求上限）；剩余下一轮继续 |
 
-> 去重：按**事件 id** 精确去重（日志不刷新也不会重发），游标存 `flags.join_cursor`，每人上次发送时间存 `flags.join_last_sent`。
+> 去重分三层，缺一层就会「时不时发两遍」：
+> 1. **事件 id 精确去重** —— 日志不刷新也不会重发（游标 `flags.join_cursor`）。
+> 2. **游标逐条原子推进** —— 处理一条之前先用 `db.claimFlag` 把游标抢到手。Cloudflare cron **不会**等上一轮跑完，满人时一轮几十秒，两轮重叠后双方原本会读到同一个旧游标、把同一批进服事件处理两遍。
+> 3. **同一次加载的重复事件窗口** —— `joinEventRepeatGuardMinutes`（见上）。
+>
 > `cause=staff`（管理员操作 / 自动平衡换队）**跳过**规则私聊。
 
 ## 5. 暖服提示（`join.ts`，悄悄话）

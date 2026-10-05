@@ -205,12 +205,15 @@ jobs:
         run: |
           set +e
           # 时间起点：本次部署的 commit 时间（push 时有值）；手动触发为空 → 回退到最近 15 分钟。
-          # worker_errors.at 是 'YYYY-MM-DD HH:MM:SS'，commit 时间是 ISO，所以要过 datetime() 归一化。
+          #
+          # ⚠️ 两边都必须过 datetime()：**at 列存的是 nowIso() 的 ISO 串（'2026-10-05T08:01:28.961Z'，
+          # 带 T），而 commit 时间过 datetime() 后是 '2026-10-05 08:24:12'（空格）。只归一化右边的话
+          # 就是纯字符串比较，'T'(0x54) > ' '(0x20) → **所有历史错误都会被当成"部署后新错"**，CI 恒红。
           if [ -n "$SINCE" ]; then
-            where="at >= datetime('$SINCE')"
+            where="datetime(at) >= datetime('$SINCE')"
             echo "错误检查范围：本次部署（commit $SINCE）之后"
           else
-            where="at >= datetime('now','-15 minutes')"
+            where="datetime(at) >= datetime('now','-15 minutes')"
             echo "错误检查范围：最近 15 分钟（手动触发，无 commit 时间）"
           fi
           npx wrangler d1 execute wardogs-anticheat --remote --json \
@@ -267,12 +270,15 @@ jobs:
         run: |
           set +e
           # 时间起点：本次部署的 commit 时间（push 时有值）；手动触发为空 → 回退到最近 15 分钟。
-          # worker_errors.at 是 'YYYY-MM-DD HH:MM:SS'，commit 时间是 ISO，所以要过 datetime() 归一化。
+          #
+          # ⚠️ 两边都必须过 datetime()：**at 列存的是 nowIso() 的 ISO 串（'2026-10-05T08:01:28.961Z'，
+          # 带 T），而 commit 时间过 datetime() 后是 '2026-10-05 08:24:12'（空格）。只归一化右边的话
+          # 就是纯字符串比较，'T'(0x54) > ' '(0x20) → **所有历史错误都会被当成"部署后新错"**，CI 恒红。
           if [ -n "$SINCE" ]; then
-            where="at >= datetime('$SINCE')"
+            where="datetime(at) >= datetime('$SINCE')"
             echo "错误检查范围：本次部署（commit $SINCE）之后"
           else
-            where="at >= datetime('now','-15 minutes')"
+            where="datetime(at) >= datetime('now','-15 minutes')"
             echo "错误检查范围：最近 15 分钟（手动触发，无 commit 时间）"
           fi
           npx wrangler d1 execute wardogs-anticheat --remote --json \

@@ -26,7 +26,7 @@
 | --- | --- | --- | --- | --- |
 | 1 | 查服务器状态 → 写 `server_full`（人数 ≥ 90） | `rcon.getStatus` | — | 写 `flags.server_full` |
 | 2 | 拉在线玩家列表 | `rcon.getPlayers` | — | — |
-| 3 | **进服处理**：`team`(Picked) 事件 → 私聊须知（5 条，间隔 15s）、赞助商全服欢迎、暖服期一次性悄悄话 | `join.ts` | — | `flags.join_cursor` / `join_last_sent` / `warmup_tip_sent` |
+| 3 | **进服处理**：`team`(Picked) 事件 → 私聊须知（5 条，间隔 15s）、赞助商全服欢迎、暖服期一次性悄悄话 | `join.ts` | — | `flags.join_cursor`（逐条抢锁）/ `join_last_sent` / `warmup_tip_sent` / `welcome_sent` |
 | 3.5 | **自动平衡**：`[clan tag]` 归队 + 超编再平衡 | `balance.ts` | ✅ | `flags.balance_plan` / `balance_last_done` |
 | 3.55 | **Steam 区域限制**：黑名单国家 → 永ban | `region.ts` | — | `players.region_allow` / `actions` / `flags.region_ban_count` |
 | 3.6 | **暖服奖励**：人数跨越 20 → 全员叠加 2 天免排卡 + 每人各播一条公告 + 每天抽奖一次 | `reserved.ts` | — | `flags.reserved_prev_count` / `reserved_daily_grants` / `reserved_draw_day` |
@@ -34,6 +34,7 @@
 | 4 | **改名检测**：满人时把在线玩家名与 `players` 比对，换名记入 `name_changes` | `db.syncOnlineNames` | ✅ | `players.name` / `name_changes` |
 
 > 有个例外的异步路径：**hook Worker 也会调 `welcomeOnNewMatch`**（`matchId` 变化时欢迎在线赞助商），所以欢迎广播在两个 Worker 里都可能出现调用点。
+> 两边播之前都过 `welcome.ts` 的 `claimWelcome()`（共用 `flags.welcome_sent`），否则换图那天每个赞助商会收到两条。
 
 ## 所需密钥（`wrangler secret`，**不会跨 Worker 继承**）
 
@@ -91,7 +92,10 @@ npx wrangler d1 execute wardogs-anticheat --remote --command="UPDATE flags SET v
 | --- | --- |
 | 完全不干活 | 日志里有 `[cron] 未配置 …跳过本轮` → 去补密钥；否则看 `worker_errors` |
 | 进服私聊没发 | ① Nightwatch `/api/server-log` 有没有 `kind=team` 事件；② `flags.join_cursor` / `join_last_sent`；③ 单轮上限 `joinMessageMaxPerRun=15`，人多会排队分几轮发 |
-| 私聊发了两遍 | 历史 bug：`joinEventKinds` 曾包含 `switch`，一次加载产生 team+switch 两条事件。现已改为**只用 `team`**，见 [../shared/MECHANISMS.md](../shared/MECHANISMS.md) |
+| 私聊发了两遍 | 已修的三个原因：① `joinEventKinds` 曾包含 `switch`，一次加载产生 team+switch 两条事件（现已只用 `team`）；② cron 重叠的两轮读到同一个 `join_cursor`，同一批事件处理两遍（现已逐条 `claimFlag` 抢锁）；③ 一次加载连发两条 `team`（现已用 `joinEventRepeatGuardMinutes=3` 挡掉）。见 [../shared/MECHANISMS.md](../shared/MECHANISMS.md) |
+| 赞助商欢迎发了两遍 | 两个入口（换局 `welcomeOnNewMatch` + 进服 `joinPoll`）撞车。查 `flags.welcome_sent` 有没有记录；确认两边播前都调了 `claimWelcome()` |
+| 自动平衡通知发两遍 / 换边执行两遍 | `flags.balance_plan` 建计划与消费计划都要抢锁；确认 [../../src/balance.ts](../../src/balance.ts) 的 `executePlan` 开头还在 `claimFlag` 清空计划 |
+| 暖服奖励发卡两次 / 公告两遍 | `flags.reserved_prev_count` 判定跨越后要先抢锁；确认 [../../src/reserved.ts](../../src/reserved.ts) 抢锁写在发卡之前 |
 | 卡车播报同一窗口发两遍 | 必须走 `db.claimFlag` 抢锁；确认 [../../src/notice.ts](../../src/notice.ts) 没被改成「先判断后写」 |
 | 暖服奖励没发 | 看时段是否在 `[10, 23)`（北京时间，23:00 整点停）+ 是否**跨越** 20 人（`flags.reserved_prev_count` 是上一轮人数）；`flags.reserved_daily_grants` 记录当天已发名单 |
 | 区域误封 | `players.region_allow`；加白名单要同时改 `config.ts` 的 `regionWhitelist` 并**发版**（不回溯解封） |

@@ -43,16 +43,17 @@ npx wrangler d1 execute wardogs-anticheat --remote --command="SELECT key, value,
 | key | 写的人 | 用途 | 可否手改 |
 | --- | --- | --- | --- |
 | `server_full` | cron | `1`/`0` 在线人数 ≥ `serverFullThreshold`(90)。**击杀业力判定、改名检测、自动平衡都依赖它** | ❌ 每分钟覆盖 |
-| `current_match` | hook | 当前 `matchId`，变化即重置全服业力/统计 | ❌ |
+| `current_match` | hook | 当前 `matchId`，变化即重置全服业力/统计。**抢锁式重置**（并发转发时只有一个请求会重置） | ❌ |
 | `nw_server_id` / `nw_token` / `nw_token_expires` | 两边 | Nightwatch serverId 与 JWT 缓存（24h 有效，过期自动重登） | ❌ 自动维护 |
-| `join_cursor` | cron | 进服日志游标（已处理到哪条） | ❌ 改了会漏发/重发 |
-| `join_last_sent` | cron | 每个 steamId 上次发私聊的时间（ISO→毫秒） | ❌ |
+| `join_cursor` | cron | 进服日志游标（已处理到哪条）。**逐条原子推进**：处理一条前先用条件更新抢锁，重叠的两轮 cron 只有一个能抢到 | ❌ 改了会漏发/重发 |
+| `join_last_sent` | cron | 每个 steamId 上次发私聊/欢迎的时间（毫秒），供两个去重窗口用 | ❌ |
 | `warmup_tip_sent` | cron | 暖服提示当天已发名单 `{"YYYY-MM-DD":[steamId...]}`，跨天自动只留当天 | ❌ |
-| `balance_plan` | cron | 自动平衡状态机（名单 + 阶段） | ❌ 会中断正在进行的平衡 |
+| `welcome_sent` | 两边 | 赞助商欢迎最近播报时间 `{steamId:毫秒}`，换局/进服两个入口共用它去重 | 可（清掉某个 id=立刻再播一次） |
+| `balance_plan` | cron | 自动平衡状态机（名单 + 阶段）。建计划/消费计划都是原子抢锁 | ❌ 会中断正在进行的平衡 |
 | `balance_last_done` | cron | 上次平衡完成时间（冷却用） | 可（临时解除冷却） |
-| `region_ban_count` | cron | 区域封禁成功计数（`regionAnnounceEvery` 节流发消息用） | 可（改小=下一批就播） |
+| `region_ban_count` | cron | 区域封禁成功计数（`regionAnnounceEvery` 节流发消息用）。**先抢锁再加**，失败再退回 | 可（改小=下一批就播） |
 | `truck_notice_at` | cron | 上次**成功**播报时间戳（毫秒） | ❌ 每轮抢锁 |
-| `reserved_prev_count` | cron | **上一轮**在线人数（判断是否「跨越 20 人」触发暖服奖励） | ❌ |
+| `reserved_prev_count` | cron | **上一轮**在线人数（判断是否「跨越 20 人」触发暖服奖励）。判定成立后先抢锁写成本轮，发卡失败再退回 | ❌ |
 | `reserved_daily_grants` | cron | 当天已拿到免排卡的人（每人每天一次） | 可（删掉某人=让他再拿一次） |
 | `reserved_draw_day` | cron | 抽奖日期（每天一次） | 可（清掉=今天再抽一次） |
 | `auto_balance` | 人 | `'0'` = 关闭自动平衡 | ✅ **开关** |
@@ -104,9 +105,16 @@ npx wrangler d1 execute wardogs-anticheat --remote --command="SELECT COUNT(*) AS
 ```powershell
 npx wrangler d1 execute wardogs-anticheat --remote --command="SELECT at, source, message FROM worker_errors ORDER BY id DESC LIMIT 30"
 
-# 只看最近 1 小时
-npx wrangler d1 execute wardogs-anticheat --remote --command="SELECT at, source, message FROM worker_errors WHERE at >= datetime('now','-1 hour') ORDER BY id DESC LIMIT 30"
+# 只看最近 1 小时（⚠️ 两边都要过 datetime()，见下方说明）
+npx wrangler d1 execute wardogs-anticheat --remote --command="SELECT at, source, message FROM worker_errors WHERE datetime(at) >= datetime('now','-1 hour') ORDER BY id DESC LIMIT 30"
 ```
+
+> ⚠️ **`at` 列的时间格式坑**：`db.logError` 写的是 `nowIso()`，即
+> `2026-10-05T08:01:28.961Z`（**ISO 8601，中间是字母 `T`**），不是 `2026-10-05 08:01:28`。
+> 所以写 `WHERE at >= datetime('now','-1 hour')` 是错的：`datetime()` 只归一化了右边，
+> 左边仍是纯字符串比较，而 `'T'`(0x54) > `' '`(0x20) → **任何历史错误都会被当成刚发生的**。
+> 正确写法是 `WHERE datetime(at) >= datetime(...)`（两边都归一化）。CI 的 Verify 步骤以前就栽在这上面，
+> 结果每次部署都因为一条两天前的旧错误而标红。
 
 所有 fetch / cron 异常都写这里（`db.logError(source, message)`）。
 `source` 常见值：`fetch`（hook Worker）、`cron`、`region`、`notice`、`balance`、`join`、`reserved`。

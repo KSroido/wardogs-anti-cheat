@@ -8,14 +8,15 @@
 // 关键前提：这份日志**不保证会刷新**（可能长时间返回同一批最新事件，或最新一条一直不变）。
 //   所以去重不能只看「时间新」，必须用事件 id 精确去重，否则会一直给最后进服的人重发：
 //   - join_cursor    记录「上一条已处理事件」的 {id, at}。若本轮最新事件 id 与它相同，
-//                    说明没有任何新事件，直接返回；触发单轮上限时只推进到已处理的那条，剩余下轮继续；
+//                    说明没有任何新事件，直接返回；游标**逐条原子推进**（claimFlag），
+//                    重叠的两轮 cron 只有一个能抢到同一批事件，不会发两遍；
 //   - join_last_sent 每个 steamId 的最近发送时间（可选冷却，默认 0 = 每次都发）。
 
 import { CONFIG } from "./config";
 import * as db from "./db";
 import { broadcast, getServerLog, whisper } from "./rcon";
 import type { Env } from "./types";
-import { vipWelcomeText, welcomeText } from "./welcome";
+import { claimWelcome, vipWelcomeText, welcomeText } from "./welcome";
 
 interface JoinEvent {
   id: string;
@@ -141,6 +142,16 @@ function cursorTime(c: Cursor): number {
   return Number.isFinite(t) ? t : 0;
 }
 
+/**
+ * 原子地把 join_cursor 从 `expected`（本轮读到的原值）推进到事件 j。
+ * true = 抢到，这一轮归我处理；false = 别人（重叠的另一轮 cron）已经抢过，收工。
+ */
+async function claimCursor(env: Env, expected: string | null, j: JoinEvent): Promise<boolean> {
+  const value = JSON.stringify({ id: j.id, at: j.at });
+  if (expected === null) return await db.initFlag(env.DB, CURSOR_KEY, value);
+  return await db.claimFlag(env.DB, CURSOR_KEY, expected, value);
+}
+
 /** 进服私聊：第一条立即发，其余每条间隔 gapSeconds 秒（用 ctx.waitUntil 放后台，不阻塞 cron） */
 async function sendJoinMessage(env: Env, steamId: string, ctx?: ExecutionContext) {
   const parts = CONFIG.joinMessages.map((p) => p.trim()).filter(Boolean);
@@ -190,11 +201,11 @@ export async function joinPoll(env: Env, ctx?: ExecutionContext, onlineCount = 0
   if (events.length === 0) return; // 日志为空 → 什么都不做
 
   const newest = events[events.length - 1];
-  const cursor = parseCursor(await db.getFlag(env.DB, CURSOR_KEY));
-
-  // 首次运行：只落游标、不回补历史（避免给当前在线的人一次性刷屏）
-  if (!cursor) {
-    await db.setFlag(env.DB, CURSOR_KEY, JSON.stringify({ id: newest.id, at: newest.at }));
+  const cursorRaw = await db.getFlag(env.DB, CURSOR_KEY);
+  const cursor = parseCursor(cursorRaw);
+  if (!cursorRaw || !cursor) {
+    // 首次运行：只落游标、不回补历史（避免给当前在线的人一次性刷屏）
+    await db.initFlag(env.DB, CURSOR_KEY, JSON.stringify({ id: newest.id, at: newest.at }));
     return;
   }
 
@@ -218,6 +229,7 @@ export async function joinPoll(env: Env, ctx?: ExecutionContext, onlineCount = 0
 
   const now = Date.now();
   const cooldownMs = CONFIG.joinMessageCooldownMinutes * 60_000;
+  const repeatGuardMs = CONFIG.joinEventRepeatGuardMinutes * 60_000;
   const maxAgeMs = CONFIG.joinMessageMaxAgeMinutes * 60_000;
   const cap = CONFIG.joinMessageMaxPerRun;
   const sent = parseSent(await db.getFlag(env.DB, SENT_KEY));
@@ -227,30 +239,26 @@ export async function joinPoll(env: Env, ctx?: ExecutionContext, onlineCount = 0
   const tipSent = tipOn ? await loadTipSent(env, tipToday) : new Set<string>();
   let tipDirty = false;
 
-  // 游标只推进到「本轮真正处理到的最后一条」。若触发单轮上限就这么停，剩余事件下一分钟继续，
-  // 避免服务器重启瞬间几十人同时进服、子请求数/耗时被一次性打爆。
-  let lastId = cursor.id;
-  let lastAt = cursor.at;
+  // 游标**逐条原子推进**：处理一条之前先把 flag 从「本轮读到的值」改成「这条事件」，
+  // 抢到才处理。cron 不会等上一轮跑完，满人时一轮几十秒，两轮重叠后双方原本会读到同一个
+  // 旧游标、把同一批进服事件处理两遍（表现为「消息时不时连发两次」）。抢锁后只有一轮能拿到执行权。
+  // 代价：万一抢到锁之后进程挂了，这一条事件会被跳过（不会再补发）——丢一条提示远比发两遍好。
+  let owned: string = cursorRaw;
   let sentCount = 0;
 
   for (let i = start; i < events.length; i++) {
     const j = events[i];
     const t = Date.parse(j.at);
-    if (!Number.isFinite(t) || t <= cursorT) {
-      lastId = j.id; // 双保险：不比游标新的一律跳过，但游标照样推进
-      lastAt = j.at;
-      continue;
-    }
-    if (j.cause === "staff") {
-      lastId = j.id; // 管理员/自动平衡发起的换队：不触发玩家私聊规则，但推进游标
-      lastAt = j.at;
-      continue;
-    }
-    if (maxAgeMs > 0 && now - t > maxAgeMs) {
-      lastId = j.id; // 太旧不补发，但游标照样推进
-      lastAt = j.at;
-      continue;
-    }
+
+    if (cap > 0 && sentCount >= cap) break; // 达到单轮上限：不再抢锁，剩余下轮继续
+
+    if (!(await claimCursor(env, owned, j))) break; // 丢锁 → 另一轮正在处理同一批事件，收工
+    owned = JSON.stringify({ id: j.id, at: j.at });
+
+    if (!Number.isFinite(t) || t <= cursorT) continue; // 不比游标新的一律跳过
+    if (j.cause === "staff") continue; // 管理员/自动平衡发起的换队：不触发玩家私聊规则
+    if (maxAgeMs > 0 && now - t > maxAgeMs) continue; // 太旧不补发
+
     // 暖服提示：只在 picked(team) 时发一次（每人每天一次），与规则私聊的冷却/单轮上限互不影响
     if (tipOn && j.kind === "team" && !CONFIG.vipList.includes(j.steamId) && !tipSent.has(j.steamId)) {
       const t0 = await whisper(env, j.steamId, tipText);
@@ -260,12 +268,8 @@ export async function joinPoll(env: Env, ctx?: ExecutionContext, onlineCount = 0
       }
     }
 
-    if (cooldownMs > 0 && now - (sent[j.steamId] ?? 0) < cooldownMs) {
-      lastId = j.id; // 冷却窗口内，跳过但推进游标
-      lastAt = j.at;
-      continue;
-    }
-    if (cap > 0 && sentCount >= cap) break; // 达到单轮上限：停在这里，剩余下轮继续
+    if (repeatGuardMs > 0 && now - (sent[j.steamId] ?? 0) < repeatGuardMs) continue; // 同一次加载的重复 team 事件
+    if (cooldownMs > 0 && now - (sent[j.steamId] ?? 0) < cooldownMs) continue; // 冷却窗口内跳过
 
     // 永久赞助商（VIP）：不发私聊规则，只发全服欢迎
     const isVip = CONFIG.vipList.includes(j.steamId);
@@ -280,13 +284,14 @@ export async function joinPoll(env: Env, ctx?: ExecutionContext, onlineCount = 0
     const isSponsor = isVip || CONFIG.welcomeList.includes(j.steamId);
     if (CONFIG.welcomeEnabled && isSponsor && j.kind === "team") {
       const text = isVip ? vipWelcomeText(j.playerName || j.steamId) : welcomeText(j.playerName || j.steamId);
-      const b = await broadcast(env, text);
-      if (b.ok) sent[j.steamId] = now;
+      // claimWelcome：换局时 welcomeOnNewMatch 也会播一遍，两个入口共用这张去重表
+      if (await claimWelcome(env, j.steamId, now)) {
+        const b = await broadcast(env, text);
+        if (b.ok) sent[j.steamId] = now;
+      }
     }
 
     sentCount++;
-    lastId = j.id;
-    lastAt = j.at;
   }
 
   // 暖服提示已发名单落盘（只在本轮真发出去时写）
@@ -294,7 +299,7 @@ export async function joinPoll(env: Env, ctx?: ExecutionContext, onlineCount = 0
 
   // 清理冷却表：只保留还在冷却窗口内的记录（至少留 1 小时）
   if (Object.keys(sent).length) {
-    const keepMs = Math.max(cooldownMs, 60 * 60_000);
+    const keepMs = Math.max(cooldownMs, repeatGuardMs, 60 * 60_000);
     const pruned: Record<string, number> = {};
     for (const [id, ts] of Object.entries(sent)) {
       if (now - ts <= keepMs) pruned[id] = ts;
@@ -302,8 +307,5 @@ export async function joinPoll(env: Env, ctx?: ExecutionContext, onlineCount = 0
     await db.setFlag(env.DB, SENT_KEY, JSON.stringify(pruned));
   }
 
-  // 游标推进到本轮处理到的最后一条（没触发上限时就是最新）；未处理完的下一轮继续
-  if (lastId && lastAt && (lastId !== cursor.id || lastAt !== cursor.at)) {
-    await db.setFlag(env.DB, CURSOR_KEY, JSON.stringify({ id: lastId, at: lastAt }));
-  }
+  // 游标已经在循环里逐条抢锁推进过了，这里不用再写。
 }

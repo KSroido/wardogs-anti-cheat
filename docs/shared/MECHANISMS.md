@@ -49,10 +49,14 @@ karma（回到 `initialKarmaFor()`）、`player_stats`、`fired_rules`，并欢�
 | 机制 | 存储 | 作用 |
 | --- | --- | --- |
 | 事件 id 去重 | — | 按 Nightwatch 事件 id 精确去重，**日志不刷新也不会重发** |
-| 游标 | `flags.join_cursor` | 记录已处理到哪条；突发换图时只推进到已处理那条，剩余下轮续发 |
-| 每人上次发送时间 | `flags.join_last_sent` | `joinMessageCooldownMinutes`（当前 0 = 不限制） |
+| 游标（逐条原子推进） | `flags.join_cursor` | 处理一条之前先用 `db.claimFlag` 抢锁推进游标。**cron 不会等上一轮跑完**，满人时一轮几十秒；不抢锁的话重叠的两轮会把同一批事件处理两遍（又是「发两遍」） |
+| 单次加载重复事件 | `flags.join_last_sent` | `joinEventRepeatGuardMinutes`（3 分钟）——一次加载连发两条 `team` 时只处理第一条 |
+| 每人冷却 | `flags.join_last_sent` | `joinMessageCooldownMinutes`（当前 0 = 不限制，即真的退服重进照发） |
 | 单轮上限 | `joinMessageMaxPerRun` = 15 | 防服务器重启瞬间几十人进服打爆子请求上限/超时 |
 | `cause=staff` | — | 管理员操作 / 自动平衡换队触发的事件**跳过**规则私聊 |
+
+> 抢锁的代价：万一抢到锁之后进程被杀掉，这一条事件不会再补发（游标已经过去了）。
+> **丢一条提示远比给同一个人发两遍好** —— 这是刻意的取舍，不要改回「先判断后写」。
 
 ## 定时播报抢锁
 
@@ -92,6 +96,35 @@ else {
 
 > ⚠️ **不要改回「先判断后写」**。新增任何「按时间/次数触发」的任务都要照抄这个抢锁模式。
 > 自检：`wrangler tail --config wrangler.cron.jsonc | grep 'truck broadcast ok'`，一个 10 分钟窗口只应出现 1 行。
+
+### 已经用上这个模式的地方（别新增漏网的）
+
+| 位置 | flag | 抢锁时机 |
+| --- | --- | --- |
+| `notice.ts` 卡车播报 | `truck_notice_at` | 播之前，失败回滚 |
+| `join.ts` 进服游标 | `join_cursor` | 每条事件处理之前（逐条） |
+| `welcome.ts` 赞助商欢迎 | `welcome_sent` | 播之前（跨两个 Worker / 两个入口） |
+| `service.ts` 每局重置 | `current_match` | `resetMatch()` 之前 —— 否则并发转发会重置两遍，**把对方刚写的本局统计清空** |
+| `balance.ts` 自动平衡 | `balance_plan` | 建计划之前 + 执行计划之前（消费计划） |
+| `reserved.ts` 暖服免排卡 | `reserved_prev_count` | 发卡之前（跨越阈值成立后），失败退回旧人数 |
+| `region.ts` 区域封禁公告 | `region_ban_count` | 播之前，失败退回旧计数 |
+
+## 赞助商欢迎：两个入口，一份去重表
+
+欢迎广播有**两个入口**，都会命中换图那一刻在线的赞助商：
+
+| 入口 | 触发时机 | 跑在哪个 Worker |
+| --- | --- | --- |
+| `welcome.ts` `welcomeOnNewMatch()` | `matchId` 变化（换局） | hook（转发时顺便做） |
+| `join.ts` `joinPoll()` | 每个赞助商 `team`（加载完选队） | cron |
+
+换图时**全员重新选队** → `joinPoll` 必然给每个赞助商播一次，紧接着 `welcomeOnNewMatch` 又播一次
+= 每个赞助商都收到**两条**欢迎广播。用户反馈的「赞助商的消息时不时连发两次」就是这条。
+
+现在两边播之前都要过 `claimWelcome()`（`welcome.ts`）：读 `flags.welcome_sent`
+（`{steamId:毫秒}`）→ 在 `welcomeRepeatGuardMinutes`(6 分钟) 内播过就跳过 → 用 `db.claimFlag`
+条件更新占位。因为两个入口在**两个不同的 Worker** 里，换图那一刻确实可能同时跑，所以必须用
+条件更新而不是「读→判断→写」。
 
 ## 新对局欢迎：只信可信名单
 
@@ -213,5 +246,9 @@ else {
 
 ## 错误日志
 
-所有 fetch / cron 异常都写进 D1 `worker_errors` 表（`db.logError(scope, message)`），
+所有 fetch / cron 异常都写进 D1 `worker_errors` 表（`db.logError(source, message)`），
 排错第一步就是看这张表 —— 见 [OPERATIONS.md](OPERATIONS.md)。
+
+⚠️ `at` 列存的是 `nowIso()` 的 ISO 串（`2026-10-05T08:01:28.961Z`，中间是字母 `T`）。
+按时间过滤**必须两边都过 `datetime()`**（`WHERE datetime(at) >= datetime('now','-1 hour')`），
+只归一化右边的话是纯字符串比较，`'T' > ' '` 会把所有历史错误都当成刚发生的。
