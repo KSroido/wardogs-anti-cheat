@@ -141,9 +141,9 @@ export const CONFIG = {
    * **封禁**的 Steam 账户区域（loccountrycode）—— 只有这里列出的国家会被永ban，其它国家一律放过。
    * 泰国 TH / 柬埔寨 KH / 印度 IN / 缅甸 MM / 菲律宾 PH / 印尼 ID
    */
-  regionBlockedCodes: ["TH", "KH", "IN", "MM", "PH", "ID"],
+  regionBlockedCodes: ["TH", "KH", "IN", "MM", "PH", "ID","RU"],
   /** 区域限制专用白名单：这些 steamid 即使区域在 regionBlockedCodes 里也不封（与业力白名单 whitelist 无关） */
-  regionWhitelist: ["76561199712405026", "76561199549990732", "76561198381807484"],
+  regionWhitelist: ["76561199712405026", "76561199549990732", "76561198381807484","76561198322901040"],
   /** 区域不合规的封禁理由（末尾由 banPlayer 自动追加 banReasonSuffix「申诉请加群」） */
   regionBanReason: "检测到steam账户风险 为了局内其他玩家体验已自动踢出 申诉请加Q群",
   /** 每封禁 N 个才发一次服务器内消息（0=完全不发；中间的封禁一律忽略不发消息） */
