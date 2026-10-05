@@ -11,35 +11,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: probe
+      - name: tail
         env:
-          NW_USER: ${{ secrets.NIGHTWATCH_USERNAME }}
-          NW_PASS: ${{ secrets.NIGHTWATCH_PASSWORD }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_SEND_METRICS: "false"
         run: |
-          set -e
-          TOK=$(curl -s -X POST https://nightwatch.wardogshub.net/api/identity/login \
-            -H 'Content-Type: application/json' \
-            -d "$(jq -nc --arg u "$NW_USER" --arg p "$NW_PASS" '{userName:$u,password:$p}')" \
-            | jq -r '.accessToken // .token // empty')
-          [ -n "$TOK" ] || { echo "LOGIN FAILED"; exit 1; }
-          SID=$(curl -s -H "Authorization: Bearer $TOK" https://nightwatch.wardogshub.net/api/WardogsServer | jq -r '.[0].id // empty')
-          echo "serverId=$SID  now=$(date -u)"
-
-          # 三个被重复私聊的 steamId
-          IDS="76561198070621788|76561198858771757|76561198410623701"
-          for k in team switch; do
-            echo "=== kind=$k take=100 里这三个人的全部事件 ==="
-            curl -s -H "Authorization: Bearer $TOK" \
-              "https://nightwatch.wardogshub.net/api/server-log?serverId=$SID&kind=$k&take=100" \
-              | jq -r --arg re "$IDS" '.items[] | select(.steamId | test($re)) | "\(.at)  kind=\(.kind)  cause=\(.cause // "-")  \(.steamId)  \(.playerName)  id=\(.id)"'
-          done
-
-          echo "=== 这三个人最近 6 小时的全部事件（无 kind 过滤, take=300）==="
-          curl -s -H "Authorization: Bearer $TOK" \
-            "https://nightwatch.wardogshub.net/api/server-log?serverId=$SID&take=300" \
-            | jq -r --arg re "$IDS" '.items[] | select(.steamId | test($re)) | "\(.at)  kind=\(.kind)  cause=\(.cause // "-")  \(.steamId)  id=\(.id)"' | head -40
-
-          echo "=== 顺便看 join_last_sent 里这三个人 ==="
-          npx --yes wrangler@3 d1 execute wardogs-anticheat --remote \
-            --command "SELECT value FROM flags WHERE key='join_last_sent'" \
-            | jq -r '.results[0].value' | jq -r 'to_entries[] | select(.key | test("76561198070621788|76561198858771757|76561198410623701")) | "\(.key) \(.value)"'
+          echo "=== tail 200s: wardogs-anticheat-cron ==="
+          timeout 200 npx --yes wrangler@3 tail --config wrangler.cron.jsonc --format pretty 2>&1 \
+            | grep -E '\[join\]|Event|Scheduled|error|Error' || true
+          echo "=== done $(date -u) ==="
