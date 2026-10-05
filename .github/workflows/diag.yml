@@ -11,12 +11,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      - uses: actions/checkout@v4
       - name: tail
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           WRANGLER_SEND_METRICS: "false"
         run: |
-          echo "=== raw tail 150s ==="
-          timeout 150 npx --yes wrangler@3 tail --config wrangler.cron.jsonc 2>&1 | tail -80
-          echo "=== exit=$? done $(date -u) ==="
+          echo "=== tail 150s ==="
+          timeout 150 npx --yes wrangler@3 tail --config wrangler.cron.jsonc 2>&1 \
+            | grep -aE '\[join\]|Scheduled|Error|error' | head -120
+          echo "=== done $(date -u) ==="
