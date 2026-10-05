@@ -221,7 +221,7 @@ export const CONFIG = {
   // ---------- 自动平衡（按 [clan tag] 归队 + 超编再平衡）----------
 
   /** 自动平衡总开关（编译期默认）；运行时可用 D1 flag `auto_balance=0` 强制关闭 */
-  autoBalanceEnabled: true,
+  autoBalanceEnabled: false,
   /**
    * 队伍优先级：同为最多/最少时的取舍 —— 优先蓝队，其次绿队，再次红队。
    * 实测颜色：Lonestar=#4CB1EF(蓝) / Manticore=#1DD65C(绿) / Valkyra=#FA503E(红)
