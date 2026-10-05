@@ -207,18 +207,25 @@ async function refreshDerived(d1: D1Database, steamId: string): Promise<void> {
 export async function setVac(
   d1: D1Database,
   steamId: string,
-  info: { vacBanned: boolean; vacBanCount: number; daysSinceLastBan: number; communityBanned: boolean }
+  info: {
+    vacBanned: boolean;
+    vacBanCount: number;
+    gameBanCount: number;
+    daysSinceLastBan: number;
+    communityBanned: boolean;
+  }
 ): Promise<void> {
   await d1
     .prepare(
       `UPDATE players SET
-         vac_banned = ?, vac_ban_count = ?, days_since_last_ban = ?, community_banned = ?,
+         vac_banned = ?, vac_ban_count = ?, game_ban_count = ?, days_since_last_ban = ?, community_banned = ?,
          vac_checked_at = ?, updated_at = ?
        WHERE steam_id = ?`
     )
     .bind(
       info.vacBanned ? 1 : 0,
       info.vacBanCount,
+      info.gameBanCount,
       info.daysSinceLastBan,
       info.communityBanned ? 1 : 0,
       nowIso(),
@@ -406,7 +413,8 @@ export async function setRenameDeducted(d1: D1Database, steamId: string, groups:
 export async function listPlayers(d1: D1Database, limit = 200): Promise<unknown[]> {
   const r = await d1
     .prepare(
-      `SELECT p.steam_id, p.name, p.faction, p.karma, p.vac_banned, p.vac_ban_count, p.region_allow,
+      `SELECT p.steam_id, p.name, p.faction, p.karma, p.vac_banned, p.vac_ban_count, p.game_ban_count,
+              p.region_allow,
               s.kills, s.deaths, s.headshots, s.headshot_percent, s.kill_death_ratio,
               s.too_far_kills, p.updated_at
        FROM players p LEFT JOIN player_stats s ON s.steam_id = p.steam_id

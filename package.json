@@ -12,6 +12,8 @@
     "typecheck": "tsc --noEmit",
     "db:create": "wrangler d1 create wardogs-anticheat",
     "db:init": "wrangler d1 execute wardogs-anticheat --remote --file=./schema.sql",
+    "db:migrate": "wrangler d1 migrations apply wardogs-anticheat --remote",
+    "db:migrate:list": "wrangler d1 migrations list wardogs-anticheat",
     "db:reset": "wrangler d1 execute wardogs-anticheat --remote --file=./schema.drop.sql && wrangler d1 execute wardogs-anticheat --remote --file=./schema.sql"
   },
   "devDependencies": {

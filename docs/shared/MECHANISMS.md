@@ -1,0 +1,217 @@
+# 关键机制（为什么这么写 / 踩过的坑）
+
+这份文档解释**各功能的行为与设计原因**，尤其是那些「看起来可以简化、但简化了就出 bug」的地方。
+改这几个文件前**务必先读完对应段落**：
+
+| 功能 | 涉及文件 |
+| --- | --- |
+| [满人开关](#满人开关server_full) | `jobs.ts` / `service.ts` |
+| [每局重置](#每局重置matchid-变化即重置) | `service.ts` `maybeResetMatch` |
+| [进服私聊去重](#进服私聊为什么只监听-team-事件) | `join.ts` / `config.ts` |
+| [定时播报抢锁](#定时播报抢锁) | `notice.ts` / `db.ts` `claimFlag` |
+| [新对局欢迎](#新对局欢迎只信可信名单) | `welcome.ts` |
+| [地雷硬规则](#地雷硬规则) | `service.ts` `enforceMineBan` |
+| [区域限制](#区域限制黑名单) | `region.ts` |
+| [暖服奖励](#暖服奖励免排卡) | `reserved.ts` |
+| [自动平衡](#自动平衡按-clan-tag-归队) | `balance.ts` |
+| [封禁 + 公告](#封禁--公告) | `service.ts` `enforceBan` / `rcon.ts` |
+
+## 满人开关（`server_full`）
+
+每分钟 cron 调 `GET /api/servers/{id}/status` 拿人数，写 D1 `flags.server_full`。
+
+- **≥ `CONFIG.serverFullThreshold`（90，含等于）才置 `1`**。
+- 置 `1` 时才做：改名检测（`syncOnlineNames`）、自动平衡。
+- **击杀事件的业力判定也只在 `server_full = 1` 时执行**（非满人只记录数据、不扣业力不封禁）。
+- 与满人**无关**的：地雷硬规则、区域限制、暖服奖励、卡车播报、进服私聊。
+
+> 非满人不判定是**防误伤**：暖服 / 换图瞬间玩家集中进服，统计会失真。
+
+## 每局重置（`matchId` 变化即重置）
+
+`service.ts` `maybeResetMatch()`：新击杀事件的 `matchId` 与 `flags.current_match` 不同 → 重置**所有**玩家的
+karma（回到 `initialKarmaFor()`）、`player_stats`、`fired_rules`，并欢迎在线赞助商。
+
+> 重置是全服一次操作，别改成「按玩家重置」，否则换局后老数据会串。
+
+## 进服私聊：为什么只监听 `team` 事件
+
+**历史 bug（已修）**：`joinEventKinds` 原来是 `["team","switch"]`。同一次加载**常同时**产生
+`team`（Picked，选队）+ `switch`（换边）两条日志事件 → `sendJoinMessage` 被调用两次，
+两条「间隔 15 秒」的后台任务**并行**发出 → **每条消息都发两遍**。
+
+（与 audit log 里两条相隔 1 秒的记录特征吻合。）
+
+现在：`joinEventKinds: ["team"]`（`config.ts`），只用 Picked 事件。Worker tail 日志确认单轮只发一次。
+
+**其余去重/限流机制**：
+
+| 机制 | 存储 | 作用 |
+| --- | --- | --- |
+| 事件 id 去重 | — | 按 Nightwatch 事件 id 精确去重，**日志不刷新也不会重发** |
+| 游标 | `flags.join_cursor` | 记录已处理到哪条；突发换图时只推进到已处理那条，剩余下轮续发 |
+| 每人上次发送时间 | `flags.join_last_sent` | `joinMessageCooldownMinutes`（当前 0 = 不限制） |
+| 单轮上限 | `joinMessageMaxPerRun` = 15 | 防服务器重启瞬间几十人进服打爆子请求上限/超时 |
+| `cause=staff` | — | 管理员操作 / 自动平衡换队触发的事件**跳过**规则私聊 |
+
+## 定时播报抢锁
+
+**背景**：卡车规则播报每 `truckNoticeIntervalMinutes`（10）分钟一次，间隔判定存在 D1 flag `truck_notice_at`。
+
+**原来的写法（有 bug）**：
+
+```
+读 flag → 判断够没够间隔 → 播 → 写 flag
+```
+
+Cloudflare cron **不会等上一轮跑完才触发下一轮** —— 满人时一轮几十秒，两轮会重叠。
+重叠的两轮读到**同一个旧值**、都觉得「该播了」→ **同一个 10 分钟窗口播两遍**。
+
+**现在的写法**（`notice.ts` + `db.ts`）：
+
+```ts
+const raw = await db.getFlag(DB, LAST_KEY);            // 读到旧值
+const stamp = String(Date.now());
+// 原子条件更新：只有把 flag 从「我读到的旧值」改成 stamp 的那个执行者才算抢到
+const claimed = raw === null
+  ? await db.initFlag(DB, LAST_KEY, stamp)   // 首次：INSERT ... ON CONFLICT DO NOTHING
+  : await db.claimFlag(DB, LAST_KEY, raw, stamp); // UPDATE ... WHERE key=? AND value=?
+if (!claimed) return;                          // 没抢到 → 本轮不播
+const r = await broadcast(env, msg);
+if (r.ok) console.log(`[notice] truck broadcast ok stamp=${stamp}`);
+else {
+  await db.logError(DB, "notice", `truck broadcast failed: ${r.status}`);
+  await db.claimFlag(DB, LAST_KEY, stamp, raw ?? "0"); // 条件回滚（值还是我写的才还原）
+}
+```
+
+- `db.claimFlag(d1, key, expected, next)`：`UPDATE flags SET value=?, updated_at=? WHERE key=? AND value=?`，
+  靠 `meta.changes > 0` 判定抢到 —— **单条 SQL，天然原子**。
+- `db.initFlag(d1, key, value)`：`INSERT ... ON CONFLICT(key) DO NOTHING`，解决首次没记录的竞态。
+- **播失败条件回滚**（只在值还是自己刚写的时候还原）→ 下一分钟自动重试，不丢播报。
+
+> ⚠️ **不要改回「先判断后写」**。新增任何「按时间/次数触发」的任务都要照抄这个抢锁模式。
+> 自检：`wrangler tail --config wrangler.cron.jsonc | grep 'truck broadcast ok'`，一个 10 分钟窗口只应出现 1 行。
+
+## 新对局欢迎：只信可信名单
+
+`welcome.ts` `welcomeOnNewMatch()` 播报前先 `resolveOnline()`，**返回 `null` = 名单不可信 = 本轮跳过**。
+
+判定「可信」需要同时满足：
+
+1. HTTP 请求成功（登录失败 / 网络异常 / 无 serverId / 非 2xx 都算失败）；
+2. 响应里确实带 `players` 数组（防 HTTP 200 + 错误 body 被当成空名单）；
+3. 如果名单为空，再用 `/status` 人数交叉验证：`status` 也说 0 人才算「真的没人」。
+
+> **「拉取失败」和「服务器真的没人」是两回事**，混淆会误判。
+> 换图 / 重启瞬间 `/players` 会短暂返回空数组，此时**不播**才对。
+
+## 地雷硬规则
+
+- 击杀事件 `cause` 命中 `mineBanKeywords`（默认 `["atmine"]`，即 `ID.Item.ATMine`，**只匹配 ATMine**，不含 IED/C4）→ 立即**永久封禁击杀者（=埋雷者）**。
+- **不受满人限制**，非满人也执行。
+- 同一玩家只处理一次：`actions.action='mineban'` 去重（防重复封禁刷屏）；封禁失败删记录下分钟重试。
+- 自杀 / 自雷跳过（`killerId === victimId`）。
+- **只针对击杀**：读不到地雷「放置」事件（无坐标 / 时间 / 放置者），所以只能用「被地雷炸死的人」反推。
+- 载具类名不算：`cause` 以 `vehicle.` / `id.vehicle.` 开头直接排除（防 `MineLayer` 之类的载具被误判）。
+
+## 区域限制（黑名单）
+
+每分钟对在线玩家用 Steam `GetPlayerSummaries` 查 `loccountrycode`（按 `regionCacheTtlMs` 缓存 6h）：
+
+- 区域在 `regionBlockedCodes`（`TH/KH/IN/MM/PH/ID/RU`）里 → `banPlayer` **永ban** + 置 `players.region_allow=0`；
+- **其它国家一律放过**（黑名单模式；`CN/HK/MO/TW/SG/MY/JP` 等均不封），并把 `region_allow` 复位为 1；
+- **没挂区域信息（`loccountrycode` 为空）→ 不处理**，保持默认 `region_allow=1`；
+- `regionWhitelist` 里的 steamid **豁免**：不查 Steam、不封，并复位 `region_allow=1`；
+- **不受满人限制**；`actions.action='regionban'` 去重（封禁失败删记录下分钟重试）；
+- 封禁本身**静默**，每 `regionAnnounceEvery` 个才广播一次 `regionAnnounceTemplate`（只带一个人名）。
+  计数存 `flags.region_ban_count`，**广播失败不计数**（下一个人再试）。
+- 运行时可用 flag `region_check='0'` 关闭。
+
+> ⚠️ **已知局限**：`loccountrycode` 是玩家在 Steam 个人资料里**自填**的可选字段 —— **留空即可绕过**。
+> ⚠️ 白名单**不回溯解封**：此前已被封的需另走 `unban`（`DELETE /bans/{steamId}`）。
+
+## 暖服奖励（免排卡）
+
+`reserved.ts` `dailyReservedSlots()`，每分钟 cron 判断，**与满人无关**：
+
+触发条件（三个都要满足）：
+
+1. 北京时间在 `[reservedGrantWindowStartHour, reservedGrantWindowEndHour)` = `[10, 23)`（**23:00 整点停**）；
+2. **上一轮**在线人数 < `reservedGrantPlayerLimit`（20）；
+3. **这一轮** ≥ 20 —— 即服务器「从冷到暖满」**跨越阈值**的那一刻（不是每轮都发）。
+
+触发后：
+
+1. 给当前在线**所有玩家**叠加 `reservedGrantDays`（2）天预留位。**每人每天一次**
+   （`flags.reserved_daily_grants` 记当天已发名单，跨天自动只留当天）；
+   人数抖动再次跨越阈值 → **只补发没拿到的人**。
+2. 全服公告 `reservedGrantAnnounce`：**当前在线的每人各播一条** `xxx 恭喜获得暖服免排２日卡`
+   （`{name}` = 该玩家名）。一人一条 → 名字一个不落、不会因超长被服务端拒掉。
+3. **每天抽奖一次**（`flags.reserved_draw_day`）：从当前在线玩家排除 `reservedDrawExclude`（服主）
+   随机 1 人 → 公告 `reservedDrawAnnounce`。
+
+### ⚠️ 预留位接口是「覆盖」语义
+
+`POST /reserved-slots` 会**整个替换**该玩家的预留位列表，所以必须先 GET 现有剩余到期时间，
+再写 `max(剩余到期, 现在) + N 天`：剩 9 天 → 写入 11 天（**不能写成 2 天**）。
+
+- **永久预留（`expiresAtUtc` 为空）跳过** —— 不能给它加天数，否则会破坏永久性。
+- 上一轮人数存 `flags.reserved_prev_count`（每分钟更新）。
+- **GET 列表或抽奖公告失败时不写该 flag**，下一轮自动重试。
+
+## 自动平衡（按 `[clan tag]` 归队）
+
+**只在下述时机运行**：满人时每分钟检查（已开始的计划即使掉出满人也执行完）。
+
+### 第一步：按 tag 归队
+
+- **tag** = 名字开头的 `[xxx]`，括号内内容**完全一致**才算同 tag。
+- **目标队** = 该 tag **已选队**成员里人数最多的队（并列按 `teamPriority`：蓝 > 绿 > 红）。
+- 同 tag **还没选队**（`faction` 为空）的成员也一并移到该目标队，和本部落会合。
+  **全都没选队 → 跳过**（避免换图瞬间全员未选队被乱移）。
+- **单轮上限**：逐个 tag 移动，移完 1 个后若「最多队 − 最少队 ≤ `balanceMaxSpread`（4）」才继续移下一个，
+  否则本轮停止（**至少移 1 个**），避免一轮内移动过多部落造成大乱。
+- 全程**跳过 `whitelist`** 白名单。
+
+### 流程时序（跨 2 轮 cron）
+
+```
+第 N 轮：给需要移动的人私聊 balanceNotice（1分钟后将自动平衡…）
+         → 把名单写进 flags.balance_plan，等待 balanceWaitSeconds(60) 秒
+第 N+1 轮（≈60s 后）：changeFaction 换队
+         → ctx.waitUntil 延迟 balanceAnnounceDelaySeconds(10) 秒后
+           全服公告 balanceAnnounce
+```
+
+### 第二步：超编再平衡
+
+把最多队里「刚进服（`balanceNewJoinMinutes`=2 分钟内）**或** 0 杀 0 死」的散人
+（优先击杀少的、排除有 tag 的）挪到最少队，直到「最多队 − 最少队 ≤ `balanceTolerance`（1）」。
+单次最多移动 `balanceMaxRebalanceMoves`（20）人。
+
+### 状态机与防抖
+
+- 状态存 `flags.balance_plan`（名单 + 阶段），最长存活 `balancePlanMaxAgeMinutes`（10）分钟，
+  **过期直接丢弃**（避免 Worker 停机后用旧名单乱动）。
+- 结束后 `balanceCooldownSeconds`（120）秒冷却 —— 防止 `/players` 还没刷新导致立刻重复触发。
+
+## 封禁 + 公告
+
+`service.ts` `enforceBan()`：业力归零 →
+
+1. `db.queueActionOnce()` 写 `actions` 队列（**幂等**，同一 steamId+action 不重复入队）；
+2. `rcon.banPlayer()` → `POST /api/servers/{id}/bans`；
+3. `rcon.broadcast()` 全服公告；
+4. `db.markActionExecuted()`。
+
+**理由后缀**：`banPlayer()` 内部统一 `withAppealNote()` 拼成 `<理由> | 申诉请加群`。
+超长时截断规则明细并加 `...`，**保证后缀一定完整保留**（`banReasonMaxLength = 160`）。
+→ 所以配置里写理由（如 `regionBanReason` / `mineBanReason`）**不要自己再写「申诉请加群」**。
+
+**解封**：`DELETE /api/servers/{id}/bans/{steamId}`。
+
+## 错误日志
+
+所有 fetch / cron 异常都写进 D1 `worker_errors` 表（`db.logError(scope, message)`），
+排错第一步就是看这张表 —— 见 [OPERATIONS.md](OPERATIONS.md)。

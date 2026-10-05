@@ -1,0 +1,100 @@
+# Worker 2：定时 Worker（cron）
+
+| 项 | 值 |
+| --- | --- |
+| Worker 名 | `wardogs-anticheat-cron` |
+| 入口 | [`src/cron.ts`](../../src/cron.ts) |
+| 配置 | [`wrangler.cron.jsonc`](../../wrangler.cron.jsonc) |
+| 域名 | **无公开路由**，不绑自定义域名（`.workers.dev` 默认地址是 `https://wardogs-anticheat-cron.ksxmyqj.workers.dev`） |
+| 触发方式 | **只有 cron**：`*/1 * * * *`（每分钟一次） |
+| D1 | `wardogs-anticheat`（与 hook Worker 共用） |
+| 部署 | `npm run deploy:cron` → `wrangler deploy --config wrangler.cron.jsonc`（CI 自动） |
+
+## 为什么拆成两个 Worker
+
+1. **转发不能丢、不能被拖慢**：hook 是「来一条立刻处理」，必须轻量。
+2. **定时任务太重**：满人时一轮要做几百次子请求（拉玩家列表、逐个私聊、区域检查、平衡换队…），耗时几十秒。混在同一个 Worker 里会跟转发**抢子请求配额**，一慢就双双超时。
+3. Cloudflare cron **不会等上一轮跑完**才触发下一轮 —— 满人时两轮会重叠，所以每个「按时间/次数触发」的任务都必须用 D1 原子抢锁（见 [../shared/MECHANISMS.md](../shared/MECHANISMS.md)）。
+
+拆分后两者共用同一套业务模块和同一个 D1，`src/*.ts` 大部分文件两边都会被打包。
+
+## 每分钟任务顺序
+
+入口 [`src/cobs.ts`](../../src/jobs.ts) → `runMinuteJob()`：
+
+| # | 任务 | 模块 | 满人相关 | D1 读写 |
+| --- | --- | --- | --- | --- |
+| 1 | 查服务器状态 → 写 `server_full`（人数 ≥ 90） | `rcon.getStatus` | — | 写 `flags.server_full` |
+| 2 | 拉在线玩家列表 | `rcon.getPlayers` | — | — |
+| 3 | **进服处理**：`team`(Picked) 事件 → 私聊须知（5 条，间隔 15s）、赞助商全服欢迎、暖服期一次性悄悄话 | `join.ts` | — | `flags.join_cursor` / `join_last_sent` / `warmup_tip_sent` |
+| 3.5 | **自动平衡**：`[clan tag]` 归队 + 超编再平衡 | `balance.ts` | ✅ | `flags.balance_plan` / `balance_last_done` |
+| 3.55 | **Steam 区域限制**：黑名单国家 → 永ban | `region.ts` | — | `players.region_allow` / `actions` / `flags.region_ban_count` |
+| 3.6 | **暖服奖励**：人数跨越 20 → 全员叠加 2 天免排卡 + 每人各播一条公告 + 每天抽奖一次 | `reserved.ts` | — | `flags.reserved_prev_count` / `reserved_daily_grants` / `reserved_draw_day` |
+| 3.7 | **卡车规则播报**：每 10 分钟全服广播一次 | `notice.ts` | — | `flags.truck_notice_at`（**原子抢锁**） |
+| 4 | **改名检测**：满人时把在线玩家名与 `players` 比对，换名记入 `name_changes` | `db.syncOnlineNames` | ✅ | `players.name` / `name_changes` |
+
+> 有个例外的异步路径：**hook Worker 也会调 `welcomeOnNewMatch`**（`matchId` 变化时欢迎在线赞助商），所以欢迎广播在两个 Worker 里都可能出现调用点。
+
+## 所需密钥（`wrangler secret`，**不会跨 Worker 继承**）
+
+| 名称 | 必需 | 作用 | 缺失后果 |
+| --- | --- | --- | --- |
+| `NIGHTWATCH_USERNAME` | ✅ | 拉状态/玩家、进服日志、封禁、公告、换队、预留位 | `[cron] 未配置…跳过本轮`，**整个 cron 全停** |
+| `NIGHTWATCH_PASSWORD` | ✅ | 同上 | 同上 |
+| `STEAM_API_KEY` | 建议 | `GetPlayerSummaries` 查 `loccountrycode` | 区域检查不生效（其它任务正常） |
+
+```bash
+npx wrangler secret put NIGHTWATCH_USERNAME --config wrangler.cron.jsonc
+npx wrangler secret put NIGHTWATCH_PASSWORD --config wrangler.cron.jsonc
+npx wrangler secret put STEAM_API_KEY      --config wrangler.cron.jsonc
+```
+
+> ✅ 这三个密钥已由 CI（`deploy.yml` 的「同步 cron Worker 密钥」步骤）自动同步：从 GitHub Secrets 读 `NIGHTWATCH_USERNAME` / `NIGHTWATCH_PASSWORD` / `STEAM_API_KEY`，没配的**跳过**（不会用空值覆盖线上）。
+> 没配时 `src/cron.ts` 会 **fail-safe 直接跳过本轮**并打日志，不会每分钟刷一堆失败请求。
+
+## 心跳自检（cron 是否真的在跑）
+
+```powershell
+npx wrangler d1 execute wardogs-anticheat --remote --command="SELECT key, value, updated_at FROM flags WHERE key IN ('server_full','nw_server_id','reserved_prev_count')"
+```
+
+- `server_full.updated_at` 应该**每分钟都在刷新** → 变了就说明 cron 活着。
+- 超过 3 分钟没变 → cron 没在跑。看 CI 部署日志 + `worker_errors` 表 + `wrangler tail --config wrangler.cron.jsonc`。
+
+```powershell
+npx wrangler tail --config wrangler.cron.jsonc     # 实时日志
+```
+
+## 运行时开关（D1 flags，改完下一分钟生效，不用发版）
+
+| flag | 值 | 作用 |
+| --- | --- | --- |
+| `auto_balance` | `'0'` | 关闭自动平衡 |
+| `region_check` | `'0'` | 关闭 Steam 区域限制 |
+| `reserved_grant` | `'0'` | 关闭暖服免排卡赠送/抽奖 |
+| `warmup_tip` | `'0'` | 关闭暖服提示悄悄话 |
+| `truck_notice` | `'0'` | 关闭卡车规则定时播报 |
+
+```powershell
+# 临时关闭某功能
+npx wrangler d1 execute wardogs-anticheat --remote --command="INSERT INTO flags(key,value,updated_at) VALUES('region_check','0',datetime('now')) ON CONFLICT(key) DO UPDATE SET value='0', updated_at=datetime('now')"
+
+# 恢复
+npx wrangler d1 execute wardogs-anticheat --remote --command="UPDATE flags SET value='1', updated_at=datetime('now') WHERE key='region_check'"
+```
+
+> 编译期总开关在 `src/config.ts`（`autoBalanceEnabled` / `regionCheckEnabled` / `reservedGrantEnabled` / `warmupTipEnabled` / `truckNoticeEnabled`），改它要发版；D1 flag 是**运行时**的紧急开关，优先用它。
+
+## 排错
+
+| 现象 | 查什么 |
+| --- | --- |
+| 完全不干活 | 日志里有 `[cron] 未配置 …跳过本轮` → 去补密钥；否则看 `worker_errors` |
+| 进服私聊没发 | ① Nightwatch `/api/server-log` 有没有 `kind=team` 事件；② `flags.join_cursor` / `join_last_sent`；③ 单轮上限 `joinMessageMaxPerRun=15`，人多会排队分几轮发 |
+| 私聊发了两遍 | 历史 bug：`joinEventKinds` 曾包含 `switch`，一次加载产生 team+switch 两条事件。现已改为**只用 `team`**，见 [../shared/MECHANISMS.md](../shared/MECHANISMS.md) |
+| 卡车播报同一窗口发两遍 | 必须走 `db.claimFlag` 抢锁；确认 [../../src/notice.ts](../../src/notice.ts) 没被改成「先判断后写」 |
+| 暖服奖励没发 | 看时段是否在 `[10, 23)`（北京时间，23:00 整点停）+ 是否**跨越** 20 人（`flags.reserved_prev_count` 是上一轮人数）；`flags.reserved_daily_grants` 记录当天已发名单 |
+| 区域误封 | `players.region_allow`；加白名单要同时改 `config.ts` 的 `regionWhitelist` 并**发版**（不回溯解封） |
+| 一轮 cron 超时 | 满人时子请求多，看是否有任务没做批量/去重；可临时关掉部分功能（上面的 flag） |
+
+更多排错见 [../shared/OPERATIONS.md](../shared/OPERATIONS.md)。

@@ -3,6 +3,11 @@
 > 反作弊 Worker 通过 `src/rcon.ts` 调用 **Nightwatch 工作台 API**（`nightwatch.wardogshub.net`），
 > 而非直连游戏服 RCON。原因：游戏服 RCON 的 IP 会被 Cloudflare Worker
 > 出站拦截（`error 1003`），而 Nightwatch 走域名、后端本来就能连游戏服。
+>
+> Base：`https://nightwatch.wardogshub.net`
+> serverId：`01a0ec3f-43b2-7ddc-9068-a164c8018c8a`（也缓存于 D1 `flags.nw_server_id`）
+>
+> **两个 Worker（hook / cron）都会调这些接口**，所以两边都要配 `NIGHTWATCH_USERNAME/PASSWORD`。
 
 ## 鉴权（登录拿 JWT）
 
@@ -58,6 +63,9 @@
 
 > ⚠️ **whisper 单条上限 256 字符**（实测 256 通过、257 → HTTP 400，按字符计不按字节）。
 > `whisper()` 超过 `CONFIG.whisperMaxLength` 会自动在标点处分段、逐条发送。
+> 广播（`broadcast`）按 200 字符留安全余量。
+>
+> 封禁**理由**由 `banPlayer()` 统一追加申诉提示：`<理由> | 申诉请加群`（超长会截断明细但保证后缀完整）。
 
 ## 密钥
 
@@ -65,3 +73,6 @@
 | --- | --- |
 | `NIGHTWATCH_USERNAME` | Nightwatch 工作台用户名 |
 | `NIGHTWATCH_PASSWORD` | Nightwatch 工作台密码 |
+
+两者存在 Cloudflare Worker secret 里（`wrangler secret put`，**两个 Worker 都要设**，
+cron Worker 由 CI 自动同步 —— 见 [DEPLOY.md](DEPLOY.md#2-worker-运行时密钥wrangler-secret-put不跨-worker-继承)）。

@@ -1,0 +1,185 @@
+# 配置说明（`src/config.ts`）
+
+所有可调项都在 [`src/config.ts`](../../src/config.ts)。改完 → 类型检查 → commit → push（CI 自动部署），见 [DEPLOY.md](DEPLOY.md)。
+
+> 每项后面的「运行时开关」列写的是**对应的 D1 flag**（改 flag 下一分钟生效，不用发版，只对 cron Worker 的定时任务有效）。
+
+## 1. 业力模型基础
+
+| 配置项 | 当前值 | 含义 |
+| --- | --- | --- |
+| `initialKarma` | `100` | 玩家初始业力 |
+| `kickThreshold` | `0` | 业力 ≤ 该值触发永久封禁（只减不增） |
+| `ruleSemantics` | `"all"` | `"all"`=所有命中规则累加扣分；`"short-circuit"`=命中第一条即停 |
+| `ruleIdempotent` 语义 | 每局一次 | 见 [RULES.md](RULES.md)「本局只扣一次」 |
+| `banReasonSuffix` | `"申诉请加群"` | 封禁理由末尾**自动**追加的申诉提示。`banPlayer()` 统一拼成 `<理由> \| 申诉请加群`，超长会截断明细但保证后缀完整。**所以配置里写理由时不要自己再写一遍。** |
+| `banReasonMaxLength` | `160` | 封禁理由最大字符数（含后缀） |
+| `whisperMaxLength` | `256` | 单条 whisper 上限（Nightwatch 实测 256 通过 / 257 → 400，ASCII 与 CJK 都按字符计）。`whisper()` 超长自动按标点分段 |
+
+## 2. 判定阈值 / 扣分
+
+| 配置项 | 当前值 | 含义 |
+| --- | --- | --- |
+| `renameWindowMinutes` | `30` | 改名检测时间窗口（分钟） |
+| `renameCountThreshold` | `3` | 窗口内改名 ≥ 该值 → 扣 `renameAmount` |
+| `renameAmount` | `100` | 频繁改名扣分 |
+| `vacBanUnitAmount` | `50` | **Steam 封禁按条扣分**：每 1 条封禁记录扣这么多 |
+| `tooFarKillAmount` | `50` | 过远击杀扣分 |
+| `tooFarTagKeywords` | `["toofar","longshot"]` | 「过远击杀」标签关键字（Nightwatch 在 `contextTags` 里打标，忽略大小写） |
+| `headshotPercentThreshold` | `60` | 爆头率阈值 %（≥） |
+| `headshotMinKills` | `15` | 爆头率规则的最少击杀数 |
+| `headshotAmount` | `100` | 爆头率规则扣分（命中即扣满 100 → 直接封） |
+| `kdMinKills` | `20` | K/D 规则最少击杀数 |
+| `kdThreshold` | `7` | K/D 阈值（**>**） |
+| `kdMinHeadshotPercent` | `40` | K/D 规则要求的爆头率下限（≥） |
+| `kdAmount` | `100` | K/D 规则扣分 |
+| `killsHighThreshold` | `25` | 击杀数阈值（**>**） |
+| `killsMinHeadshotPercent` | `45` | 击杀数规则要求的爆头率下限（**>**） |
+| `killsMinKd` | `3.5` | 击杀数规则要求的 K/D 下限（≥） |
+| `killsHighAmount` | `100` | 击杀数规则扣分 |
+| `severeMinKills` / `severeMinKd` / `severeMinHeadshotPercent` | `10` / `10` / `56` | **重度疑似作弊**阈值（击杀 ≥ 且 K/D ≥ 且 爆头率 ≥） |
+| `severeAmount` | `100` | 重度疑似作弊扣分（命中即封） |
+| `suspectMinKills` / `suspectMinKd` / `suspectMinHeadshotPercent` | `15` / `12` / `20` | **轻度疑似作弊**阈值 |
+| `suspectAmount` | `50` | 轻度疑似作弊扣分 |
+| `extremeMinKills` / `extremeMinKd` / `extremeMinHeadshotPercent` | `22` / `10` / `20` | **刷杀组合**阈值（专抓「K/D 很高但爆头率不夸张」的挂） |
+| `extremeAmount` | `100` | 刷杀组合扣分（扣满即封；改成 50 就只扣一半） |
+
+## 3. 满人开关与名单
+
+| 配置项 | 当前值 | 含义 | 运行时开关 |
+| --- | --- | --- | --- |
+| `serverFullThreshold` | `90` | **≥**（含等于）该人数才置 `server_full=1` 才开启击杀判定与改名检测 | — |
+| `whitelist` | `["76561198074392042"]` | 高手白名单：**规则照常判定**，只是初始/每局重置的业力用 `whitelistKarma`（多 50 分缓冲） | — |
+| `whitelistKarma` | `150` | 白名单玩家业力（普通玩家 100） | — |
+| `welcomeEnabled` | `true` | 赞助商欢迎播报总开关（进服广播 + 新对局广播） | — |
+| `welcomeList` | 6 个 steamId | 普通赞助商：进服/新局全服广播「欢迎赞助商 xxx 进入游戏喵~」 | — |
+| `vipList` | `["76561198962361295"]` | 永久赞助商（大老板）：播专属标语「蓬荜生辉 ★ 欢迎永久赞助商 xxx 大驾光临」，**优先于 `welcomeList`**；**VIP 不发私聊规则**，只发全服欢迎 | — |
+
+## 4. 进服私聊（`join.ts`）
+
+| 配置项 | 当前值 | 含义 |
+| --- | --- | --- |
+| `joinMessageEnabled` | `true` | 进服私聊总开关 |
+| `joinEventKinds` | `["team"]` | 触发事件类型：**只用 `team`**（加载后选队，NW UI 显示 Picked）。⚠️ 曾是 `["team","switch"]`，一次加载常同时产生 team + switch 两条事件 → 整套须知被重发一遍（表现为「每条都发两次」），故去掉 `switch` |
+| `joinMessages` | 5 条 | 每个玩家进服时**分条私聊**的内容；每条发一条 whisper，按数组顺序、中间间隔 `joinMessageGapSeconds` 秒 |
+| `joinMessageGapSeconds` | `15` | 分条间隔秒数（用 `ctx.waitUntil` 后台延迟发送，不阻塞 cron）；`0`=连发 |
+| `joinMessageCooldownMinutes` | `0` | 同一玩家两次私聊的最小间隔；`0`=不限制（每次进服都发）。>0 可防重连刷屏 |
+| `joinMessageMaxAgeMinutes` | `30` | 进服事件超过该时长不再补发（Worker 停机过久防一次性刷屏）；`0`=不限制 |
+| `joinMessageMaxPerRun` | `15` | 单轮 cron 最多给多少人发（防服务器重启瞬间几十人进服打爆子请求上限）；剩余下一轮继续 |
+
+> 去重：按**事件 id** 精确去重（日志不刷新也不会重发），游标存 `flags.join_cursor`，每人上次发送时间存 `flags.join_last_sent`。
+> `cause=staff`（管理员操作 / 自动平衡换队）**跳过**规则私聊。
+
+## 5. 暖服提示（`join.ts`，悄悄话）
+
+| 配置项 | 当前值 | 含义 | 运行时开关 |
+| --- | --- | --- | --- |
+| `warmupTipEnabled` | `true` | 暖服提示开关 | `warmup_tip='0'` |
+| `warmupTipMaxPlayers` | `20` | 处理那一刻在线人数 **≤** 该值（且 > 0）才算暖服期 | — |
+| `warmupTipMessage` | `暖服挂机时如果在商人购买页面就不会被踢出哦～　暖服会自动赠送免排卡哦～` | 悄悄话文案，**每人每天一次**（`flags.warmup_tip_sent` 记当天已发名单，跨天自动重置） | — |
+
+> VIP（`vipList`）不发；`staff` 事件不发；**不占用** `joinMessageCooldownMinutes` / `joinMessageMaxPerRun`，两者互不影响。
+
+## 6. 定时全服播报（卡车规则，`notice.ts`）
+
+| 配置项 | 当前值 | 含义 | 运行时开关 |
+| --- | --- | --- | --- |
+| `truckNoticeEnabled` | `true` | 播报总开关 | `truck_notice='0'` |
+| `truckNotice` | 卡车规则长文案（128 字，单条广播发完） | 播报内容 | — |
+| `truckNoticeIntervalMinutes` | `10` | 距上次**成功**播报的最小间隔（分钟） | — |
+
+> ⚠️ **必须用 `db.claimFlag` 原子抢锁**，原因与实现见 [MECHANISMS.md](MECHANISMS.md#定时播报抢锁)。
+
+## 7. 地雷硬规则（`service.ts enforceMineBan`）
+
+| 配置项 | 当前值 | 含义 |
+| --- | --- | --- |
+| `mineBanEnabled` | `true` | 开关 |
+| `mineBanKeywords` | `["atmine"]` | 伤害来源 `cause` 子串（忽略大小写）命中即视为「放地雷」。当前**只匹配 ATMine**（`ID.Item.ATMine`），不含 IED / C4 |
+| `mineBanReason` | `禁止放地雷` | 封禁理由（末尾自动追加 `banReasonSuffix`） |
+| `mineBanAnnounce` | `{name}因放置地雷被封禁, 申诉请加Q群` | 全服公告文案，`{name}` = 玩家名 |
+
+> **不受满人限制**，非满人也执行；同一玩家只处理一次（`actions.action='mineban'` 去重）；自杀/自雷跳过。
+
+## 8. Steam 账户区域限制（`region.ts`）
+
+| 配置项 | 当前值 | 含义 | 运行时开关 |
+| --- | --- | --- | --- |
+| `regionCheckEnabled` | `true` | 开关 | `region_check='0'` |
+| `regionBlockedCodes` | `["TH","KH","IN","MM","PH","ID","RU"]` | **黑名单**：泰国/柬埔寨/印度/缅甸/菲律宾/印尼/俄罗斯。其它国家（含中国大陆、港澳台、日韩、欧美、东南亚其余国家）**一律放过** | — |
+| `regionWhitelist` | 4 个 steamId | 区域**专用**白名单：即使区域在黑名单里也不封（不查 Steam、不写 `region_allow=0`，并把已有标记复位为 1）。与业力白名单 `whitelist` 相互独立。⚠️ **不回溯解封** | — |
+| `regionBanReason` | `检测到steam账户风险 为了局内其他玩家体验已自动踢出` | 封禁理由。**末尾「申诉请加群」由 `banPlayer` 自动追加，不要在这里重复写** | — |
+| `regionAnnounceEvery` | `1` | 每封禁 N 个才发一次服务器内消息；`0`=完全不发。计数存 `flags.region_ban_count`，**广播失败不计数**（下一个人再试） | — |
+| `regionAnnounceTemplate` | `{name}因steam账户风险已被自动踢出, 申诉请加Q群` | 上述节流消息文案。走 `broadcast`，**不会**自动追加后缀，所以申诉提示写在这里 | — |
+| `regionCacheTtlMs` | `21600000`（6h） | Steam `GetPlayerSummaries` 区域查询缓存，避免每分钟重复请求 | — |
+
+> **没挂区域信息（`loccountrycode` 为空）→ 不处理**，保持默认 `region_allow=1`。
+> ⚠️ 已知局限：`loccountrycode` 是玩家在 Steam 个人资料里**自填**的可选字段，留空即可绕过。
+
+## 9. 暖服奖励（免排卡 + 抽奖，`reserved.ts`）
+
+| 配置项 | 当前值 | 含义 | 运行时开关 |
+| --- | --- | --- | --- |
+| `reservedGrantEnabled` | `true` | 总开关 | `reserved_grant='0'` |
+| `reservedGrantPlayerLimit` | `20` | 触发阈值：**上一轮**人数 < 该值 且 **这一轮** ≥ 该值（服务器从冷到暖满「跨越阈值」那一刻） | — |
+| `reservedGrantWindowStartHour` / `EndHour` | `10` / `23` | 暖服时段（**北京时间**）`[10, 23)`，即 10:00 ~ 22:59:59，**23:00 整点停** | — |
+| `reservedGrantDays` | `2` | 每次赠送天数，**叠加**到剩余预留时间上（剩 9 天 → 写 11 天，不会缩成 2 天） | — |
+| `reservedGrantReason` | `"warmup"` | 写入预留位时记录的备注（NW 预留位列表可见） | — |
+| `reservedGrantAnnounce` | `{name} 恭喜获得暖服免排２日卡` | 赠送成功的全服公告：**当前在线的每人各播一条**（`{name}` = 该玩家名），名字一个不落、不会超长被拒 | — |
+| `reservedDrawAnnounce` | `恭喜{name}中奖暖服礼品：加速器周卡，加群领奖哦～（可换免排周卡）` | 抽奖公告，**每天只抽一次**（`flags.reserved_draw_day`） | — |
+| `reservedDrawExclude` | `["76561198322901040"]` | 抽奖排除（服主不参与） | — |
+
+> 每人每天一次（`flags.reserved_daily_grants` 记当天已发名单）；人数抖动再次跨越阈值时**只补发没拿到的人**。
+> ⚠️ `POST /reserved-slots` 是**覆盖**语义：先 GET 现有剩余到期，写 `max(剩余到期, 现在) + N 天`；**永久预留（`expiresAtUtc` 为空）跳过**。
+
+## 10. 自动平衡（`balance.ts`）
+
+| 配置项 | 当前值 | 含义 | 运行时开关 |
+| --- | --- | --- | --- |
+| `autoBalanceEnabled` | `true` | 总开关 | `auto_balance='0'` |
+| `teamPriority` | `["Lonestar","Manticore","Valkyra"]` | 队伍并列取舍优先级：蓝 `Lonestar` > 绿 `Manticore` > 红 `Valkyra`（实测颜色 `#4CB1EF` / `#1DD65C` / `#FA503E`） | — |
+| `balanceNotice` | `1分钟后将自动平衡相同战队的到同一队伍, 请勿买装备` | 归队**前私聊**（发给需要移动的人） | — |
+| `balanceAnnounce` | `平衡已完成, 请勿进入其他队伍做眼, 违者永ban部队tag` | 归队完成后的**全服公告** | — |
+| `balanceWaitSeconds` | `60` | 发完通知 → 执行换队的等待秒数（跨 cron，下一分钟） | — |
+| `balanceAnnounceDelaySeconds` | `10` | 换队 → 全服公告的等待秒数（`ctx.waitUntil` 后台延迟） | — |
+| `balanceMaxSpread` | `4` | 归队**单轮移动上限**：移完 1 个 tag 后若「最多队 − 最少队 ≤ 该值」才继续移下一个，否则本轮停止（**至少移 1 个**） | — |
+| `balanceTolerance` | `1` | 超编再平衡容差：平衡到「最多队 − 最少队 ≤ 该值」 | — |
+| `balanceNewJoinMinutes` | `2` | 「新加入」判定窗口（分钟），刚进服的散人优先被再平衡移动 | — |
+| `balanceMaxRebalanceMoves` | `20` | 单次超编再平衡最多移动人数 | — |
+| `balancePlanMaxAgeMinutes` | `10` | 平衡计划最长存活（分钟），过期丢弃避免用旧名单乱动 | — |
+| `balanceCooldownSeconds` | `120` | 一次平衡结束后的冷却秒数（防止 `/players` 未刷新导致立刻重复触发） | — |
+
+> **tag** = 名字开头的 `[xxx]`，括号内内容**完全一致**才算同 tag。
+> 目标队 = 该 tag **已选队**成员里人数最多的队（并列按 `teamPriority`）；同 tag **还没选队**（`faction` 为空）的成员也一并移到该目标队和本部落会合；**全都没选队 → 跳过**（避免换图瞬间全员未选队被乱移）。全程跳过 `whitelist`。
+> 状态机存 `flags.balance_plan` / `flags.balance_last_done`。
+
+## 11. Steam API 缓存
+
+| 配置项 | 当前值 | 含义 |
+| --- | --- | --- |
+| `vacCacheTtlMs` | `21600000`（6h） | VAC/游戏封禁查询的**进程内**缓存时长 |
+| `vacRecheckMs` | `86400000`（24h） | **落库**的重查间隔：新玩家或超过该间隔才真查 Steam（`players.vac_checked_at`） |
+
+## 12. 常用改动示例
+
+**爆头率阈值 60% → 70%**
+```ts
+headshotPercentThreshold: 70,
+```
+
+**加一位老板**
+```ts
+welcomeList: ["76561198242579804", "76561198144091246", "76561198995860944", "新steamId"],
+```
+
+**改每条 VAC 封禁记录的扣分（50 → 30）**
+```ts
+vacBanUnitAmount: 30,
+```
+
+**改进服私聊的间隔（15s → 5s）**
+```ts
+joinMessageGapSeconds: 5,
+```
+
+**临时关某功能（不用发版）** —— 见 [cron/README.md](../cron/README.md#运行时开关d1-flags改完下一分钟生效不用发版) 的 flag 表。

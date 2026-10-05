@@ -23,8 +23,10 @@ export const CONFIG = {
   // 改名：renameWindowMinutes 窗口内改名 >= renameCountThreshold 次 → 直接扣 renameAmount
   renameCountThreshold: 3,
   renameAmount: 100,
-  // VAC 历史扣分
-  vacHistoryAmount: 50,
+  // Steam 封禁记录扣分：**按条计**，每条扣 vacBanUnitAmount
+  // 一条 = 1 个 VAC 封禁（NumberOfVACBans）或 1 个游戏封禁（NumberOfGameBans，如 CS Overwatch）
+  // 例：4 个游戏封禁 + 1 个 VAC 封禁 = 5 条 × 50 = -250
+  vacBanUnitAmount: 50,
   // 过远击杀（TooFar / LongShot）扣分
   tooFarKillAmount: 50,
   // 爆头率：>= headshotPercentThreshold 且击杀 >= headshotMinKills → 扣 headshotAmount
@@ -145,12 +147,18 @@ export const CONFIG = {
   regionBlockedCodes: ["TH", "KH", "IN", "MM", "PH", "ID","RU"],
   /** 区域限制专用白名单：这些 steamid 即使区域在 regionBlockedCodes 里也不封（与业力白名单 whitelist 无关） */
   regionWhitelist: ["76561199712405026", "76561199549990732", "76561198381807484","76561198322901040"],
-  /** 区域不合规的封禁理由（末尾由 banPlayer 自动追加 banReasonSuffix「申诉请加群」） */
-  regionBanReason: "检测到steam账户风险 为了局内其他玩家体验已自动踢出 申诉请加Q群",
+  /**
+   * 区域不合规的封禁理由（**不要**自己写「申诉请加群」：末尾由 banPlayer 自动追加
+   * CONFIG.banReasonSuffix，格式为 `<理由> | 申诉请加群`）
+   */
+  regionBanReason: "检测到steam账户风险 为了局内其他玩家体验已自动踢出",
   /** 每封禁 N 个才发一次服务器内消息（0=完全不发；中间的封禁一律忽略不发消息） */
   regionAnnounceEvery: 1,
-  /** 区域封禁的服务器内消息文案（`{name}` 替换为**这一个**被封玩家名，中间的不列） */
-  regionAnnounceTemplate: "{name}因steam账户风险已被自动踢出",
+  /**
+   * 区域封禁的服务器内消息文案（`{name}` 替换为**这一个**被封玩家名，中间的不列）。
+   * 走 broadcast，不会自动追加 banReasonSuffix，所以「申诉请加Q群」要写在这里。
+   */
+  regionAnnounceTemplate: "{name}因steam账户风险已被自动踢出, 申诉请加Q群",
   /** Steam 区域信息缓存时长（毫秒），避免每分钟重复请求 Steam */
   regionCacheTtlMs: 1000 * 60 * 60 * 6,
 

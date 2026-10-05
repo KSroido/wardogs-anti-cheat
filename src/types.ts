@@ -18,7 +18,7 @@ export interface Env {
   QONZER_API_KEY?: string;
 }
 
-// Nightwatch 转发来的击杀事件（内部归一化后的形状，字段来源见 docs/DATA_FORMAT.md）
+// Nightwatch 转发来的击杀事件（内部归一化后的形状，字段来源见 docs/shared/DATA_FORMAT.md）
 export interface KillEvent {
   at?: string;
   matchSeconds?: number;
@@ -54,6 +54,8 @@ export interface PlayerRow {
   rename_deducted: number | null;
   vac_banned: number;
   vac_ban_count: number;
+  /** Steam 游戏封禁数（NumberOfGameBans，如 CS Overwatch），与 VAC 封禁分开统计 */
+  game_ban_count: number;
   days_since_last_ban: number | null;
   community_banned: number;
   /** 区域是否允许：1=允许（默认），0=区域不合规（非中国/港澳台/新加坡） */
@@ -88,6 +90,8 @@ export interface PlayerContext {
   renameCount: number; // 窗口内改名次数
   vacBanned: boolean;
   vacBanCount: number;
+  /** Steam 游戏封禁数（NumberOfGameBans） */
+  gameBanCount: number;
 }
 
 export interface RuleHit {

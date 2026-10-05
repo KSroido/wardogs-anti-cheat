@@ -1,6 +1,6 @@
 // Steam 账户区域限制：**黑名单**模式 —— 区域在 regionBlockedCodes 里（泰国/柬埔寨/印度/缅甸/菲律宾/印尼）
 // 且挂了区域信息 → 直接永久封禁 + 标记 region_allow=0；其它国家（含没挂区域的）一律放过。
-// 消息策略：默认静默；每 regionAnnounceEvery（4）个封禁才广播一次 regionAnnounceTemplate
+// 消息策略：默认静默；每 regionAnnounceEvery 个封禁才广播一次 regionAnnounceTemplate
 
 // 没挂区域信息 → 不处理（保持默认 region_allow=1）
 // regionWhitelist 里的 steamid 豁免：不查 Steam、不封禁，并复位 region_allow

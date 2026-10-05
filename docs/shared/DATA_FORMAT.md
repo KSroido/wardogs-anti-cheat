@@ -1,11 +1,11 @@
 # 数据格式与字段维护指南（Data Format & Field Mapping）
 
 > 面向开发组：本文档说明 Nightwatch 转发过来的原始数据长什么样、如何鉴权、以及字段如何映射到 D1。
-> 修改字段映射只动 `src/service.ts` 的 `toKill()`；改表结构动 `schema.sql` + `src/db.ts`。
+> 修改字段映射只动 `src/service.ts` 的 `toKill()`；改表结构走 `migrations/`（见 [DEPLOY.md](DEPLOY.md#d1-数据库)）。
 
 ## 1. 转发与鉴权（如何 POST）
 
-Nightwatch 会把击杀事件 **POST 到我们的 Worker**（Cloudflare Worker + 自定义域名 `wardogs.ksroido.art`），
+Nightwatch 会把击杀事件 **POST 到 hook Worker**（Cloudflare Worker + 自定义域名 `wardogs.ksroido.art`），
 路径通常是 `/api/ingest/events`（Worker 现在**任意路径的 POST 都收**，所以路径无所谓）。
 
 **鉴权头**：
@@ -122,9 +122,10 @@ Nightwatch 的标签名是 **`TooFar`** 和 **`LongShot`**（同等权重，各�
 ## 6. 改动字段要动哪里
 
 - **加/改一个从原始数据取的字段**：改 `src/service.ts` 的 `toKill()`（读原始 → 填 `KillEvent`），
-  再改 `src/types.ts` 的 `KillEvent`，再改 `src/db.ts` 的 `insertKill()`（写库），再改 `schema.sql` 加列。
+  再改 `src/types.ts` 的 `KillEvent`，再改 `src/db.ts` 的 `insertKill()`（写库），
+  再加一条 `migrations/`（`npx wrangler d1 migrations create wardogs-anticheat 描述`）+ 改 `schema.sql`。
 - **改判定规则/阈值**：只动 `src/rules.ts`（规则）和 `src/config.ts`（阈值/关键字）。
-- **改表结构后**：**优先用 `ALTER TABLE` 增量迁移，不要 `db:reset` 清数据**。只有首次初始化/紧急重建才用 `db:reset`（会清空数据）。
+- **改表结构**：走 `migrations/` 增量迁移，**不要 `db:reset`**（会清空数据）。详见 [DEPLOY.md](DEPLOY.md#d1-数据库)。
 
 ## 7. D1 表结构（含 raw_events 存储格式）
 
@@ -165,7 +166,11 @@ Nightwatch 的标签名是 **`TooFar`** 和 **`LongShot`**（同等权重，各�
 
 ### 7.3 players（玩家主表）
 
-`steam_id(PK), name, faction, karma, vac_banned, vac_ban_count, days_since_last_ban, community_banned, vac_checked_at, created_at, updated_at`
+`steam_id(PK), name, faction, karma, fired_rules, rename_deducted, vac_banned, vac_ban_count, game_ban_count, days_since_last_ban, community_banned, region_allow, vac_checked_at, created_at, updated_at`
+
+> `vac_ban_count` = Steam `NumberOfVACBans`，`game_ban_count` = Steam `NumberOfGameBans`（游戏封禁数）。
+> 两者相加就是 `vac_history` 规则的「封禁记录条数」（每条扣 `CONFIG.vacBanUnitAmount`），见 [RULES.md](RULES.md)。
+> `region_allow`：`1` = 区域合规（默认），`0` = 曾被区域限制标记（见 [MECHANISMS.md](MECHANISMS.md#区域限制黑名单)）。
 
 ### 7.4 player_stats（聚合统计）
 

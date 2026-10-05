@@ -190,6 +190,7 @@ async function evaluatePlayer(env: Env, ctx: ExecutionContext, steamId: string):
   // VAC：新玩家或超过重查间隔才查 Steam
   let vacBanned = !!player.vac_banned;
   let vacBanCount = player.vac_ban_count;
+  let gameBanCount = player.game_ban_count;
   const lastCheck = player.vac_checked_at ? Date.parse(player.vac_checked_at) : 0;
   if (!player.vac_checked_at || Date.now() - lastCheck > CONFIG.vacRecheckMs) {
     const bans = await getSteamBans(env.STEAM_API_KEY, [steamId]);
@@ -197,6 +198,7 @@ async function evaluatePlayer(env: Env, ctx: ExecutionContext, steamId: string):
     if (info) {
       vacBanned = info.vacBanned;
       vacBanCount = info.vacBanCount;
+      gameBanCount = info.gameBanCount;
       await db.setVac(env.DB, steamId, info);
     }
   }
@@ -214,7 +216,8 @@ async function evaluatePlayer(env: Env, ctx: ExecutionContext, steamId: string):
     tooFarKills: stats?.too_far_kills ?? 0,
     renameCount,
     vacBanned,
-    vacBanCount
+    vacBanCount,
+    gameBanCount
   };
 
   const res = evaluateRules(ctx2);

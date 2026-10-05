@@ -1,6 +1,6 @@
 // Nightwatch 工作台 API 封装（替代游戏服 RCON 直连）
 // 走 nightwatch.wardogshub.net 域名（Cloudflare Worker 可访问），JWT 鉴权，能封离线玩家。
-// 接口文档见 docs/RCON.md
+// 接口文档见 docs/shared/NIGHTWATCH_API.md
 
 import { CONFIG } from "./config";
 import * as db from "./db";

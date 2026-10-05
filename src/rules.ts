@@ -29,11 +29,19 @@ export const RULES: Rule[] = [
   },
   {
     id: "vac_history",
-    label: "Steam VAC history",
-    evaluate: (c) =>
-      c.vacBanCount > 0
-        ? { hit: true, amount: CONFIG.vacHistoryAmount, reason: `${c.vacBanCount} VAC ban(s) on record` }
-        : { hit: false, amount: 0, reason: "" }
+    label: "Steam VAC / game ban history",
+    // **按条扣分**：每一条封禁记录（VAC 封禁 NumberOfVACBans + 游戏封禁 NumberOfGameBans）扣
+    // CONFIG.vacBanUnitAmount 分。例：4 个游戏封禁 + 1 个 VAC 封禁 = 5 条 × 50 = -250。
+    // 两个数字都来自 Steam Web API ISteamUser/GetPlayerBans（同一个接口的两个字段）。
+    evaluate: (c) => {
+      const total = c.vacBanCount + c.gameBanCount;
+      if (total <= 0) return { hit: false, amount: 0, reason: "" };
+      return {
+        hit: true,
+        amount: total * CONFIG.vacBanUnitAmount,
+        reason: `${c.vacBanCount} VAC ban(s) + ${c.gameBanCount} game ban(s) = ${total} ban(s) on record`
+      };
+    }
   },
   {
     id: "too_far_kill",

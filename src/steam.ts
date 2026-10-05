@@ -5,11 +5,13 @@ import { CONFIG } from "./config";
 export interface SteamBanInfo {
   vacBanned: boolean;
   vacBanCount: number;
+  /** 游戏封禁数（游戏自己/反作弊系统封的，如 CS Overwatch），与 VAC 封禁分开统计 */
+  gameBanCount: number;
   daysSinceLastBan: number;
   communityBanned: boolean;
 }
 
-const EMPTY: SteamBanInfo = { vacBanned: false, vacBanCount: 0, daysSinceLastBan: 0, communityBanned: false };
+const EMPTY: SteamBanInfo = { vacBanned: false, vacBanCount: 0, gameBanCount: 0, daysSinceLastBan: 0, communityBanned: false };
 
 const cache = new Map<string, { at: number; info: SteamBanInfo }>();
 
@@ -43,6 +45,7 @@ export async function getSteamBans(
           const info: SteamBanInfo = {
             vacBanned: !!p.VACBanned,
             vacBanCount: Number(p.NumberOfVACBans) || 0,
+            gameBanCount: Number(p.NumberOfGameBans) || 0,
             daysSinceLastBan: Number(p.DaysSinceLastBan) || 0,
             communityBanned: !!p.CommunityBanned
           };
