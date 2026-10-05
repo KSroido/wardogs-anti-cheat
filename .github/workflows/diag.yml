@@ -23,20 +23,23 @@ jobs:
             -d "$(jq -nc --arg u "$NW_USER" --arg p "$NW_PASS" '{userName:$u,password:$p}')" \
             | jq -r '.accessToken // .token // empty')
           [ -n "$TOK" ] || { echo "LOGIN FAILED"; exit 1; }
-          SID=$(curl -s -H "Authorization: Bearer $TOK" https://nightwatch.wardogshub.net/api/WardogsServer | jq -r '.[0].id // empty')
-          echo "### serverId=$SID"
+          SID=01a0ec3f-43b2-7ddc-9068-a164c8018c8a
+          B="https://nightwatch.wardogshub.net/api"
+          H="Authorization: Bearer $TOK"
 
-          echo "### server object: keys + any value mentioning region/country/geo/timeout"
-          curl -s -H "Authorization: Bearer $TOK" "https://nightwatch.wardogshub.net/api/servers/$SID" \
-            | jq -r 'paths(scalars) as $p | ($p|join(".")) + " = " + (getpath($p)|tostring)' \
-            | grep -iE 'region|country|geo|timeout|ban|whisper' | head -40
+          echo "### 1 ini config lines about region/ban/timeout/whisper"
+          curl -s -H "$H" "$B/servers/$SID/config" | jq -r '.text' | tr -d '\r' | grep -inE 'region|country|geo|timeout|whisper|ban' | head -30
 
-          for ep in settings configuration config rules; do
-            echo "### endpoint /api/servers/{\$SID}/$ep"
-            curl -s -o /tmp/r.json -w "http=%{http_code}\n" -H "Authorization: Bearer $TOK" "https://nightwatch.wardogshub.net/api/servers/$SID/$ep"
-            head -c 600 /tmp/r.json; echo
+          echo "### 2 server-log: entries mentioning regional or Anatasiaz id"
+          curl -s -H "$H" "$B/server-log?serverId=$SID&take=400" | jq -r '.items[] | "\(.at) \(.kind) \(.steamId // "-") \(.playerName // "-") \(.detail // .message // .reason // "")"' | grep -iE 'regional|76561199808433148|Anatasiaz' | head -20
+
+          echo "### 3 probe endpoints"
+          for ep in automations whispers connections kicks regions region-blocks "server-ban-rules" "vpn" "steaminfo"; do
+            code=$(curl -s -o /tmp/e.json -w "%{http_code}" -H "$H" "$B/servers/$SID/$ep")
+            echo "--- /$ep http=$code size=$(wc -c < /tmp/e.json)"
+            [ "$code" = "200" ] && head -c 400 /tmp/e.json && echo
           done
 
-          echo "### grep whole server json for old reason text"
-          curl -s -H "Authorization: Bearer $TOK" "https://nightwatch.wardogshub.net/api/servers/$SID" | grep -o 'regional connection timeout[^"]*' | head -5
+          echo "### 4 bans endpoint for that player"
+          curl -s -H "$H" "$B/bans/76561199808433148" | head -c 500; echo
           echo "### DONE"
