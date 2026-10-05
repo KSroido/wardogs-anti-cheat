@@ -1,22 +1,20 @@
-// Worker 入口：路由分发
+// Worker 入口：**只负责接收 Nightwatch 转发的击杀日志（hook）+ 后台查询接口**。
+//
+// ⚠️ 这里**没有** cron trigger。每分钟的定时任务（改名检测 / 进服私聊 / 自动平衡 /
+// 区域检查 / 预留位赠送 / 卡车播报）已拆到独立 Worker `wardogs-anticheat-cron`
+// （入口 src/cron.ts，配置 wrangler.cron.jsonc）。
+// 拆分的理由：转发必须「来一条立刻处理、绝不能丢」，不能被耗时的定时任务拖慢；
+// 而定时任务子请求多（满人时几百次），混在一起会互相抢配额。
+//
+// ⚠️ 本 Worker 已不再需要 STEAM_API_KEY / NIGHTWATCH_* （VAC 查询在转发时仍需要，
+//    查不到会跳过），但保留设置也无副作用。
 
 import * as db from "./db";
-import { runMinuteJob } from "./jobs";
 import { ingest } from "./service";
 import type { Env } from "./types";
 import { authorized, forwardAuthorized, json } from "./util";
 
 export default {
-  // 每分钟 cron：更新 server_full flag + 满人时检测改名 + 欢迎播报
-  async scheduled(event: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
-    try {
-      await runMinuteJob(env, ctx);
-    } catch (e) {
-      const err = e as Error;
-      await db.logError(env.DB, "scheduled", String(err.message ?? err));
-    }
-  },
-
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     try {
       const url = new URL(request.url);

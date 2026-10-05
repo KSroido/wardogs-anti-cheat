@@ -18,7 +18,7 @@
 | **欢迎名单（老板）** | `src/config.ts` | `welcomeList` 数组（普通赞助商）；`vipList`（永久赞助商/大老板，标语规格更高、优先） |
 | **进服私聊文案/开关** | `src/config.ts` | `joinMessages` 数组（每条一条私聊）/ `joinMessageEnabled` / `joinMessageGapSeconds`（条间隔秒）/ `joinEventKinds`（触发事件类型） |
 | **自动平衡（部落归队 / 超编再平衡）** | `src/config.ts` + `src/balance.ts` | `autoBalanceEnabled` 总开关、`teamPriority`、`balanceNotice`/`balanceAnnounce`、等待/容差/冷却；运行时可用 D1 flag `auto_balance=0` 强制关闭 |
-| **每日预留位赠送（暖服加天数）** | `src/config.ts` + `src/reserved.ts` | `reservedGrantEnabled` 总开关、`reservedGrantWindowStartHour`（北京时间暖服时段起始，默认 12）、`reservedGrantPlayerLimit`（人少才送，默认 20）、`reservedGrantMinMinutes`（进服满 5 分钟）、`reservedGrantDays`（叠加 2 天）；运行时可用 D1 flag `reserved_grant=0` 强制关闭 |
+| **暖服奖励（免排卡 + 抽奖）** | `src/config.ts` + `src/reserved.ts` | `reservedGrantEnabled` 总开关、`reservedGrantPlayerLimit`（跨越阈值，默认 20）、`reservedGrantWindowStartHour/EndHour`（北京时间时段，默认 10~23 点）、`reservedGrantDays`（叠加 2 天）、两条公告文案、`reservedDrawExclude`（抽奖排除服主）；运行时可用 D1 flag `reserved_grant=0` 强制关闭。暖服提示播报开关 `warmupBroadcastEnabled`（flag `warmup_broadcast=0`） |
 | **满人阈值** | `src/config.ts` | `serverFullThreshold` |
 | **新增/改规则逻辑** | `src/rules.ts` | `RULES` 数组 |
 | **击杀字段映射** | `src/service.ts` | `toKill()` 函数 |
@@ -109,12 +109,17 @@ src/
 | `regionAnnounceEvery` | `4` | 每封禁 N 个才发一次服务器内消息（`0` = 完全不发）；中间的封禁一律忽略不发消息 |
 | `regionAnnounceTemplate` | `{name}因steam作弊特征码被封禁` | 上述节流消息的文案，`{name}` 只替换为**这一个**被封玩家名（中间被封的名字不列） |
 | `regionCacheTtlMs` | `21600000` | Steam 区域查询缓存（6h），避免每分钟重复请求 Steam |
-| `reservedGrantEnabled` | `true` | 每日预留位赠送总开关（编译期）；运行时可用 D1 flag `reserved_grant='0'` 关闭 |
-| `reservedGrantPlayerLimit` | `20` | 在线人数**小于**该值才赠送（人少/暖服）；`>=` 直接跳过 |
-| `reservedGrantWindowStartHour` | `12` | 暖服时段起始小时（**北京时间**）：只有 `>= 该小时` 才赠送。默认 `12` = 只在 12:00~24:00 发放；**00:00~11:59 直接跳过且不消耗当天额度**（夜里挂机的人不会把下午额度先用掉）。设 `0` = 只要人少就随时发 |
-| `reservedGrantMinMinutes` | `5` | 进服时长至少达到该分钟数才赠送（查不到 `join` 事件就不发） |
+| `reservedGrantEnabled` | `true` | 暖服奖励总开关（编译期）；运行时可用 D1 flag `reserved_grant='0'` 关闭 |
+| `reservedGrantPlayerLimit` | `20` | 触发阈值：**上一轮**人数 < 该值 且 **这一轮** >= 该值才触发（「从冷到暖满」跨越那一刻） |
+| `reservedGrantWindowStartHour` / `reservedGrantWindowEndHour` | `10` / `23` | 暖服时段（北京时间）：`[10, 23)` 即 10:00~22:59:59，**23:00 整点停** |
 | `reservedGrantDays` | `2` | 每次赠送天数，**叠加**到剩余预留时间上（剩 9 天 → 写入 11 天） |
-| `reservedGrantReason` | `auto-daily` | 写入预留位时记录的备注原因（Nightwatch 列表可见） |
+| `reservedGrantReason` | `warmup` | 写入预留位时记录的备注原因（Nightwatch 列表可见） |
+| `reservedGrantAnnounce` | `{names} 恭喜获得暖服免排２日卡` | 赠送成功后的全服公告（`{names}` = 本次新获得卡的玩家名，空格分隔，一条发完） |
+| `reservedDrawAnnounce` | `恭喜{name}中奖暖服礼品：加速器周卡，加群领奖哦～（可换免排周卡）` | 抽奖公告（每天一次），`{name}` = 中奖者 |
+| `reservedDrawExclude` | `["76561198322901040"]` | 抽奖排除名单（服主不参与抽奖） |
+| `warmupBroadcastEnabled` | `true` | 暖服提示播报开关（编译期）；运行时可用 D1 flag `warmup_broadcast='0'` 关闭 |
+| `warmupBroadcastMaxPlayers` | `20` | 在线人数 <= 该值（且 > 0）时每分钟播一次暖服提示 |
+| `warmupBroadcast` | `暖服挂机时如果在商人购买页面就不会被踢出哦～　暖服会自动赠送免排卡哦～` | 暖服提示播报文案 |
 | `autoBalanceEnabled` | `true` | 自动平衡总开关（编译期）。运行时可用 D1 flag `auto_balance='0'` 强制关闭 |
 | `teamPriority` | `["Lonestar","Manticore","Valkyra"]` | 队伍优先级（并列取舍）：蓝 `Lonestar` > 绿 `Manticore` > 红 `Valkyra` |
 | `balanceNotice` | `1分钟后将自动平衡相同战队的到同一队伍, 请勿买装备` | 归队前私聊（发给需要移动的人） |
@@ -192,7 +197,8 @@ interface Rule {
 | 封禁+公告 | `service.ts` `enforceBan` | 业力归零 → `POST /bans` 封禁 + `POST /broadcast` 全图公告 |
 | 地雷硬规则 | `service.ts` `enforceMineBan` | 击杀事件 `cause` 含 `mineBanKeywords`（默认 `atmine`，即 `ID.Item.ATMine`，**仅 ATMine**）→ 立即**永久封禁击杀者（埋雷者）**，理由 `mineBanReason`，全服公告 `mineBanAnnounce`。**不受满人限制**；同一玩家只处理一次（`actions.action='mineban'` 去重，防重复封禁刷屏）；自杀/自雷跳过（`killerId === victimId`）；只针对**击杀**，读不到地雷「放置」事件（无坐标/时间/放置者） |
 | 区域限制 | `jobs.ts` + `region.ts` | 每分钟对在线玩家用 Steam `GetPlayerSummaries` 查 `loccountrycode`（按 `regionCacheTtlMs` 缓存）：区域在 `regionBlockedCodes`（`TH/KH/IN/MM/PH/ID` = 泰国/柬埔寨/印度/缅甸/菲律宾/印尼）里 → `banPlayer` **永ban** + 置 `players.region_allow=0`；**其它国家一律放过**（黑名单模式，`CN/HK/MO/TW/SG/MY/JP` 等均不封）；封禁本身**静默**，每 `regionAnnounceEvery`（默认 4）个才广播一次 `regionAnnounceTemplate`（只带一个人名，中间被封的忽略不发；计数存 D1 flag `region_ban_count`，广播失败不计数）。**没挂区域信息不处理**（默认 1）。`regionWhitelist` 里的 steamid 直接豁免（不查 Steam、不封，并复位 `region_allow=1`）。**不受满人限制**；`actions.action='regionban'` 去重（封禁失败则删记录，下轮重试）；可用 flag `region_check='0'` 关闭 |
-| 每日预留位 | `jobs.ts` + `reserved.ts` | 每分钟 cron：**北京时间 ≥ `reservedGrantWindowStartHour`（默认 12，即 12:00~24:00 暖服时段）且在线人数 < `reservedGrantPlayerLimit`（默认 20，人少/暖服）**时，给「进服 ≥ `reservedGrantMinMinutes`（默认 5 分钟，取 server-log `kind=join` 最近一次 join）」且**今天还没赠过**的在线玩家，**额外叠加** `reservedGrantDays`（默认 2）天预留位。**00:00~11:59 直接跳过且不消耗当天额度**（避免夜里零星挂机的人把下午额度先用掉）。⚠️ `POST /reserved-slots` 是**覆盖**语义，所以先 `GET` 现有剩余到期，取 `base = max(剩余到期, 现在)` 再写 `base + 2 天`（剩 9 天 → 写入 11 天，不会把 9 天缩成 2 天）。**已是永久预留（`expiresAtUtc` 为空）的人跳过**，避免把永久降级成 2 天。**每人每天只赠一次**（D1 flag `reserved_daily_grants`，只保留东八区当天；写失败不记录、下分钟重试）；不满足条件时完全不请求 API；运行时可用 flag `reserved_grant='0'` 关闭 |
+| 暖服奖励 | `jobs.ts` + `reserved.ts` | 每分钟 cron：**北京时间 `[reservedGrantWindowStartHour, reservedGrantWindowEndHour)`（默认 10:00~22:59，23:00 整点停）且上一轮人数 < `reservedGrantPlayerLimit`、这一轮 >= 该值**（跨越阈值那一刻）触发：①给当前在线所有玩家**叠加** `reservedGrantDays`（默认 2）天预留位（每人每天一次，存 flag `reserved_daily_grants`；人数抖动再跨越只补发没拿到的人）；②全服公告 `reservedGrantAnnounce`（本次新获得者名单，一条发完）；③**每天抽奖一次**（flag `reserved_draw_day`）：当前在线玩家排除 `reservedDrawExclude`（服主）随机 1 人 → 公告 `reservedDrawAnnounce`。⚠️ `POST /reserved-slots` 是**覆盖**语义：先 GET 现有剩余到期，写 `max(剩余到期, 现在) + N 天`（剩 9 天 → 写入 11 天）；**永久预留（`expiresAtUtc` 为空）跳过**。上一轮人数存 flag `reserved_prev_count`（每分钟更新）；GET 列表或抽奖公告失败时不写该 flag，下一轮自动重试 |
+| 暖服提示播报 | `jobs.ts` + `reserved.ts` `warmupBroadcastTick` | 在线人数 **<= `warmupBroadcastMaxPlayers`（默认 20）且 > 0** 时，每分钟全服播一次 `warmupBroadcast`（提示挂机别离开商人页面）。与满人无关；可用 flag `warmup_broadcast='0'` 关闭 |
 | 错误日志 | `index.ts` + `db.ts` `logError` | fetch/cron 异常写进 D1 `worker_errors` 表 |
 
 ## 5. 发布流程（⚠️ 每次改完代码必做，缺一步都不算完成）
@@ -203,8 +209,16 @@ interface Rule {
 
 ### 5.0 部署方式：GitHub Actions 自动部署（推荐）
 
-推送 `main` 后，`.github/workflows/deploy.yml` 会自动跑：**装依赖 → 类型检查 → `wrangler deploy`**。
+推送 `main` 后，`.github/workflows/deploy.yml` 会自动跑：**装依赖 → 类型检查 → 依次部署两个 Worker**：
+`wardogs-anticheat`（`wrangler.jsonc`，转发/hook）→ `wardogs-anticheat-cron`（`wrangler.cron.jsonc`，每分钟 cron）。
 你不需要再手动执行 `npx wrangler deploy`。
+
+> ⚠️ **两个 Worker 的密钥是各自独立的**（Cloudflare secret 不跨 Worker 继承）：
+> - `wardogs-anticheat`（转发）：`FORWARD_TOKEN`、`NIGHTWATCH_USERNAME/PASSWORD`（判定里封禁/公告要用）、`STEAM_API_KEY`（VAC）、`ADMIN_TOKEN`（查询接口）、可选 `NOTIFY_WEBHOOK`
+> - `wardogs-anticheat-cron`（定时）：`NIGHTWATCH_USERNAME`、`NIGHTWATCH_PASSWORD`、`STEAM_API_KEY`（区域检查用）
+>
+> 给 cron Worker 设置：`npx wrangler secret put <NAME> --config wrangler.cron.jsonc`（对每个名字各跑一次）。
+> 未配置时 `src/cron.ts` 会 fail-safe 跳过并打日志，不会每分钟刷失败请求。
 
 仓库需要的两个 secret（已在仓库里配好，**不要把值写进任何文件**）：
 

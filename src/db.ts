@@ -80,25 +80,71 @@ export async function getStats(d1: D1Database, steamId: string): Promise<StatsRo
   return (await d1.prepare(`SELECT * FROM player_stats WHERE steam_id = ?`).bind(steamId).first()) as StatsRow | null;
 }
 
-/** 记录一次改名（名字与库中不同则落一条），用于频繁改名检测 */
-export async function recordName(
+
+/**
+ * 批量同步在线玩家名字（改名检测）—— 把原来「每玩家 3~4 次 D1 调用」压成
+ * 「1 次查询（分块）+ 1~数次 batch」，子请求从 O(人数) 降到 O(1)。
+ *
+ * 满人时在线约 100 人，旧写法（每玩家 ensurePlayer + recordName）一轮要 300~400 次子请求，
+ * 是每分钟 cron 里最大的开销来源，也是拆分 Worker 的主因之一。行为与旧写法完全一致：
+ *   - 库里没有 → 建行（初始业力照旧走 initialKarmaFor）
+ *   - 名字变了 → 记一条 name_changes（仅当原名非空）并更新 players.name
+ *   - 名字没变 → 不写
+ */
+export async function syncOnlineNames(
   d1: D1Database,
-  steamId: string,
-  name: string,
-  matchId: string,
+  players: Array<{ steamId: string; name: string; faction: string }>,
   at: string
 ): Promise<void> {
-  if (!name) return;
-  const prev = await d1.prepare(`SELECT name FROM players WHERE steam_id = ?`).bind(steamId).first();
-  const prevName = prev ? String((prev as Record<string, unknown>).name ?? "") : "";
-  if (prevName === name) return; // 名字没变，跳过（省一次 D1 写）
-  if (prevName) {
-    await d1
-      .prepare(`INSERT INTO name_changes (steam_id, name, previous_name, match_id, at) VALUES (?,?,?,?,?)`)
-      .bind(steamId, name, prevName, matchId || "", at)
-      .run();
+  const list = players.filter((p) => p.steamId && p.name);
+  if (list.length === 0) return;
+
+  // 1) 一次性查出这些 steamid 当前库里的名字（分块，避开 D1 绑定参数上限）
+  const existing = new Map<string, string>();
+  const CHUNK = 90;
+  for (let i = 0; i < list.length; i += CHUNK) {
+    const chunk = list.slice(i, i + CHUNK);
+    const placeholders = chunk.map(() => "?").join(",");
+    const { results } = await d1
+      .prepare(`SELECT steam_id, name FROM players WHERE steam_id IN (${placeholders})`)
+      .bind(...chunk.map((p) => p.steamId))
+      .all<{ steam_id: string; name: string }>();
+    for (const r of results ?? []) existing.set(String(r.steam_id), String(r.name ?? ""));
   }
-  await d1.prepare(`UPDATE players SET name = ?, updated_at = ? WHERE steam_id = ?`).bind(name, at, steamId).run();
+
+  // 2) 内存里算好要写什么，再一次性 batch 提交（batch 整体只算一次子请求）
+  const stmts: D1PreparedStatement[] = [];
+  for (const p of list) {
+    const prev = existing.get(p.steamId);
+    if (prev === undefined) {
+      stmts.push(
+        d1
+          .prepare(
+            `INSERT INTO players (steam_id, name, faction, karma) VALUES (?, ?, ?, ?)
+             ON CONFLICT(steam_id) DO NOTHING`
+          )
+          .bind(p.steamId, p.name, p.faction || "", initialKarmaFor(p.steamId))
+      );
+      continue;
+    }
+    if (prev === p.name) continue; // 名字没变，不写
+    if (prev) {
+      stmts.push(
+        d1
+          .prepare(`INSERT INTO name_changes (steam_id, name, previous_name, match_id, at) VALUES (?,?,?,?,?)`)
+          .bind(p.steamId, p.name, prev, "", at)
+      );
+    }
+    stmts.push(
+      d1.prepare(`UPDATE players SET name = ?, updated_at = ? WHERE steam_id = ?`).bind(p.name, at, p.steamId)
+    );
+  }
+  if (stmts.length === 0) return;
+
+  // D1 单次 batch 上限 100 条语句，超了分批提交
+  for (let i = 0; i < stmts.length; i += 100) {
+    await d1.batch(stmts.slice(i, i + 100));
+  }
 }
 
 export async function countRenames(d1: D1Database, steamId: string, windowMinutes: number): Promise<number> {

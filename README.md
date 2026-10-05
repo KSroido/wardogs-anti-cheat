@@ -27,27 +27,43 @@
 
 ```
 src/
-  index.ts      Worker 入口 + 路由（POST 收转发 / GET 查询）
+  index.ts      转发 Worker（hook）入口：POST 收击杀转发 / GET 后台查询（无 cron）
+  cron.ts       定时 Worker 入口：每分钟 cron（无任何公开路由）
   service.ts    事件编排：接收 → 归一化 → 落库 → 聚合 → 判定 → 可能踢出
   db.ts         D1 数据访问层（所有 SQL）
   rules.ts      判定规则（函数列表 0..n-1，命中扣业力）
-  rcon.ts       Nightwatch API 封装（封禁/公告/状态/玩家列表/私聊/换队）
-  steam.ts      Steam Web API VAC 查询（带缓存）
-  jobs.ts       每分钟 cron：server_full + 改名检测 + 进服处理 + 自动平衡 + 定时播报
+  rcon.ts       Nightwatch API 封装（封禁/公告/状态/玩家列表/私聊/换队/预留位）
+  steam.ts      Steam Web API VAC/区域查询（带缓存）
+  jobs.ts       每分钟 cron 编排：server_full + 改名检测 + 进服处理 + 自动平衡 + 区域 + 暖服 + 播报
   join.ts       进服事件处理（私聊须知 + 赞助商广播；team/switch 事件 id 去重）
   notice.ts     定时全服播报（卡车规则，默认每 10 分钟一次）
   balance.ts    自动平衡（按 [clan tag] 归队 + 超编再平衡；D1 状态机 + 延时）
-  reserved.ts   每日预留位赠送（人少时给进服够久的人「叠加」N 天 reserved slot）
+  reserved.ts   暖服奖励（人数跨越20时给在场所有人叠加2天免排卡 + 公告 + 每天抽奖）+ 暖服提示播报
+  region.ts     Steam 账户区域限制（黑名单：泰/柬/印/缅/菲/印尼）
   welcome.ts    新对局欢迎在线赞助商（matchId 变化时）
   config.ts     全局配置（阈值/扣分/关键字，占位数值待调）
   types.ts      类型 + Env 绑定
   util.ts       工具（pick 兼容大小写 / 标签匹配 / 击杀分类 / 鉴权）
 schema.sql       D1 表结构
 schema.drop.sql  db:reset 用
+wrangler.jsonc       转发 Worker 配置（wardogs-anticheat，绑自定义域名，无 cron）
+wrangler.cron.jsonc  定时 Worker 配置（wardogs-anticheat-cron，只挂 cron，共用同一个 D1）
 docs/DATA_FORMAT.md  数据格式与字段维护指南
 docs/RCON.md         Nightwatch 工作台 API（封禁/公告/玩家列表）
 docs/MAINTENANCE.md  维护指南（config/规则/部署/密钥，改代码先看这个）
 ```
+
+## 双 Worker 架构（2026-10 拆分）
+
+| Worker | 入口 / 配置 | 职责 | 触发方式 |
+| --- | --- | --- | --- |
+| `wardogs-anticheat` | `src/index.ts` / `wrangler.jsonc` | **接收 Nightwatch 击杀转发（hook）**：归一化 → 落库 → 业力判定 → 封禁/公告；另有 GET 后台查询接口 | NW 主动 POST 到 `https://wardogs.ksroido.art` |
+| `wardogs-anticheat-cron` | `src/cron.ts` / `wrangler.cron.jsonc` | **每分钟轮询**：改名检测 / 进服私聊 / 赞助商广播 / 自动平衡 / 区域检查 / 暖服奖励+播报 / 卡车播报 | cron `*/1 * * * *` |
+
+拆分理由：转发必须「来一条立刻处理、绝不能丢」，不能被耗时的定时任务拖慢；而定时任务满人时子请求多（几百次），混在一起会互相抢配额导致超时。两者共用同一套模块和**同一个 D1 库**。
+
+> ⚠️ Cloudflare 的 **secret 不会跨 Worker 继承**。`wardogs-anticheat-cron` 首次部署后需单独设置：`NIGHTWATCH_USERNAME` / `NIGHTWATCH_PASSWORD` / `STEAM_API_KEY`（用 `wrangler secret put <名> --config wrangler.cron.jsonc`）。未配置时 cron 会 fail-safe 跳过（不会每分钟刷失败请求）。
+> 自检 cron 是否生效：看 D1 `flags` 表里 `server_full` 的 `updated_at` 是否每分钟都在刷新。
 
 ## D1 表
 
@@ -84,7 +100,8 @@ docs/MAINTENANCE.md  维护指南（config/规则/部署/密钥，改代码先�
 - 与满人无关：cron 每分钟检查一次，距上次成功播报满 `truckNoticeIntervalMinutes`（默认 10）分钟就全服广播一次卡车规则 `truckNotice`（`notice.ts`）。可用 D1 flag `truck_notice='0'` 关闭。
 - 与满人无关（硬规则）：击杀事件 `cause` 命中 `config.ts` 的 `mineBanKeywords`（默认 `atmine`，即线上的 `ID.Item.ATMine`，**仅 ATMine，不含 IED/C4**）→ 立即**永久封禁击杀者（埋雷者）**，理由 `禁止放地雷`，全服公告「xxx因放置地雷被封禁」。**不受满人限制，非满人也执行**；同一玩家只处理一次（`actions.action='mineban'` 去重）；自杀/自雷跳过。见 `service.ts` `enforceMineBan`。
 - 与满人无关（硬规则）：每轮 cron 用 Steam `GetPlayerSummaries` 查在线玩家的账户区域 `loccountrycode`（带缓存），**黑名单模式** —— 区域在 `regionBlockedCodes`（=`TH/KH/IN/MM/PH/ID`，泰国/柬埔寨/印度/缅甸/菲律宾/印尼）里 → **永久封禁**，理由 `regional connection timeout 检测到steam账户作弊特征码`（自动补「申诉请加群」），并置 `players.region_allow=0`；**其它国家一律放过**（含中国大陆/港澳台/日韩/欧美）。封禁默认静默，每封禁 4 个才全服公告一次 `xxx因steam作弊特征码被封禁`（只带一个人名，中间被封的名字忽略不发）。**没挂区域信息不处理**（保持默认 `region_allow=1`）；`config.ts` 的 `regionWhitelist` 可豁免指定 steamid。见 `region.ts`；可用 D1 flag `region_check='0'` 关闭。
-- 与满人无关（福利）：cron 每分钟检查，**北京时间 12:00~24:00（暖服时段）且在线人数 < 20**（人少）时，给「进服 ≥ 5 分钟」的在线玩家**额外叠加 2 天 reserved slot（免排队预留位）**。凌晨 00:00~11:59 不发、也不消耗当天额度。因为 Nightwatch 的预留位接口是**覆盖**语义，实现上先读现有剩余到期时间再写 `剩余 + 2 天`（剩 9 天 → 写入 11 天，不会被缩成 2 天）；**已是永久预留的人跳过**。**每人每天只赠一次**（D1 flag `reserved_daily_grants`，东八区当天）。见 `reserved.ts`；可用 D1 flag `reserved_grant='0'` 关闭。
+- 与满人无关（福利）：**暖服奖励** —— cron 每分钟检查，**北京时间 10:00~22:59（23:00 整点停）**且**上一轮人数 < 20、这一轮 >= 20**（服务器从冷到暖满跨越阈值的那一刻）时：①给当前在线**所有玩家**叠加 2 天 reserved slot（免排卡，每人每天一次，人数抖动再次跨越只补发给没拿到的人）；②全服公告一条 `xx xx xxx 恭喜获得暖服免排２日卡`；③**每天抽奖一次**：从当前在线玩家（排除服主 `reservedDrawExclude`）随机 1 人，公告 `恭喜xxx中奖暖服礼品：加速器周卡，加群领奖哦～（可换免排周卡）`。因 Nightwatch 预留位接口是**覆盖**语义，先读现有剩余到期时间再写 `剩余 + 2 天`（剩 9 天 → 写入 11 天，不会缩成 2 天）；**已是永久预留的人跳过**。见 `reserved.ts`；可用 D1 flag `reserved_grant='0'` 关闭。
+- 与满人无关（提示）：**人数 ≤ 20 且 > 0 时，每分钟全服播报一次** `暖服挂机时如果在商人购买页面就不会被踢出哦～　暖服会自动赠送免排卡哦～`（`warmupBroadcastTick`）；可用 D1 flag `warmup_broadcast='0'` 关闭。
 
 ## 判定规则
 

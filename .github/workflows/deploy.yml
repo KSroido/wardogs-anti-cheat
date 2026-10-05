@@ -36,16 +36,36 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
-      - name: Deploy Worker to Cloudflare
+      - name: Deploy Worker（转发 / hook）to Cloudflare
         uses: cloudflare/wrangler-action@v3
         with:
           # 密钥只从 GitHub Secrets 读取，绝不硬编码在本文件里
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           command: deploy
+          config: wrangler.jsonc
+        env:
+          WRANGLER_SEND_METRICS: "false"
+
+      - name: Deploy Worker（每分钟 cron）to Cloudflare
+        uses: cloudflare/wrangler-action@v3
+        with:
+          # 第二个 Worker：只挂 cron trigger，与转发 Worker 共用同一个 D1
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: deploy
+          config: wrangler.cron.jsonc
         env:
           WRANGLER_SEND_METRICS: "false"
 
       - name: Summary
         if: always()
-        run: echo "部署完成。检查 https://wardogs.ksroido.art/api/health"
+        run: |
+          echo "部署完成。"
+          echo "  转发 Worker（hook） : https://wardogs.ksroido.art/"
+          echo "  定时 Worker（cron） : wardogs-anticheat-cron"
+          echo ""
+          echo "若定时任务没生效，检查 wardogs-anticheat-cron 是否已设置密钥："
+          echo "  NIGHTWATCH_USERNAME / NIGHTWATCH_PASSWORD / STEAM_API_KEY"
+          echo "（Cloudflare secret 不会跨 Worker 继承，需对该 Worker 单独 wrangler secret put）"
+          echo "自检：看 D1 flags 表里 server_full 的 updated_at 是否每分钟都在刷新。"

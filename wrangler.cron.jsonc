@@ -1,0 +1,24 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // 第二个 Worker：**只**跑每分钟的定时任务，没有任何公开路由。
+  // 与转发 Worker（wrangler.jsonc / wardogs-anticheat）共用同一个 D1 库。
+  "name": "wardogs-anticheat-cron",
+  "main": "src/cron.ts",
+  "compatibility_date": "2026-01-01",
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "wardogs-anticheat",
+      "database_id": "331c182d-9de0-46c0-9c23-72d08e2e0413"
+    }
+  ],
+  "triggers": {
+    "crons": ["*/1 * * * *"]
+  }
+
+  // ⚠️ 首次部署后必须给**这个 Worker**单独设置密钥（Cloudflare 的 secret 不会跨 Worker 继承）：
+  //     wrangler secret put NIGHTWATCH_USERNAME --config wrangler.cron.jsonc
+  //     wrangler secret put NIGHTWATCH_PASSWORD --config wrangler.cron.jsonc
+  //     wrangler secret put STEAM_API_KEY    --config wrangler.cron.jsonc
+  //   没配时 src/cron.ts 会 fail-safe 直接跳过（不会每分钟刷失败请求）。
+}

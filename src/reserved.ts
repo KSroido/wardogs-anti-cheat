@@ -1,33 +1,44 @@
-// 每日预留位赠送（reserved slot）
+// 暖服奖励（reserved slot 免排卡）
 //
-// 规则（见 config.ts）：
-//   1) **北京时间处于暖服时段** reservedGrantWindowStartHour~24:00（默认 12:00 起）才启动；
-//      00:00~11:59 直接返回，不消耗当天额度（避免夜里零星几个挂机的人把下午的额度先用了）；
-//   2) 在线人数 < reservedGrantPlayerLimit（默认 20，人少/暖服）时启动；
-//   3) 给「进服时长 ≥ reservedGrantMinMinutes（默认 5 分钟）」的在线玩家，
-//      额外叠加 reservedGrantDays（默认 2）天预留位；
-//   4) 每人每天只赠一次（记录在 D1 flag reserved_daily_grants，失败不记录、下分钟重试）。
+// 触发（每分钟 cron 判断一次，三个条件同时满足）：
+//   1) 北京时间在暖服时段内：[reservedGrantWindowStartHour, reservedGrantWindowEndHour)
+//      （默认 10:00 ~ 22:59:59，23:00 整点停）；
+//   2) **上一轮**在线人数 < reservedGrantPlayerLimit（默认 20）
+//      且 **这一轮**在线人数 >= 该值 —— 即「服务器从冷到暖满」跨越阈值的那一刻；
+//   3) 当前在线玩家里还有「今天没拿到过卡」的人，或今天还没抽过奖。
 //
-// ⚠️ 关键：Nightwatch 的 POST /reserved-slots 是**覆盖**语义 —— 直接发「2 天」会把玩家已有的
-// 预留时间**缩短**（原本还剩 9 天 → 变成 2 天）。所以必须先 GET 现有剩余到期时间，
+// 触发后做三件事：
+//   a. 发卡：给当前在线的每个玩家额外叠加 reservedGrantDays（默认 2）天预留位
+//      （每人每天只发一次；人数抖动再次跨越时只补发给今天还没拿到的人）；
+//   b. 公告1（全服一条）：`名字1 名字2 … 恭喜获得暖服免排２日卡`（只列本次新获得的人）；
+//   c. 抽奖（**每天只抽一次**）：从当前在线玩家中排除 reservedDrawExclude（服主）后随机 1 人，
+//      公告2（全服）：`恭喜xx中奖暖服礼品：加速器周卡，加群领奖哦～（可换免排周卡）`。
+//      抽奖直接用「这一轮 cron 实时拿到的玩家列表」——触发瞬间之后又有人退/进，就以当前列表为准。
+//
+// ⚠️ 覆盖语义（重要，别改错）：Nightwatch 的 POST /reserved-slots 是**覆盖** expiresAtUtc，
+// 直接发「2 天」会把已有 9 天**缩短**成 2 天。所以必须先 GET 现有到期时间，
 // 取 base = max(剩余到期, 现在)，再写 base + 2 天（9 + 2 = 11 天）覆盖回去。
 // 已经是**永久**预留（expiresAtUtc 为空）的人跳过不动，避免把永久降级成 2 天。
 //
-// 进服时长来自 Nightwatch 服务端日志的 `join` 事件（`GET /api/server-log?kind=join`），
-// 取每个 steamId 最近一次 join 的时间；查不到就跳过（不凭猜测发放）。
+// 失败重试策略：GET 预留位列表失败 / 抽奖公告失败 → 不写「上一轮人数」，下一轮条件仍成立就自动重试；
+// 个别人 POST 发卡失败 → 该人本轮漏发（记 worker_errors），可靠后续人数跨越补发。
 
 import { CONFIG } from "./config";
 import * as db from "./db";
-import { getServerLog, reservedSlots, setReservedSlot } from "./rcon";
+import { broadcast, reservedSlots, setReservedSlot } from "./rcon";
 import type { Env } from "./types";
 import type { PlayerInfo } from "./util";
 
-/** 每人每天已赠送记录：{ "2026-10-04": ["765...", ...] }（只保留当天） */
+/** 今天已发过卡的人：{ "2026-10-05": ["765...", ...] }（只保留当天） */
 const GRANTS_KEY = "reserved_daily_grants";
+/** 上一轮 cron 的在线人数（判断「跨越阈值」用） */
+const PREV_COUNT_KEY = "reserved_prev_count";
+/** 今天是否已抽过奖（东八区日期） */
+const DRAW_DAY_KEY = "reserved_draw_day";
 
 const DAY_MS = 86_400_000;
 
-/** 今天日期（东八区），用于「每人每天只赠一次」 */
+/** 今天日期（东八区），用于「每人每天一次」「每天抽一次」 */
 function todayCst(now: number): string {
   return new Date(now + 8 * 3600_000).toISOString().slice(0, 10);
 }
@@ -37,10 +48,12 @@ function cstHour(now: number): number {
   return new Date(now + 8 * 3600_000).getUTCHours();
 }
 
-/** 是否处于暖服时段（[reservedGrantWindowStartHour, 24)），不在则不消耗当天额度 */
+/** 是否处于暖服时段 [startHour, endHour)（默认 10:00 ~ 22:59:59，23:00 整点停） */
 function inGrantWindow(now: number): boolean {
+  const h = cstHour(now);
   const start = Math.min(23, Math.max(0, Math.trunc(CONFIG.reservedGrantWindowStartHour)));
-  return cstHour(now) >= start;
+  const end = Math.min(24, Math.max(0, Math.trunc(CONFIG.reservedGrantWindowEndHour)));
+  return h >= start && h < end;
 }
 
 function str(v: unknown): string {
@@ -74,24 +87,7 @@ function parseReserved(data: unknown): Map<string, ReservedRow> {
   return out;
 }
 
-/** 在线玩家最近一次 `join` 的时间（epoch ms）：Map<steamId, at> */
-async function onlineJoinTimes(env: Env): Promise<Map<string, number>> {
-  const map = new Map<string, number>();
-  const res = await getServerLog(env, { kind: "join", take: 100 });
-  if (!res.ok) return map;
-  const o = res.data as Record<string, unknown> | null;
-  const items = o && Array.isArray(o.items) ? (o.items as Array<Record<string, unknown>>) : [];
-  for (const it of items) {
-    const steamId = str(it.steamId ?? it.SteamId);
-    const at = Date.parse(str(it.at ?? it.At));
-    if (!steamId || !Number.isFinite(at)) continue;
-    const prev = map.get(steamId);
-    if (prev === undefined || at > prev) map.set(steamId, at);
-  }
-  return map;
-}
-
-/** 读取「今天已赠送」名单，顺便清掉过期日期 */
+/** 读取「今天已发过卡」名单 */
 async function loadDone(env: Env, today: string): Promise<Set<string>> {
   const raw = await db.getFlag(env.DB, GRANTS_KEY);
   let parsed: Record<string, unknown> = {};
@@ -110,76 +106,117 @@ async function saveDone(env: Env, today: string, done: Set<string>): Promise<voi
 }
 
 /**
- * 每分钟调用（cron）：在线人数 < 上限时，给进服够久的在线玩家叠加预留位天数。
- * 与满人无关。
+ * 每分钟调用（cron）：人数跨越阈值（上一轮 < N，这一轮 >= N）时，
+ * 给当前在线所有玩家叠加免排卡 + 全服公告 + 每天抽 1 人送周卡。与满人无关。
  */
 export async function dailyReservedSlots(env: Env, list: PlayerInfo[]): Promise<void> {
   if (!CONFIG.reservedGrantEnabled) return;
   if ((await db.getFlag(env.DB, "reserved_grant")) === "0") return;
 
-  // 暖服时段：北京时间 00:00~reservedGrantWindowStartHour（默认 12:00）不赠，也不消耗当天额度
-  if (!inGrantWindow(Date.now())) return;
-
-  // 人数条件：必须「有人且少于上限」（0 人时没有任何在线玩家可赠）
-  if (list.length === 0 || list.length >= CONFIG.reservedGrantPlayerLimit) return;
-
   const now = Date.now();
   const today = todayCst(now);
+  const limit = Math.max(1, CONFIG.reservedGrantPlayerLimit);
+
+  // 上一轮人数（第一轮没有记录则不触发，只写记录）
+  const prevRaw = await db.getFlag(env.DB, PREV_COUNT_KEY);
+  const prev = prevRaw === null ? null : Number(prevRaw);
+  const cur = list.length;
+
+  const crossed = prev !== null && Number.isFinite(prev) && prev < limit && cur >= limit;
+
+  // 今天已发卡名单 + 今天是否已抽奖
   const done = await loadDone(env, today);
-  const pending = done.size > 0; // 今天已经赠过 → 说明有旧日期需要清理
+  const targets = list.filter((p) => p.steamId && !done.has(p.steamId));
+  const needDraw = (await db.getFlag(env.DB, DRAW_DAY_KEY)) !== today;
 
-  // 已符合条件（进服够久）且今天还没赠过的人
-  const minMs = Math.max(0, CONFIG.reservedGrantMinMinutes) * 60_000;
-  const joinAt = await onlineJoinTimes(env);
-  const eligible = list.filter((p) => {
-    if (!p.steamId || done.has(p.steamId)) return false;
-    const at = joinAt.get(p.steamId);
-    return at !== undefined && now - at >= minMs;
-  });
-
-  if (eligible.length === 0) {
-    if (pending) await saveDone(env, today, done); // 只为清旧日期
+  if (!inGrantWindow(now) || !crossed || (targets.length === 0 && !needDraw)) {
+    // 不触发也要把本轮人数写回（下一轮比较用）；时段外同样更新，避免跨时段误判
+    await db.setFlag(env.DB, PREV_COUNT_KEY, String(cur));
     return;
   }
 
-  // 读现有预留位，算「剩余时间 + N 天」
-  const rr = await reservedSlots(env);
-  if (!rr.ok) {
-    await db.logError(env.DB, "reserved", `list failed: ${rr.status}`);
-    return;
-  }
-  const current = parseReserved(rr.data);
-
+  // a) 发卡：当前在线且今天没拿过的人
   const days = Math.max(0, CONFIG.reservedGrantDays);
-  const added: string[] = [];
+  const grantedNames: string[] = [];
   let skippedPermanent = 0;
 
-  for (const p of eligible) {
-    const row = current.get(p.steamId);
-    const existing = row?.expiresAtUtc ? Date.parse(row.expiresAtUtc) : NaN;
-
-    // 已经是永久预留（或到期时间读不出来）→ 不动，避免把永久降级成 N 天
-    if (row && (!row.expiresAtUtc || !Number.isFinite(existing))) {
-      skippedPermanent++;
-      continue;
+  if (targets.length > 0) {
+    const rr = await reservedSlots(env);
+    if (!rr.ok) {
+      // 整轮失败：不写 PREV_COUNT_KEY，下一轮（人数条件仍满足时）自动重试
+      await db.logError(env.DB, "reserved", `list failed: ${rr.status}`);
+      return;
     }
+    const current = parseReserved(rr.data);
 
-    // 覆盖语义的关键：base 取「剩余到期」和「现在」的较大者，再 +N 天
-    const base = Number.isFinite(existing) && existing > now ? existing : now;
-    const next = new Date(base + days * DAY_MS).toISOString();
-    const r = await setReservedSlot(env, p.steamId, p.name, next, CONFIG.reservedGrantReason);
-    if (r.ok) {
-      added.push(p.steamId);
-      done.add(p.steamId);
-    } else {
-      // 失败不记录 → 下分钟自动重试
-      await db.logError(env.DB, "reserved", `set ${p.steamId} -> ${next} failed: ${r.status}`);
+    for (const p of targets) {
+      const row = current.get(p.steamId);
+      const existing = row?.expiresAtUtc ? Date.parse(row.expiresAtUtc) : NaN;
+
+      // 已经是永久预留（或到期时间读不出来）→ 不动，避免把永久降级成 N 天
+      if (row && (!row.expiresAtUtc || !Number.isFinite(existing))) {
+        skippedPermanent++;
+        done.add(p.steamId); // 永久的人也算「已处理」，否则每次跨越都会重试他
+        continue;
+      }
+
+      // 覆盖语义的关键：base 取「剩余到期」和「现在」的较大者，再 +N 天
+      const base = Number.isFinite(existing) && existing > now ? existing : now;
+      const next = new Date(base + days * DAY_MS).toISOString();
+      const r = await setReservedSlot(env, p.steamId, p.name, next, CONFIG.reservedGrantReason);
+      if (r.ok) {
+        done.add(p.steamId);
+        grantedNames.push(p.name);
+      } else {
+        // 失败不记录 → 后续人数再次跨越时可补发
+        await db.logError(env.DB, "reserved", `set ${p.steamId} -> ${next} failed: ${r.status}`);
+      }
+    }
+    await saveDone(env, today, done);
+
+    // b) 公告1：本次新获得卡的人（一条发完）
+    if (grantedNames.length > 0) {
+      const msg = CONFIG.reservedGrantAnnounce.replace("{names}", grantedNames.join(" "));
+      const r = await broadcast(env, msg);
+      if (!r.ok) await db.logError(env.DB, "reserved", `grant announce failed: ${r.status}`);
     }
   }
 
-  if (added.length > 0 || pending) await saveDone(env, today, done);
+  // c) 抽奖（每天一次）：从当前在线玩家排除服主后随机 1 人
+  if (needDraw) {
+    const excluded = new Set(CONFIG.reservedDrawExclude);
+    const pool = list.filter((p) => p.steamId && !excluded.has(p.steamId));
+    if (pool.length > 0) {
+      const winner = pool[Math.floor(Math.random() * pool.length)];
+      const msg = CONFIG.reservedDrawAnnounce.replace("{name}", winner.name);
+      const r = await broadcast(env, msg);
+      if (r.ok) {
+        await db.setFlag(env.DB, DRAW_DAY_KEY, today);
+        console.log(`[reserved] draw winner: ${winner.name} (${winner.steamId}) pool=${pool.length}`);
+      } else {
+        // 抽奖公告失败：不写 PREV_COUNT_KEY，下一轮重试抽奖
+        await db.logError(env.DB, "reserved", `draw announce failed: ${r.status}`);
+        return;
+      }
+    } else {
+      // 池子为空（极端：在线全是排除名单里的人）→ 标记今天不再抽
+      await db.setFlag(env.DB, DRAW_DAY_KEY, today);
+    }
+  }
+
+  // 全部成功后才写本轮人数（下一轮比较用）
+  await db.setFlag(env.DB, PREV_COUNT_KEY, String(cur));
   console.log(
-    `[reserved] +${days}d x${added.length} (skipped permanent=${skippedPermanent})` +
-      ` players=${list.length}/${CONFIG.reservedGrantPlayerLimit} eligible=${eligible.length}`
+    `[reserved] warmup trigger: prev=${prev} cur=${cur} granted=${grantedNames.length}` +
+      ` skippedPermanent=${skippedPermanent} draw=${needDraw ? "yes" : "no"}`
   );
+}
+
+/** 暖服提示播报：在线人数 <= 上限（且 > 0）时，每分钟全服播一次。与满人无关。 */
+export async function warmupBroadcastTick(env: Env, onlineCount: number): Promise<void> {
+  if (!CONFIG.warmupBroadcastEnabled) return;
+  if ((await db.getFlag(env.DB, "warmup_broadcast")) === "0") return;
+  if (onlineCount <= 0 || onlineCount > CONFIG.warmupBroadcastMaxPlayers) return;
+  const r = await broadcast(env, CONFIG.warmupBroadcast);
+  if (!r.ok) await db.logError(env.DB, "warmup_broadcast", `failed: ${r.status}`);
 }

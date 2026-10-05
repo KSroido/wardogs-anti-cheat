@@ -153,28 +153,41 @@ export const CONFIG = {
   /** Steam 区域信息缓存时长（毫秒），避免每分钟重复请求 Steam */
   regionCacheTtlMs: 1000 * 60 * 60 * 6,
 
-  // ---------- 每日预留位赠送（reserved slot）----------
+  // ---------- 暖服奖励（reserved slot 免排卡）----------
 
-  /** 预留位赠送总开关（编译期）；运行时可用 D1 flag `reserved_grant=0` 关闭 */
+  /** 暖服奖励总开关（编译期）；运行时可用 D1 flag `reserved_grant='0'` 关闭 */
   reservedGrantEnabled: true,
-  /** 在线人数**小于**该值时才赠送（人少/暖服时）；>= 该值直接跳过 */
-  reservedGrantPlayerLimit: 20,
   /**
-   * 暖服时段起始小时（**北京时间**，0..23）：只有北京时间 >= 该小时才赠送。
-   * 默认 12 表示只在 12:00~24:00 发放 —— 00:00~11:59 直接跳过且**不消耗当天额度**，
-   * 避免夜里零星挂机的人把下午暖服那一批人的额度先用了。
-   * 想恢复「只要人少就随时发」把它设为 0。
+   * 触发阈值（每分钟 cron 判断）：**上一轮**在线人数 < 该值 且 **这一轮**在线人数 >= 该值
+   * —— 即「服务器从冷到暖满」跨越阈值的那一刻，奖励当前在线的所有玩家。
+   * 上一轮人数存 D1 flag `reserved_prev_count`（每分钟更新）。
    */
-  reservedGrantWindowStartHour: 12,
-  /** 进服时长至少达到该分钟数才赠送（避免刚连上就白拿） */
-  reservedGrantMinMinutes: 5,
+  reservedGrantPlayerLimit: 20,
+  /** 暖服时段（北京时间）：[startHour, endHour)，默认 10:00 ~ 22:59:59（**23:00 整点停**） */
+  reservedGrantWindowStartHour: 10,
+  reservedGrantWindowEndHour: 23,
   /**
    * 每次赠送天数，**额外叠加**到剩余预留时间上。
    * 例：昨天给了 10 天、今天还剩 9 天 → 写入 9+2=11 天（而不是覆盖成 2 天）。
    */
   reservedGrantDays: 2,
   /** 写入预留位时记录的备注原因（Nightwatch 预留位列表里可见） */
-  reservedGrantReason: "auto-daily",
+  reservedGrantReason: "warmup",
+  /** 赠送成功后的全服公告（`{names}` = 本次新获得卡的玩家名，空格分隔，一条发完） */
+  reservedGrantAnnounce: "{names} 恭喜获得暖服免排２日卡",
+  /** 抽奖公告（**每天只抽一次**，从当前在线玩家中随机 1 人；`{name}` = 中奖者） */
+  reservedDrawAnnounce: "恭喜{name}中奖暖服礼品：加速器周卡，加群领奖哦～（可换免排周卡）",
+  /** 抽奖排除名单（服主不参与抽奖） */
+  reservedDrawExclude: ["76561198322901040"],
+
+  // ---------- 暖服提示播报 ----------
+
+  /** 暖服提示播报开关（编译期）；运行时可用 D1 flag `warmup_broadcast='0'` 关闭 */
+  warmupBroadcastEnabled: true,
+  /** 在线人数 <= 该值（且 > 0）时，每分钟全服播一次暖服提示 */
+  warmupBroadcastMaxPlayers: 20,
+  /** 播报文案 */
+  warmupBroadcast: "暖服挂机时如果在商人购买页面就不会被踢出哦～　暖服会自动赠送免排卡哦～",
 
   // ---------- 自动平衡（按 [clan tag] 归队 + 超编再平衡）----------
 

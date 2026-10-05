@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "wardogs-anti-cheat",
+  "name": "wardogs-anticheat",
   "main": "src/index.ts",
   "compatibility_date": "2026-01-01",
   "d1_databases": [
@@ -12,8 +12,8 @@
   ],
   "routes": [
     { "pattern": "wardogs.ksroido.art", "custom_domain": true }
-  ],
-  "triggers": {
-    "crons": ["*/1 * * * *"]
-  }
+  ]
+
+  // 注意：这里**故意不再配置 triggers.crons**。
+  // 每分钟定时任务已拆到独立 Worker（见 wrangler.cron.jsonc / src/cron.ts）。
 }

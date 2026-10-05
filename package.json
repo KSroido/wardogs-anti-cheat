@@ -6,7 +6,9 @@
   "description": "Wardogs kill-feed anti-cheat (Cloudflare Worker + D1, karma system).",
   "scripts": {
     "dev": "wrangler dev",
+    "dev:cron": "wrangler dev --config wrangler.cron.jsonc",
     "deploy": "wrangler deploy",
+    "deploy:cron": "wrangler deploy --config wrangler.cron.jsonc",
     "typecheck": "tsc --noEmit",
     "db:create": "wrangler d1 create wardogs-anticheat",
     "db:init": "wrangler d1 execute wardogs-anticheat --remote --file=./schema.sql",
