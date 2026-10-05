@@ -1,4 +1,4 @@
-// 自动平衡（按 [clan tag] 归队 + 超编再平衡）
+﻿// 自动平衡（按 [clan tag] 归队 + 超编再平衡）
 //
 // 目标：把同一个 `[tag]` 的玩家集中到同一队伍，避免部落抱团分散/做眼；集中后若某队人数过多，
 // 再把「刚进服或 0 杀 0 死」的散人（优先击杀少）挪到人数最少的队，使各队人数趋于均衡。
@@ -17,11 +17,11 @@
 // 多步延时（60s / 10s）：60s 用「每分钟 cron + D1 flag 状态机」实现（下一分钟执行），
 // 10s 用 ctx.waitUntil 后台延迟发送，不阻塞 cron。
 
-import { CONFIG } from "./config";
-import * as db from "./db";
-import { broadcast, changeFaction, getServerLog, whisper } from "./rcon";
-import type { Env } from "./types";
-import type { PlayerInfo } from "./util";
+import { CONFIG } from "../shared/config";
+import * as db from "../shared/db";
+import { broadcast, changeFaction, getServerLog, whisper } from "../shared/rcon";
+import type { Env } from "../shared/types";
+import type { PlayerInfo } from "../shared/util";
 
 const PLAN_KEY = "balance_plan";
 const DONE_KEY = "balance_last_done";

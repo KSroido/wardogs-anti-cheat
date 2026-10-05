@@ -1,9 +1,9 @@
-# Worker 2：定时 Worker（cron）
+﻿# Worker 2：定时 Worker（cron）
 
 | 项 | 值 |
 | --- | --- |
 | Worker 名 | `wardogs-anticheat-cron` |
-| 入口 | [`src/cron.ts`](../../src/cron.ts) |
+| 入口 | [`src/cron/cron.ts`](../../src/cron/cron.ts) |
 | 配置 | [`wrangler.cron.jsonc`](../../wrangler.cron.jsonc) |
 | 域名 | **无公开路由**，不绑自定义域名（`.workers.dev` 默认地址是 `https://wardogs-anticheat-cron.ksxmyqj.workers.dev`） |
 | 触发方式 | **只有 cron**：`*/1 * * * *`（每分钟一次） |
@@ -20,7 +20,7 @@
 
 ## 每分钟任务顺序
 
-入口 [`src/cobs.ts`](../../src/jobs.ts) → `runMinuteJob()`：
+入口 [`src/cobs.ts`](../../src/cron/jobs.ts) → `runMinuteJob()`：
 
 | # | 任务 | 模块 | 满人相关 | D1 读写 |
 | --- | --- | --- | --- | --- |
@@ -51,7 +51,7 @@ npx wrangler secret put STEAM_API_KEY      --config wrangler.cron.jsonc
 ```
 
 > ✅ 这三个密钥已由 CI（`deploy.yml` 的「同步 cron Worker 密钥」步骤）自动同步：从 GitHub Secrets 读 `NIGHTWATCH_USERNAME` / `NIGHTWATCH_PASSWORD` / `STEAM_API_KEY`，没配的**跳过**（不会用空值覆盖线上）。
-> 没配时 `src/cron.ts` 会 **fail-safe 直接跳过本轮**并打日志，不会每分钟刷一堆失败请求。
+> 没配时 `src/cron/cron.ts` 会 **fail-safe 直接跳过本轮**并打日志，不会每分钟刷一堆失败请求。
 
 ## 心跳自检（cron 是否真的在跑）
 
@@ -84,7 +84,7 @@ npx wrangler d1 execute wardogs-anticheat --remote --command="INSERT INTO flags(
 npx wrangler d1 execute wardogs-anticheat --remote --command="UPDATE flags SET value='1', updated_at=datetime('now') WHERE key='region_check'"
 ```
 
-> 编译期总开关在 `src/config.ts`（`autoBalanceEnabled` / `regionCheckEnabled` / `reservedGrantEnabled` / `warmupTipEnabled` / `truckNoticeEnabled`），改它要发版；D1 flag 是**运行时**的紧急开关，优先用它。
+> 编译期总开关在 `src/shared/config.ts`（`autoBalanceEnabled` / `regionCheckEnabled` / `reservedGrantEnabled` / `warmupTipEnabled` / `truckNoticeEnabled`），改它要发版；D1 flag 是**运行时**的紧急开关，优先用它。
 
 ## 排错
 
@@ -94,9 +94,9 @@ npx wrangler d1 execute wardogs-anticheat --remote --command="UPDATE flags SET v
 | 进服私聊没发 | ① Nightwatch `/api/server-log` 有没有 `kind=team` 事件；② `flags.join_cursor` / `join_last_sent`；③ 单轮上限 `joinMessageMaxPerRun=15`，人多会排队分几轮发 |
 | 私聊发了两遍 | 已修的三个原因：① `joinEventKinds` 曾包含 `switch`，一次加载产生 team+switch 两条事件（现已只用 `team`）；② cron 重叠的两轮读到同一个 `join_cursor`，同一批事件处理两遍（现已逐条 `claimFlag` 抢锁）；③ 一次加载连发两条 `team`（现已用 `joinEventRepeatGuardMinutes=3` 挡掉）。见 [../shared/MECHANISMS.md](../shared/MECHANISMS.md) |
 | 赞助商欢迎发了两遍 | 两个入口（换局 `welcomeOnNewMatch` + 进服 `joinPoll`）撞车。查 `flags.welcome_sent` 有没有记录；确认两边播前都调了 `claimWelcome()` |
-| 自动平衡通知发两遍 / 换边执行两遍 | `flags.balance_plan` 建计划与消费计划都要抢锁；确认 [../../src/balance.ts](../../src/balance.ts) 的 `executePlan` 开头还在 `claimFlag` 清空计划 |
-| 暖服奖励发卡两次 / 公告两遍 | `flags.reserved_prev_count` 判定跨越后要先抢锁；确认 [../../src/reserved.ts](../../src/reserved.ts) 抢锁写在发卡之前 |
-| 卡车播报同一窗口发两遍 | 必须走 `db.claimFlag` 抢锁；确认 [../../src/notice.ts](../../src/notice.ts) 没被改成「先判断后写」 |
+| 自动平衡通知发两遍 / 换边执行两遍 | `flags.balance_plan` 建计划与消费计划都要抢锁；确认 [../../src/cron/balance.ts](../../src/cron/balance.ts) 的 `executePlan` 开头还在 `claimFlag` 清空计划 |
+| 暖服奖励发卡两次 / 公告两遍 | `flags.reserved_prev_count` 判定跨越后要先抢锁；确认 [../../src/cron/reserved.ts](../../src/cron/reserved.ts) 抢锁写在发卡之前 |
+| 卡车播报同一窗口发两遍 | 必须走 `db.claimFlag` 抢锁；确认 [../../src/cron/notice.ts](../../src/cron/notice.ts) 没被改成「先判断后写」 |
 | 暖服奖励没发 | 看时段是否在 `[10, 23)`（北京时间，23:00 整点停）+ 是否**跨越** 20 人（`flags.reserved_prev_count` 是上一轮人数）；`flags.reserved_daily_grants` 记录当天已发名单 |
 | 区域误封 | `players.region_allow`；加白名单要同时改 `config.ts` 的 `regionWhitelist` 并**发版**（不回溯解封） |
 | 一轮 cron 超时 | 满人时子请求多，看是否有任务没做批量/去重；可临时关掉部分功能（上面的 flag） |

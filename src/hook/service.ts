@@ -1,13 +1,13 @@
-// 事件处理编排：接收转发 → 归一化 → 落库 → 聚合 → 判定扣业力 → 可能踢出
+﻿// 事件处理编排：接收转发 → 归一化 → 落库 → 聚合 → 判定扣业力 → 可能踢出
 
-import { CONFIG } from "./config";
-import * as db from "./db";
-import { banAndAnnounce } from "./rcon";
+import { CONFIG } from "../shared/config";
+import * as db from "../shared/db";
+import { banAndAnnounce } from "../shared/rcon";
 import { evaluateRules } from "./rules";
-import { getSteamBans } from "./steam";
-import type { Env, KillEvent, PlayerContext, RuleHit } from "./types";
-import { classifyCause, hasAnyTag, json, pick } from "./util";
-import { welcomeOnNewMatch } from "./welcome";
+import { getSteamBans } from "../shared/steam";
+import type { Env, KillEvent, PlayerContext, RuleHit } from "../shared/types";
+import { classifyCause, hasAnyTag, json, pick } from "../shared/util";
+import { welcomeOnNewMatch } from "../shared/welcome";
 
 type AnyObj = Record<string, unknown>;
 

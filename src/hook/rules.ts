@@ -1,8 +1,8 @@
-// 判定规则：函数调用列表 0..n-1，按数组顺序执行，命中扣业力。
+﻿// 判定规则：函数调用列表 0..n-1，按数组顺序执行，命中扣业力。
 // 阈值/扣分都在 config.ts，这里只写判断逻辑。
 
-import { CONFIG } from "./config";
-import type { Evaluation, PlayerContext, RuleHit } from "./types";
+import { CONFIG } from "../shared/config";
+import type { Evaluation, PlayerContext, RuleHit } from "../shared/types";
 
 export interface Rule {
   id: string;

@@ -1,4 +1,4 @@
-# 发布流程 / GitHub Actions / 密钥 / D1 迁移
+﻿# 发布流程 / GitHub Actions / 密钥 / D1 迁移
 
 ## ⚠️ 铁律（每次改完代码必做，缺一步都不算完成）
 
@@ -175,7 +175,7 @@ npx wrangler secret delete <NAME>
 ```
 
 > `wrangler deploy` **不会删除**已存在的 secret，所以 CI 反复部署不影响它们。
-> `src/cron.ts` 在 `NIGHTWATCH_USERNAME/PASSWORD` 缺失时会 **fail-safe 跳过整轮**并打日志
+> `src/cron/cron.ts` 在 `NIGHTWATCH_USERNAME/PASSWORD` 缺失时会 **fail-safe 跳过整轮**并打日志
 > （不会每分钟刷一堆失败请求），看到这条日志就去补密钥。
 
 本地参考值在 `.env`（已被 gitignore）；`.env.example` 是模板（已提交）。

@@ -1,4 +1,4 @@
-// Cron 入口（每分钟一次）—— 与「击杀转发」拆成**两个独立 Worker**。
+﻿// Cron 入口（每分钟一次）—— 与「击杀转发」拆成**两个独立 Worker**。
 //
 // 为什么要拆成两个：
 //   1. 击杀转发（hook）要求「来一条立刻处理、绝不能丢」，它由 Nightwatch 主动 POST 触发，
@@ -15,9 +15,9 @@
 //     NIGHTWATCH_USERNAME / NIGHTWATCH_PASSWORD / STEAM_API_KEY
 // 没配时下面会 fail-safe 直接跳过（宁可不干活，也不要每分钟刷一堆失败请求）。
 
-import * as db from "./db";
+import * as db from "../shared/db";
 import { runMinuteJob } from "./jobs";
-import type { Env } from "./types";
+import type { Env } from "../shared/types";
 
 export default {
   async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {

@@ -3,7 +3,7 @@
   // 第二个 Worker：**只**跑每分钟的定时任务，没有任何公开路由。
   // 与转发 Worker（wrangler.jsonc / wardogs-anticheat）共用同一个 D1 库。
   "name": "wardogs-anticheat-cron",
-  "main": "src/cron.ts",
+  "main": "src/cron/cron.ts",
   "compatibility_date": "2026-01-01",
   "d1_databases": [
     {
@@ -20,5 +20,5 @@
   //     wrangler secret put NIGHTWATCH_USERNAME --config wrangler.cron.jsonc
   //     wrangler secret put NIGHTWATCH_PASSWORD --config wrangler.cron.jsonc
   //     wrangler secret put STEAM_API_KEY    --config wrangler.cron.jsonc
-  //   没配时 src/cron.ts 会 fail-safe 直接跳过（不会每分钟刷失败请求）。
+  //   没配时 src/cron/cron.ts 会 fail-safe 直接跳过（不会每分钟刷失败请求）。
 }

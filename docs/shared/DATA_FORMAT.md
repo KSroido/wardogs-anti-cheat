@@ -1,7 +1,7 @@
-# 数据格式与字段维护指南（Data Format & Field Mapping）
+﻿# 数据格式与字段维护指南（Data Format & Field Mapping）
 
 > 面向开发组：本文档说明 Nightwatch 转发过来的原始数据长什么样、如何鉴权、以及字段如何映射到 D1。
-> 修改字段映射只动 `src/service.ts` 的 `toKill()`；改表结构走 `migrations/`（见 [DEPLOY.md](DEPLOY.md#d1-数据库)）。
+> 修改字段映射只动 `src/hook/service.ts` 的 `toKill()`；改表结构走 `migrations/`（见 [DEPLOY.md](DEPLOY.md#d1-数据库)）。
 
 ## 1. 转发与鉴权（如何 POST）
 
@@ -17,7 +17,7 @@ Content-Type: application/json
 ```
 
 - `<FORWARD_TOKEN>` 就是 Nightwatch 控制台「Kill feed setup」里那个 token（`2c0bbd...`）。
-- 我们 Worker 侧校验：`src/index.ts` → `forwardAuthorized()`，比对环境变量 `FORWARD_TOKEN`（用 `wrangler secret put FORWARD_TOKEN` 设置）。
+- 我们 Worker 侧校验：`src/hook/index.ts` → `forwardAuthorized()`，比对环境变量 `FORWARD_TOKEN`（用 `wrangler secret put FORWARD_TOKEN` 设置）。
 - 未设置 `FORWARD_TOKEN` 时不校验（仅开发期，上线前务必设置）。
 
 ## 2. 原始数据结构（envelope）
@@ -77,7 +77,7 @@ Content-Type: application/json
 | `Meta.PlayerKillFlag.Player.Suicide` | 自杀 |
 
 **「过远击杀」标签**：距离判定不看 `distance` 数值，而是看 contextTags 里是否出现「过远」标签。
-匹配关键字见 `src/config.ts` 的 `tooFarTagKeywords`，默认 `toofar / longshot`（忽略大小写、子串匹配）。
+匹配关键字见 `src/shared/config.ts` 的 `tooFarTagKeywords`，默认 `toofar / longshot`（忽略大小写、子串匹配）。
 Nightwatch 的标签名是 **`TooFar`** 和 **`LongShot`**（同等权重，各扣 50 分），例如
 `Meta.Progression.Context.Player.KillContext.TooFar`。
 当前线上数据里还没有出现过这类标签，所以 `too_far_kill` 规则暂时不生效。
@@ -108,7 +108,7 @@ Nightwatch 的标签名是 **`TooFar`** 和 **`LongShot`**（同等权重，各�
 
 ## 5. 击杀分类（载具 vs 步兵）
 
-`src/util.ts` 的 `classifyCause()`，按 `cause` 前缀分类：
+`src/shared/util.ts` 的 `classifyCause()`，按 `cause` 前缀分类：
 
 | 前缀 | killClass |
 | --- | --- |
@@ -121,10 +121,10 @@ Nightwatch 的标签名是 **`TooFar`** 和 **`LongShot`**（同等权重，各�
 
 ## 6. 改动字段要动哪里
 
-- **加/改一个从原始数据取的字段**：改 `src/service.ts` 的 `toKill()`（读原始 → 填 `KillEvent`），
-  再改 `src/types.ts` 的 `KillEvent`，再改 `src/db.ts` 的 `insertKill()`（写库），
+- **加/改一个从原始数据取的字段**：改 `src/hook/service.ts` 的 `toKill()`（读原始 → 填 `KillEvent`），
+  再改 `src/shared/types.ts` 的 `KillEvent`，再改 `src/shared/db.ts` 的 `insertKill()`（写库），
   再加一条 `migrations/`（`npx wrangler d1 migrations create wardogs-anticheat 描述`）+ 改 `schema.sql`。
-- **改判定规则/阈值**：只动 `src/rules.ts`（规则）和 `src/config.ts`（阈值/关键字）。
+- **改判定规则/阈值**：只动 `src/hook/rules.ts`（规则）和 `src/shared/config.ts`（阈值/关键字）。
 - **改表结构**：走 `migrations/` 增量迁移，**不要 `db:reset`**（会清空数据）。详见 [DEPLOY.md](DEPLOY.md#d1-数据库)。
 
 ## 7. D1 表结构（含 raw_events 存储格式）

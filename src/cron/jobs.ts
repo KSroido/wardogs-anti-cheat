@@ -1,10 +1,10 @@
-// 定时任务（每分钟 cron）：更新「满人」flag + 满人时轮询玩家列表检测改名 + 进服处理（join 事件：私聊须知 + 赞助商广播）+ 定时全服播报（卡车规则）
+﻿// 定时任务（每分钟 cron）：更新「满人」flag + 满人时轮询玩家列表检测改名 + 进服处理（join 事件：私聊须知 + 赞助商广播）+ 定时全服播报（卡车规则）
 
-import { CONFIG } from "./config";
-import * as db from "./db";
-import { getPlayers, getStatus } from "./rcon";
-import type { Env } from "./types";
-import { extractPlayerCount, extractPlayerList, nowIso } from "./util";
+import { CONFIG } from "../shared/config";
+import * as db from "../shared/db";
+import { getPlayers, getStatus } from "../shared/rcon";
+import type { Env } from "../shared/types";
+import { extractPlayerCount, extractPlayerList, nowIso } from "../shared/util";
 import { balancePoll } from "./balance";
 import { joinPoll } from "./join";
 import { truckNotice } from "./notice";

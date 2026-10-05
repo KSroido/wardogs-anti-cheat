@@ -1,4 +1,4 @@
-// 进服私聊：读取 Nightwatch 日志里的 team（加载后选队，UI 显示为 Picked）与 switch（换边）事件，
+﻿// 进服私聊：读取 Nightwatch 日志里的 team（加载后选队，UI 显示为 Picked）与 switch（换边）事件，
 // 给玩家单独发一句悄悄话。这样每次游戏加载完（选队）以及换边都会收到规则（**不用 join 事件**）。
 // 例外：永久赞助商（VIP，vipList）不发私聊规则，只发全服欢迎广播。
 //
@@ -12,11 +12,11 @@
 //                    重叠的两轮 cron 只有一个能抢到同一批事件，不会发两遍；
 //   - join_last_sent 每个 steamId 的最近发送时间（可选冷却，默认 0 = 每次都发）。
 
-import { CONFIG } from "./config";
-import * as db from "./db";
-import { broadcast, getServerLog, whisper } from "./rcon";
-import type { Env } from "./types";
-import { claimWelcome, vipWelcomeText, welcomeText } from "./welcome";
+import { CONFIG } from "../shared/config";
+import * as db from "../shared/db";
+import { broadcast, getServerLog, whisper } from "../shared/rcon";
+import type { Env } from "../shared/types";
+import { claimWelcome, vipWelcomeText, welcomeText } from "../shared/welcome";
 
 interface JoinEvent {
   id: string;

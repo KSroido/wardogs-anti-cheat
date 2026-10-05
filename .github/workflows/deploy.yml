@@ -2,8 +2,8 @@ name: Deploy
 
 # push 到 main → 自动：类型检查 → D1 迁移 → 依次部署两个 Worker → 同步 cron 密钥 → 部署后验证
 #
-#   wardogs-anticheat      (src/index.ts  → wrangler.jsonc)      接收 Nightwatch 击杀转发
-#   wardogs-anticheat-cron (src/cron.ts   → wrangler.cron.jsonc) 每分钟 cron
+#   wardogs-anticheat      (src/hook/index.ts  → wrangler.jsonc)      接收 Nightwatch 击杀转发
+#   wardogs-anticheat-cron (src/cron/cron.ts   → wrangler.cron.jsonc) 每分钟 cron
 #
 # 两个 Worker 共用同一个 D1。部署/文档详见 docs/shared/DEPLOY.md。
 on:

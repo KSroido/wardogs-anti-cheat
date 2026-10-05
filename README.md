@@ -1,4 +1,4 @@
-# Wardogs anti-cheat（Cloudflare Worker + D1）
+﻿# Wardogs anti-cheat（Cloudflare Worker + D1）
 
 接收 Nightwatch 转发的击杀数据，按「**业力(karma)**」模型做作弊判别：
 
@@ -16,8 +16,8 @@
 
 | Worker | 入口 / 配置 | 职责 | 触发 | 文档 |
 | --- | --- | --- | --- | --- |
-| `wardogs-anticheat`（hook） | `src/index.ts` / `wrangler.jsonc` | **接收 Nightwatch 击杀转发**：归一化 → 落库 → 业力判定 → 封禁/公告；另有 GET 后台查询接口 | NW 主动 POST 到 `https://wardogs.ksroido.art` | [docs/hook/](docs/hook/README.md) |
-| `wardogs-anticheat-cron` | `src/cron.ts` / `wrangler.cron.jsonc` | **每分钟轮询**：改名检测 / 进服私聊 / 赞助商广播 / 自动平衡 / 区域检查 / 暖服奖励 / 卡车播报 | cron `*/1 * * * *` | [docs/cron/](docs/cron/README.md) |
+| `wardogs-anticheat`（hook） | `src/hook/index.ts` / `wrangler.jsonc` | **接收 Nightwatch 击杀转发**：归一化 → 落库 → 业力判定 → 封禁/公告；另有 GET 后台查询接口 | NW 主动 POST 到 `https://wardogs.ksroido.art` | [docs/hook/](docs/hook/README.md) |
+| `wardogs-anticheat-cron` | `src/cron/cron.ts` / `wrangler.cron.jsonc` | **每分钟轮询**：改名检测 / 进服私聊 / 赞助商广播 / 自动平衡 / 区域检查 / 暖服奖励 / 卡车播报 | cron `*/1 * * * *` | [docs/cron/](docs/cron/README.md) |
 
 **为什么拆开**：转发必须「来一条立刻处理、绝不能丢」，不能被耗时的定时任务拖慢；而定时任务满人时子请求多（几百次），混在一个 Worker 里会互相抢配额导致双双超时。详见 [docs/cron/README.md](docs/cron/README.md#为什么拆成两个-worker)。
 
@@ -82,7 +82,7 @@ docs/           全部文档 → docs/README.md
 | `kd_high` | 击杀 ≥ 20 且 K/D > 7 且爆头率 ≥ 40% | 100 |
 | `kills_high` | 击杀 > 25 且爆头率 > 45% 且 K/D ≥ 3.5 | 100 |
 
-- 阈值都在 [`src/config.ts`](src/config.ts)；完整说明见 [docs/shared/RULES.md](docs/shared/RULES.md)。
+- 阈值都在 [`src/shared/config.ts`](src/shared/config.ts)；完整说明见 [docs/shared/RULES.md](docs/shared/RULES.md)。
 - **高手白名单**（`config.ts` 的 `whitelist`）规则**照常判定**，只是业力 150（普通 100），多 50 分缓冲。
 - ⚠️ **K/D 在 0 死亡时按 `= 击杀数` 计算**，所以「高击杀 0 死亡」容易同时触发多条规则直接秒封。
 

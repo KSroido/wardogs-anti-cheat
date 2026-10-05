@@ -1,9 +1,9 @@
-# Worker 1：转发 Worker（hook）
+﻿# Worker 1：转发 Worker（hook）
 
 | 项 | 值 |
 | --- | --- |
 | Worker 名 | `wardogs-anticheat` |
-| 入口 | [`src/index.ts`](../../src/index.ts) |
+| 入口 | [`src/hook/index.ts`](../../src/hook/index.ts) |
 | 配置 | [`wrangler.jsonc`](../../wrangler.jsonc) |
 | 域名 | `https://wardogs.ksroido.art`（自定义域名，DNS 已托管在 CF） |
 | 触发方式 | **只有 HTTP 请求**（Nightwatch 主动 POST），**没有 cron** |
@@ -17,7 +17,7 @@
 3. 聚合统计 + 跑判定规则 → 扣业力 → 写 `karma_events`。
 4. 业力 ≤ 0 → 写 `actions` 队列 → RCON 永久封禁 + 全服公告。
 5. 地雷硬规则（`cause` 命中 `atmine`）→ 立即永ban 埋雷者。
-6. VAC / Steam 区域查询（`src/steam.ts`）。
+6. VAC / Steam 区域查询（`src/shared/steam.ts`）。
 7. `matchId` 变化时重置全服业力 + 欢迎在线赞助商。
 8. 提供 GET 后台查询接口。
 

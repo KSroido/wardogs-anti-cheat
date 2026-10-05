@@ -1,4 +1,4 @@
-// 定时全服播报（卡车规则等）：由每分钟 cron 调用，按间隔（默认每 10 分钟）全服广播一次。
+﻿// 定时全服播报（卡车规则等）：由每分钟 cron 调用，按间隔（默认每 10 分钟）全服广播一次。
 //
 // 间隔判定用 D1 flag `truck_notice_at` 记录「上次成功播报时间」：
 // - 只有广播成功才更新时间戳；失败不更新，下一分钟 cron 自动重试。
@@ -11,10 +11,10 @@
 // 现在改成用 db.claimFlag 做原子条件更新（只有把 flag 从「我读到的旧值」改成 now 的那个执行者
 // 才算抢到），重叠时只有一轮会真的播。播失败则条件回滚（值还是我写的才还原）→ 下分钟重试。
 
-import { CONFIG } from "./config";
-import * as db from "./db";
-import { broadcast } from "./rcon";
-import type { Env } from "./types";
+import { CONFIG } from "../shared/config";
+import * as db from "../shared/db";
+import { broadcast } from "../shared/rcon";
+import type { Env } from "../shared/types";
 
 const LAST_KEY = "truck_notice_at";
 

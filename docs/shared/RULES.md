@@ -1,10 +1,10 @@
-# 判定规则系统（`src/rules.ts`）
+﻿# 判定规则系统（`src/hook/rules.ts`）
 
 模型：**业力（karma）**。每个玩家初始 100 业力，**只减不增**；命中规则就扣对应分数；
 每局（`matchId`）重置一次；业力 ≤ `CONFIG.kickThreshold`（0）→ 永久封禁 + 全服公告。
 
-- 规则本体：[`src/rules.ts`](../../src/rules.ts)
-- 阈值/扣分数值：[`src/config.ts`](../../src/config.ts)，字段说明见 [CONFIG.md](CONFIG.md#2-判定阈值--扣分)
+- 规则本体：[`src/hook/rules.ts`](../../src/hook/rules.ts)
+- 阈值/扣分数值：[`src/shared/config.ts`](../../src/shared/config.ts)，字段说明见 [CONFIG.md](CONFIG.md#2-判定阈值--扣分)
 
 ## 规则清单（当前 9 条）
 
@@ -44,7 +44,7 @@ export interface Rule {
 }
 ```
 
-**封禁理由怎么拼**（`src/service.ts`）：
+**封禁理由怎么拼**（`src/hook/service.ts`）：
 
 ```
 hits.map(h => h.banReason ?? `${h.label}: ${h.reason}`).join("; ")
@@ -72,7 +72,7 @@ hits.map(h => h.banReason ?? `${h.label}: ${h.reason}`).join("; ")
 
 - **数组顺序 = 优先级**：`short-circuit` 模式下靠前的先触发；`all`（当前）模式下顺序无影响。
 - **阈值放 `config.ts`、逻辑放 `rules.ts`**：阈值方便运营调，逻辑保持干净。
-- `evaluate` 的入参 `ctx` 是 `PlayerContext`（[`src/types.ts`](../../src/types.ts)）：
+- `evaluate` 的入参 `ctx` 是 `PlayerContext`（[`src/shared/types.ts`](../../src/shared/types.ts)）：
   `steamId / name / kills / deaths / headshots / headshotPercent / killDeathRatio / tooFarKills / renameCount / vacBanned / vacBanCount / gameBanCount`。
   需要新字段（如「弹药消耗」「载具击杀」）→ 先在 `db.ts` 聚合出来，加到 `PlayerContext`。
 - 加完必须跑 `npx tsc --noEmit`，然后 commit → push（CI 部署）。

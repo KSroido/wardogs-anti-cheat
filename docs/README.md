@@ -1,4 +1,4 @@
-# 文档索引
+﻿# 文档索引
 
 本项目有**两个独立的 Cloudflare Worker**，文档按「哪个 Worker」和「共用的东西」分文件夹。
 
@@ -21,8 +21,8 @@ docs/
 
 | Worker | 入口 / 配置 | 文档 | 部署命令 |
 | --- | --- | --- | --- |
-| `wardogs-anticheat`（hook） | `src/index.ts` / `wrangler.jsonc` | [hook/README.md](hook/README.md) | `npm run deploy` |
-| `wardogs-anticheat-cron`（cron） | `src/cron.ts` / `wrangler.cron.jsonc` | [cron/README.md](cron/README.md) | `npm run deploy:cron` |
+| `wardogs-anticheat`（hook） | `src/hook/index.ts` / `wrangler.jsonc` | [hook/README.md](hook/README.md) | `npm run deploy` |
+| `wardogs-anticheat-cron`（cron） | `src/cron/cron.ts` / `wrangler.cron.jsonc` | [cron/README.md](cron/README.md) | `npm run deploy:cron` |
 
 - **hook**：Nightwatch 主动 POST 击杀事件进来 → 落库 → 判定业力 → 封禁/公告。**来一条立刻处理，绝不能丢**。
 - **cron**：Cloudflare 每分钟触发一次 → 改名检测 / 进服私聊 / 赞助商广播 / 自动平衡 / 区域检查 / 暖服奖励 / 卡车播报。**耗时、子请求多**。
@@ -55,10 +55,10 @@ docs/
 
 | 我想改… | 文档 / 文件 |
 | --- | --- |
-| 判定阈值、扣分数值 | [shared/CONFIG.md](shared/CONFIG.md) → `src/config.ts` |
-| 加一条判定规则 | [shared/RULES.md](shared/RULES.md) → `src/rules.ts` |
+| 判定阈值、扣分数值 | [shared/CONFIG.md](shared/CONFIG.md) → `src/shared/config.ts` |
+| 加一条判定规则 | [shared/RULES.md](shared/RULES.md) → `src/hook/rules.ts` |
 | 某功能的行为细节（为什么/怎么防重复） | [shared/MECHANISMS.md](shared/MECHANISMS.md) |
-| 欢迎名单 / VIP / 进服私聊文案 | [shared/CONFIG.md](shared/CONFIG.md) → `src/config.ts` |
+| 欢迎名单 / VIP / 进服私聊文案 | [shared/CONFIG.md](shared/CONFIG.md) → `src/shared/config.ts` |
 | 发版、部署、看 CI、改密钥、改表 | [shared/DEPLOY.md](shared/DEPLOY.md) |
 | 查某个玩家、查业力、临时开关某功能、排错 | [shared/OPERATIONS.md](shared/OPERATIONS.md) |
 | Nightwatch 转发的字段含义 / D1 列名 | [shared/DATA_FORMAT.md](shared/DATA_FORMAT.md) |

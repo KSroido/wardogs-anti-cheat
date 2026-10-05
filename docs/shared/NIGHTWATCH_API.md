@@ -1,6 +1,6 @@
-# Nightwatch 工作台 API 说明
+﻿# Nightwatch 工作台 API 说明
 
-> 反作弊 Worker 通过 `src/rcon.ts` 调用 **Nightwatch 工作台 API**（`nightwatch.wardogshub.net`），
+> 反作弊 Worker 通过 `src/shared/rcon.ts` 调用 **Nightwatch 工作台 API**（`nightwatch.wardogshub.net`），
 > 而非直连游戏服 RCON。原因：游戏服 RCON 的 IP 会被 Cloudflare Worker
 > 出站拦截（`error 1003`），而 Nightwatch 走域名、后端本来就能连游戏服。
 >
@@ -42,7 +42,7 @@
 | `POST /api/servers/{serverId}/reserved-slots` | 新增/覆盖预留位，body `{ steamId, playerName, expiresAtUtc(ISO UTC), reason }`；`expiresAtUtc` 留空 = 永久。由前端 `js/api.js` 的 `addReserved()` 确认 |
 | `DELETE /api/servers/{serverId}/reserved-slots/{steamId}` | 删除预留位 |
 
-> ⚠️ **`POST /reserved-slots` 是覆盖语义**：同一 steamId 再发一次会替换原来的 `expiresAtUtc`（原本剩 9 天，直接发「2 天」会变成 2 天）。要「加天数」必须先 `GET` 现有剩余到期，再写 `max(剩余, 现在) + N 天`（见 `src/reserved.ts`）。
+> ⚠️ **`POST /reserved-slots` 是覆盖语义**：同一 steamId 再发一次会替换原来的 `expiresAtUtc`（原本剩 9 天，直接发「2 天」会变成 2 天）。要「加天数」必须先 `GET` 现有剩余到期，再写 `max(剩余, 现在) + N 天`（见 `src/cron/reserved.ts`）。
 
 > `createBan` 还支持 `expiresAtUtc`（临时封禁）和 `playerName`；离线玩家也能封，记录后下次进服生效。
 
@@ -99,7 +99,7 @@
 - 目标是 **Discord** → 收到一张**表格**（Discord 消息格式）。
 - 目标是**其他任意 URL** → 收到 **JSON，全部内容都在 `data` 字段下**。
 
-## 我们的封装（src/rcon.ts）
+## 我们的封装（src/shared/rcon.ts）
 
 | 函数 | 用途 |
 | --- | --- |

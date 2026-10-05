@@ -1,6 +1,6 @@
-# 配置说明（`src/config.ts`）
+﻿# 配置说明（`src/shared/config.ts`）
 
-所有可调项都在 [`src/config.ts`](../../src/config.ts)。改完 → 类型检查 → commit → push（CI 自动部署），见 [DEPLOY.md](DEPLOY.md)。
+所有可调项都在 [`src/shared/config.ts`](../../src/shared/config.ts)。改完 → 类型检查 → commit → push（CI 自动部署），见 [DEPLOY.md](DEPLOY.md)。
 
 > 每项后面的「运行时开关」列写的是**对应的 D1 flag**（改 flag 下一分钟生效，不用发版，只对 cron Worker 的定时任务有效）。
 

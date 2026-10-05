@@ -1,4 +1,4 @@
-// 暖服奖励（reserved slot 免排卡）
+﻿// 暖服奖励（reserved slot 免排卡）
 //
 // 触发（每分钟 cron 判断一次，三个条件同时满足）：
 //   1) 北京时间在暖服时段内：[reservedGrantWindowStartHour, reservedGrantWindowEndHour)
@@ -25,11 +25,11 @@
 // 失败重试策略：GET 预留位列表失败 / 抽奖公告失败 → 不写「上一轮人数」，下一轮条件仍成立就自动重试；
 // 个别人 POST 发卡失败 → 该人本轮漏发（记 worker_errors），可靠后续人数跨越补发。
 
-import { CONFIG } from "./config";
-import * as db from "./db";
-import { broadcast, reservedSlots, setReservedSlot } from "./rcon";
-import type { Env } from "./types";
-import type { PlayerInfo } from "./util";
+import { CONFIG } from "../shared/config";
+import * as db from "../shared/db";
+import { broadcast, reservedSlots, setReservedSlot } from "../shared/rcon";
+import type { Env } from "../shared/types";
+import type { PlayerInfo } from "../shared/util";
 
 /** 今天已发过卡的人：{ "2026-10-05": ["765...", ...] }（只保留当天） */
 const GRANTS_KEY = "reserved_daily_grants";
