@@ -9,22 +9,17 @@ permissions:
 jobs:
   diag:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - name: tail
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          WRANGLER_SEND_METRICS: "false"
+      - name: probe
         run: |
-          echo "=== tail 700s（覆盖一个完整 10 分钟窗口）==="
-          date -u
-          timeout 700 npx --yes wrangler@3 tail --config wrangler.cron.jsonc 2>&1 \
-            | grep -aE '\[notice\]|Error' > /tmp/t.txt || true
-          date -u
-          echo "=== 播报行数: $(grep -ac 'truck broadcast ok' /tmp/t.txt || echo 0) ==="
-          cat /tmp/t.txt
-          echo "=== truck_notice_at ==="
-          npx --yes wrangler@3 d1 execute wardogs-anticheat --remote \
-            --command "SELECT key, value, updated_at FROM flags WHERE key='truck_notice_at'"
+          echo "=== 三个人在我们 D1 里的记录（长腿=新文案, Kremar/Anatasiaz=旧文案）==="
+          npx --yes wrangler@3 d1 execute wardogs-anticheat --remote --command \
+            "SELECT steam_id, name, region_allow, banned, ban_reason FROM players WHERE steam_id IN ('76561198852613917','76561199126297178','76561199808433148')" 2>&1 | tail -30
+          echo "=== actions 表里的 regionban 记录 ==="
+          npx --yes wrangler@3 d1 execute wardogs-anticheat --remote --command \
+            "SELECT steam_id, action, reason, created_at, executed_at FROM actions WHERE action='regionban' ORDER BY created_at DESC LIMIT 12" 2>&1 | tail -40
+          echo "=== region_ban_count / region_check flag ==="
+          npx --yes wrangler@3 d1 execute wardogs-anticheat --remote --command \
+            "SELECT key, value, updated_at FROM flags WHERE key IN ('region_ban_count','region_check')" 2>&1 | tail -15
