@@ -4,15 +4,16 @@
 //   1) 北京时间在暖服时段内：[reservedGrantWindowStartHour, reservedGrantWindowEndHour)
 //      （默认 10:00 ~ 22:59:59，23:00 整点停）；
 //   2) **上一轮**在线人数 < reservedGrantPlayerLimit（默认 20）
-//      且 **这一轮**在线人数 >= 该值 —— 即「服务器从冷到暖满」跨越阈值的那一刻；
+//      且 **这一轮**在线人数落在 [limit, reservedGrantPlayerMax) 区间（默认 [20, 30)）
+//      —— 即「服务器从冷爬到暖」跨越阈值、但还没满人的那一刻；
+//      max 上限专门挡住「换图抖动」：换图掉线再瞬间回满时上一轮可能是个位数、这一轮直接满人，
+//      若只判下限会在满人时误发卡；
 //   3) 当前在线玩家里还有「今天没拿到过卡」的人，或今天还没抽过奖。
 //
 // 触发后做三件事：
-//   a. 发卡：给当前在线的每个玩家额外叠加 reservedGrantDays（默认 2）天预留位
-//      （每人每天只发一次；人数抖动再次跨越时只补发给今天还没拿到的人）；
-//   b. 公告1（全服）：**当前在线的每个人各播一条** `xxx 恭喜获得暖服免排２日卡`
-//      —— 卡是发给所有人的，所以每人一条、名字一个不落（不是只列本次新拿到卡的，
-//      也不是把 20 个名字挤在一条里；一人一条天然不会超长被服务端拒掉）；
+//   a. 发卡：给当前在线且今天没拿过的人里**前 reservedGrantPlayerLimit 人**额外叠加
+//      reservedGrantDays（默认 2）天预留位（每人每天只发一次；人数抖动再次跨越时只补发新来的）；
+//   b. 公告1（全服）：**只对真正拿到卡的人**各播一条 `xxx 恭喜获得暖服免排２日卡`；
 //   c. 抽奖（**每天只抽一次**）：从当前在线玩家中排除 reservedDrawExclude（服主）后随机 1 人，
 //      公告2（全服）：`恭喜xx中奖暖服礼品：加速器周卡，加群领奖哦～（可换免排周卡）`。
 //      抽奖直接用「这一轮 cron 实时拿到的玩家列表」——触发瞬间之后又有人退/进，就以当前列表为准。
@@ -135,17 +136,22 @@ export async function dailyReservedSlots(env: Env, list: PlayerInfo[]): Promise<
   const now = Date.now();
   const today = todayCst(now);
   const limit = Math.max(1, CONFIG.reservedGrantPlayerLimit);
+  const max = Math.max(limit + 1, CONFIG.reservedGrantPlayerMax);
 
   // 上一轮人数（第一轮没有记录则不触发，只写记录）
   const prevRaw = await db.getFlag(env.DB, PREV_COUNT_KEY);
   const prev = prevRaw === null ? null : Number(prevRaw);
   const cur = list.length;
 
-  const crossed = prev !== null && Number.isFinite(prev) && prev < limit && cur >= limit;
+  // 触发窗口：上一轮 < 下限，这一轮落在 [下限, 上限) —— 只有「从冷爬到暖」这个区间才算暖服。
+  // 加 max 上限是为了挡住「换图抖动」：换图掉线再瞬间回满时，上一轮可能是个位数、这一轮直接满人，
+  // 若只判下限就会在满人时误发卡。
+  const crossed = prev !== null && Number.isFinite(prev) && prev < limit && cur >= limit && cur < max;
 
   // 今天已发卡名单 + 今天是否已抽奖
   const done = await loadDone(env, today);
-  const targets = list.filter((p) => p.steamId && !done.has(p.steamId));
+  // 发卡对象：当前在线且今天没拿过的人，取**前 limit 人**（暖服只奖励最早到的那批）
+  const targets = list.filter((p) => p.steamId && !done.has(p.steamId)).slice(0, limit);
   const needDraw = (await db.getFlag(env.DB, DRAW_DAY_KEY)) !== today;
 
   if (!inGrantWindow(now) || !crossed) {
@@ -211,11 +217,8 @@ export async function dailyReservedSlots(env: Env, list: PlayerInfo[]): Promise<
     }
     await saveDone(env, today, done);
 
-    // b) 公告1：卡是发给**当前在线所有人**的 → 每人各播一条，名字一个不落
-    const allNames = list
-      .map((p) => (p.name || "").trim() || p.steamId)
-      .filter((n): n is string => !!n);
-    await announceEach(env, CONFIG.reservedGrantAnnounce, allNames);
+    // b) 公告1：只对真正拿到卡的人各播一条（名字一个不落），不再对全体在线播
+    await announceEach(env, CONFIG.reservedGrantAnnounce, grantedNames);
   }
 
   // c) 抽奖（每天一次）：从当前在线玩家排除服主后随机 1 人

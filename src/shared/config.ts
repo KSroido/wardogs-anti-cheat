@@ -183,11 +183,18 @@ export const CONFIG = {
   /** 暖服奖励总开关（编译期）；运行时可用 D1 flag `reserved_grant='0'` 关闭 */
   reservedGrantEnabled: true,
   /**
-   * 触发阈值（每分钟 cron 判断）：**上一轮**在线人数 < 该值 且 **这一轮**在线人数 >= 该值
-   * —— 即「服务器从冷到暖满」跨越阈值的那一刻，奖励当前在线的所有玩家。
+   * 触发阈值下限（每分钟 cron 判断）：**上一轮**在线人数 < 该值 且 **这一轮**在线人数 >= 该值
+   * —— 即「服务器从冷到暖满」跨越阈值的那一刻。
    * 上一轮人数存 D1 flag `reserved_prev_count`（每分钟更新）。
    */
   reservedGrantPlayerLimit: 20,
+  /**
+   * 触发阈值上限：这一轮在线人数必须 < 该值才触发。
+   * 用于挡住「换图抖动」——换图时服务器断崖掉线再瞬间回满，上一轮可能是 0~19 人、
+   * 这一轮直接 100 人，若只判下限会在满人时误发卡。加了这个上限后，
+   * 只有「这一轮人数落在 [limit, max) 区间」才算是真正的暖服爬升。
+   */
+  reservedGrantPlayerMax: 30,
   /** 暖服时段（北京时间）：[startHour, endHour)，默认 10:00 ~ 22:59:59（**23:00 整点停**） */
   reservedGrantWindowStartHour: 10,
   reservedGrantWindowEndHour: 23,
