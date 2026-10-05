@@ -84,7 +84,7 @@ export async function regionCheck(env: Env, list: PlayerInfo[]): Promise<void> {
     const queued = await db.queueActionOnce(env.DB, p.steamId, p.name, "regionban", CONFIG.regionBanReason);
     if (!queued) continue;
     // 封禁本身不直接发消息；发消息由 maybeAnnounce 按「每 N 个」节流
-    const r = await banPlayer(env, p.steamId, CONFIG.regionBanReason);
+    const r = await banPlayer(env, p.steamId, CONFIG.regionBanReason, p.name);
     if (r.ok) {
       await db.markActionExecuted(env.DB, p.steamId);
       // 每 regionAnnounceEvery 个才发一次消息，中间的封禁忽略

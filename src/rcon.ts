@@ -128,13 +128,22 @@ function withAppealNote(reason: string): string {
   return `${trimmed} | ${suffix}`;
 }
 
-/** 封禁单玩家（可封离线）：POST /api/servers/{id}/bans { steamId, reason } */
-export async function banPlayer(env: Env, steamId: string, reason: string): Promise<RconResult> {
+/**
+ * 封禁单玩家（可封离线）：POST /api/servers/{id}/bans { steamId, reason, playerName }
+ *
+ * ⚠️ 这个端点就是 Nightwatch 面板自己的 `createBan()`（见 nightwatch.wardogshub.net/js/api.js:1102），
+ * 也就是说封禁记录会进 NW 面板的 bans 表（面板里能查、能解封、能改），**不是**走游戏服 RCON 的
+ * `banid` 命令 —— 那种写法只落到服务器自己的封禁配置文件里，面板完全看不到，也只能手改文件。
+ * body 字段要和面板完全一致：面板总是带 `playerName`，漏掉的话面板里这条封禁会缺名字、
+ * 按名字搜不到，所以这里也补上。
+ */
+export async function banPlayer(env: Env, steamId: string, reason: string, playerName = ""): Promise<RconResult> {
   const id = await getServerId(env);
   if (!id) return { ok: false, status: 0, data: { error: "no server id" } };
   return nwRequest(env, "/api/servers/" + encodeURIComponent(id) + "/bans", "POST", {
     steamId,
-    reason: withAppealNote(reason)
+    reason: withAppealNote(reason),
+    playerName: playerName || ""
   });
 }
 
@@ -268,7 +277,7 @@ export async function banAndAnnounce(
   message?: string
 ): Promise<{ ban: RconResult; announce: RconResult | null; message: string }> {
   const msg = message ?? `${name}因作弊被封禁, 申诉请加Q群`;
-  const ban = await banPlayer(env, steamId, reason);
+  const ban = await banPlayer(env, steamId, reason, name);
   // 只有封禁成功才广播，避免「封禁失败却公告封禁」
   const announce = ban.ok ? await broadcast(env, msg) : null;
   return { ban, announce, message: msg };
