@@ -19,12 +19,13 @@ jobs:
           WRANGLER_SEND_METRICS: "false"
         run: |
           set +e
-          echo "### A players"
-          npx --yes wrangler@3 d1 execute wardogs-anticheat --remote --command "SELECT steam_id, name, region_allow, karma FROM players WHERE steam_id IN ('76561198852613917','76561199126297178','76561199808433148')" 2>&1 | tail -25
+          D() { npx --yes wrangler@3 d1 execute wardogs-anticheat --remote --command "$1" 2>/dev/null | jq -r "$2"; }
+          echo "### A players (region_allow / karma)"
+          D "SELECT steam_id, name, region_allow, karma FROM players WHERE steam_id IN ('76561198852613917','76561199126297178','76561199808433148')" '.results[] | "\(.steam_id)  \(.name)  allow=\(.region_allow)  karma=\(.karma)"'
           echo "### B regionban actions"
-          npx --yes wrangler@3 d1 execute wardogs-anticheat --remote --command "SELECT at, steam_id, name, reason, status FROM actions WHERE action='regionban' ORDER BY id DESC LIMIT 15" 2>&1 | tail -35
+          D "SELECT at, steam_id, name, substr(reason,1,50) AS reason, status FROM actions WHERE action='regionban' ORDER BY id DESC LIMIT 15" '.results[] | "\(.at)  \(.steam_id)  \(.name)  \(.status)  \(.reason)"'
           echo "### C region flags"
-          npx --yes wrangler@3 d1 execute wardogs-anticheat --remote --command "SELECT key, value, updated_at FROM flags WHERE key LIKE 'region%'" 2>&1 | tail -20
-          echo "### D last actions"
-          npx --yes wrangler@3 d1 execute wardogs-anticheat --remote --command "SELECT at, steam_id, name, action, substr(reason,1,44) AS reason, status FROM actions ORDER BY id DESC LIMIT 15" 2>&1 | tail -35
-          echo "### DONE rc=$?"
+          D "SELECT key, value, updated_at FROM flags WHERE key LIKE 'region%'" '.results[] | "\(.key)=\(.value) @ \(.updated_at)"'
+          echo "### D last 15 actions any type"
+          D "SELECT at, steam_id, name, action, substr(reason,1,46) AS reason, status FROM actions ORDER BY id DESC LIMIT 15" '.results[] | "\(.at)  \(.steam_id)  \(.name)  \(.action)/\(.status)  \(.reason)"'
+          echo "### DONE"
