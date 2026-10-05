@@ -17,7 +17,6 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           WRANGLER_SEND_METRICS: "false"
         run: |
-          echo "=== tail 200s: wardogs-anticheat-cron ==="
-          timeout 200 npx --yes wrangler@3 tail --config wrangler.cron.jsonc --format pretty 2>&1 \
-            | grep -E '\[join\]|Event|Scheduled|error|Error' || true
-          echo "=== done $(date -u) ==="
+          echo "=== raw tail 150s ==="
+          timeout 150 npx --yes wrangler@3 tail --config wrangler.cron.jsonc 2>&1 | tail -80
+          echo "=== exit=$? done $(date -u) ==="
