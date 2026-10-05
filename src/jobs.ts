@@ -12,6 +12,7 @@ import { regionCheck } from "./region";
 import { dailyReservedSlots } from "./reserved";
 
 export async function runMinuteJob(env: Env, ctx?: ExecutionContext): Promise<void> {
+  console.log(`[cron] DBG start ${new Date().toISOString()}`);
   // 1) 服务器状态 → 更新 server_full flag（人数 > 阈值才开启检测）
   const status = await getStatus(env);
   const count = extractPlayerCount(status.data);

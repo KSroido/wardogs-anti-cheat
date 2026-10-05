@@ -97,7 +97,10 @@ async function fetchTriggerEvents(env: Env): Promise<JoinEvent[] | null> {
   const seen = new Set<string>();
   for (const kind of CONFIG.joinEventKinds) {
     const res = await getServerLog(env, { kind, take: 100 });
-    if (!res.ok) return null;
+    if (!res.ok) {
+      console.log(`[join] DBG fetch ${kind} failed status=${res.status}`);
+      return null;
+    }
     const events = extractEvents(res.data, kind);
     if (!events) return null;
     for (const e of events) {

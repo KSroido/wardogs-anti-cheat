@@ -9,7 +9,7 @@ permissions:
 jobs:
   diag:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - name: tail
@@ -18,7 +18,10 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           WRANGLER_SEND_METRICS: "false"
         run: |
-          echo "=== tail 150s ==="
-          timeout 150 npx --yes wrangler@3 tail --config wrangler.cron.jsonc 2>&1 \
-            | grep -aE '\[join\]|Scheduled|Error|error' | head -120
-          echo "=== done $(date -u) ==="
+          echo "=== tail 560s ==="
+          date -u
+          timeout 560 npx --yes wrangler@3 tail --config wrangler.cron.jsonc 2>&1 \
+            | grep -aE '\[cron\]|\[join\]' > /tmp/tail.txt || true
+          date -u
+          echo "=== lines: $(wc -l < /tmp/tail.txt) ==="
+          cat /tmp/tail.txt
