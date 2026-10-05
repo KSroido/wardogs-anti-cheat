@@ -14,32 +14,10 @@ jobs:
       - uses: actions/checkout@v4
       - name: probe
         env:
-          NW_USER: ${{ secrets.NIGHTWATCH_USERNAME }}
-          NW_PASS: ${{ secrets.NIGHTWATCH_PASSWORD }}
+          STEAM_KEY: ${{ secrets.STEAM_API_KEY }}
         run: |
           set +e
-          TOK=$(curl -s -X POST https://nightwatch.wardogshub.net/api/identity/login \
-            -H 'Content-Type: application/json' \
-            -d "$(jq -nc --arg u "$NW_USER" --arg p "$NW_PASS" '{userName:$u,password:$p}')" \
-            | jq -r '.accessToken // .token // empty')
-          [ -n "$TOK" ] || { echo "LOGIN FAILED"; exit 1; }
-          SID=01a0ec3f-43b2-7ddc-9068-a164c8018c8a
-          B="https://nightwatch.wardogshub.net/api"
-          H="Authorization: Bearer $TOK"
-
-          echo "### 1 ini config lines about region/ban/timeout/whisper"
-          curl -s -H "$H" "$B/servers/$SID/config" | jq -r '.text' | tr -d '\r' | grep -inE 'region|country|geo|timeout|whisper|ban' | head -30
-
-          echo "### 2 server-log: entries mentioning regional or Anatasiaz id"
-          curl -s -H "$H" "$B/server-log?serverId=$SID&take=400" | jq -r '.items[] | "\(.at) \(.kind) \(.steamId // "-") \(.playerName // "-") \(.detail // .message // .reason // "")"' | grep -iE 'regional|76561199808433148|Anatasiaz' | head -20
-
-          echo "### 3 probe endpoints"
-          for ep in automations whispers connections kicks regions region-blocks "server-ban-rules" "vpn" "steaminfo"; do
-            code=$(curl -s -o /tmp/e.json -w "%{http_code}" -H "$H" "$B/servers/$SID/$ep")
-            echo "--- /$ep http=$code size=$(wc -c < /tmp/e.json)"
-            [ "$code" = "200" ] && head -c 400 /tmp/e.json && echo
-          done
-
-          echo "### 4 bans endpoint for that player"
-          curl -s -H "$H" "$B/bans/76561199808433148" | head -c 500; echo
+          echo "### GetPlayerBans for 76561198229874952 (user's example account)"
+          curl -s "https://api.steampowered.com/ISteamUser/GetPlayerBans/v1/?key=$STEAM_KEY&steamids=76561198229874952" \
+            | jq -c '.players[]'
           echo "### DONE"
