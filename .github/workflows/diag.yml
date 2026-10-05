@@ -1,0 +1,32 @@
+name: Diag (temporary)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: probe
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_SEND_METRICS: "false"
+        run: |
+          echo "=== now ==="
+          date -u
+          for w in wardogs-anticheat wardogs-anticheat-cron; do
+            echo "=== schedules: $w ==="
+            curl -s -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+              "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/$w/schedules" \
+              | head -c 2000
+            echo ""
+          done
+          echo "=== flags ==="
+          npx --yes wrangler@3 d1 execute wardogs-anticheat --remote --command "SELECT key, substr(value,1,120) AS value, updated_at FROM flags ORDER BY key"
+          echo "=== worker_errors last 25 ==="
+          npx --yes wrangler@3 d1 execute wardogs-anticheat --remote --command "SELECT id, at, source, substr(message,1,160) AS message FROM worker_errors ORDER BY id DESC LIMIT 25"
