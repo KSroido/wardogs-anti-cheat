@@ -51,26 +51,46 @@ export default {
         if (path === "/diagnose") {
           if (!forwardAuthorized(request, env)) return json({ error: "unauthorized" }, 401);
           const [st, bans, ours] = await Promise.all([getStatus(env), listBans(env), db.listExecutedBans(env.DB)]);
-          const nwRows = Array.isArray(bans.data) ? (bans.data as Record<string, unknown>[]) : [];
+          // GET /bans 的响应是 { bans: [...] }，不是裸数组（实测 2026-10-05）
+          const bObj = bans.data && typeof bans.data === "object" ? (bans.data as Record<string, unknown>) : null;
+          const nwRows: Record<string, unknown>[] = Array.isArray(bans.data)
+            ? (bans.data as Record<string, unknown>[])
+            : Array.isArray(bObj?.bans)
+              ? (bObj.bans as Record<string, unknown>[])
+              : [];
           const nwIds = new Set(nwRows.map((b) => String(b.steamId ?? b.steam_id ?? "")).filter(Boolean));
           // 反过来也看一眼：面板里有、但我们从没记录过的（可能是人工封的）
           const missing = ours.filter((o) => !nwIds.has(o.steamId));
+          // 面板里有、但我们没发过的 = 人工封的
+          const ourIds = new Set(ours.map((o) => o.steamId));
+          const manual = nwRows.filter((b) => !ourIds.has(String(b.steamId ?? "")));
+          const brief = (b: Record<string, unknown>) => ({
+            steamId: String(b.steamId ?? ""),
+            playerName: String(b.playerName ?? ""),
+            reason: String(b.reason ?? ""),
+            bannedAtUtc: String(b.bannedAtUtc ?? ""),
+            bannedBy: String(b.bannedBy ?? ""),
+            expiresAtUtc: b.expiresAtUtc ?? null,
+            pendingJoin: b.pendingJoin ?? null,
+            watchedHere: b.watchedHere ?? null
+          });
           return json({
-            nw: { ok: st.ok, status: st.status, data: st.data },
+            nw: { ok: st.ok, status: st.status, map: (st.data as Record<string, unknown> | undefined)?.map ?? null },
             nwBans: {
               ok: bans.ok,
               status: bans.status,
-              raw: JSON.stringify(bans.data).slice(0, 2000),
-              count: nwRows.length,
               error: bans.ok ? undefined : bans.data,
-              shape: nwRows[0] ? Object.keys(nwRows[0] as object) : [],
-              sample: nwRows.slice(0, 3)
+              count: nwRows.length,
+              pendingJoinCount: nwRows.filter((b) => b.pendingJoin).length,
+              all: nwRows.map(brief)
             },
             ours: { count: ours.length, newest: ours.slice(0, 5) },
             reconcile: {
               oursInNw: ours.length - missing.length,
               oursMissingFromNw: missing.length,
-              missingSample: missing.slice(0, 5)
+              missingSample: missing.slice(0, 10),
+              notOurs: manual.length,
+              notOursSample: manual.slice(0, 10).map(brief)
             }
           });
         }
