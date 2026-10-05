@@ -14,18 +14,29 @@ jobs:
       - uses: actions/checkout@v4
       - name: probe
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          WRANGLER_SEND_METRICS: "false"
+          NW_USER: ${{ secrets.NIGHTWATCH_USERNAME }}
+          NW_PASS: ${{ secrets.NIGHTWATCH_PASSWORD }}
         run: |
           set +e
-          D() { npx --yes wrangler@3 d1 execute wardogs-anticheat --remote --command "$1" 2>/dev/null | sed -n '/^\[$/,$p' | jq -r "$2"; }
-          echo "### A players"
-          D "SELECT steam_id, name, region_allow, karma FROM players WHERE steam_id IN ('76561198852613917','76561199126297178','76561199808433148')" '.[] | .results[] | "\(.steam_id)  \(.name)  allow=\(.region_allow) karma=\(.karma)"'
-          echo "### B our regionban records (last 15)"
-          D "SELECT at, steam_id, name, status FROM actions WHERE action='regionban' ORDER BY id DESC LIMIT 15" '.[] | .results[] | "\(.at)  \(.steam_id)  \(.name)  \(.status)"'
-          echo "### C flags"
-          D "SELECT key, value, updated_at FROM flags WHERE key LIKE 'region%'" '.[] | .results[] | "\(.key)=\(.value) @ \(.updated_at)"'
-          echo "### D all actions last 15"
-          D "SELECT at, steam_id, name, action, status FROM actions ORDER BY id DESC LIMIT 15" '.[] | .results[] | "\(.at)  \(.steam_id)  \(.name)  \(.action)/\(.status)"'
+          TOK=$(curl -s -X POST https://nightwatch.wardogshub.net/api/identity/login \
+            -H 'Content-Type: application/json' \
+            -d "$(jq -nc --arg u "$NW_USER" --arg p "$NW_PASS" '{userName:$u,password:$p}')" \
+            | jq -r '.accessToken // .token // empty')
+          [ -n "$TOK" ] || { echo "LOGIN FAILED"; exit 1; }
+          SID=$(curl -s -H "Authorization: Bearer $TOK" https://nightwatch.wardogshub.net/api/WardogsServer | jq -r '.[0].id // empty')
+          echo "### serverId=$SID"
+
+          echo "### server object: keys + any value mentioning region/country/geo/timeout"
+          curl -s -H "Authorization: Bearer $TOK" "https://nightwatch.wardogshub.net/api/servers/$SID" \
+            | jq -r 'paths(scalars) as $p | ($p|join(".")) + " = " + (getpath($p)|tostring)' \
+            | grep -iE 'region|country|geo|timeout|ban|whisper' | head -40
+
+          for ep in settings configuration config rules; do
+            echo "### endpoint /api/servers/{\$SID}/$ep"
+            curl -s -o /tmp/r.json -w "http=%{http_code}\n" -H "Authorization: Bearer $TOK" "https://nightwatch.wardogshub.net/api/servers/$SID/$ep"
+            head -c 600 /tmp/r.json; echo
+          done
+
+          echo "### grep whole server json for old reason text"
+          curl -s -H "Authorization: Bearer $TOK" "https://nightwatch.wardogshub.net/api/servers/$SID" | grep -o 'regional connection timeout[^"]*' | head -5
           echo "### DONE"
