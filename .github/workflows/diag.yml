@@ -14,12 +14,15 @@ jobs:
       - uses: actions/checkout@v4
       - name: probe
         run: |
-          echo "=== 三个人在我们 D1 里的记录（长腿=新文案, Kremar/Anatasiaz=旧文案）==="
-          npx --yes wrangler@3 d1 execute wardogs-anticheat --remote --command \
-            "SELECT steam_id, name, region_allow, banned, ban_reason FROM players WHERE steam_id IN ('76561198852613917','76561199126297178','76561199808433148')" 2>&1 | tail -30
-          echo "=== actions 表里的 regionban 记录 ==="
-          npx --yes wrangler@3 d1 execute wardogs-anticheat --remote --command \
-            "SELECT steam_id, action, reason, created_at, executed_at FROM actions WHERE action='regionban' ORDER BY created_at DESC LIMIT 12" 2>&1 | tail -40
-          echo "=== region_ban_count / region_check flag ==="
-          npx --yes wrangler@3 d1 execute wardogs-anticheat --remote --command \
-            "SELECT key, value, updated_at FROM flags WHERE key IN ('region_ban_count','region_check')" 2>&1 | tail -15
+          {
+            echo "### A three players in players table"
+            npx --yes wrangler@3 d1 execute wardogs-anticheat --remote --command "SELECT steam_id, name, region_allow, karma, updated_at FROM players WHERE steam_id IN ('76561198852613917','76561199126297178','76561199808433148')" 2>&1
+            echo "### B regionban actions"
+            npx --yes wrangler@3 d1 execute wardogs-anticheat --remote --command "SELECT at, steam_id, name, action, reason, status, executed_at FROM actions WHERE action='regionban' ORDER BY id DESC LIMIT 15" 2>&1
+            echo "### C region flags"
+            npx --yes wrangler@3 d1 execute wardogs-anticheat --remote --command "SELECT key, value, updated_at FROM flags WHERE key IN ('region_ban_count','region_check')" 2>&1
+            echo "### D all actions last 15"
+            npx --yes wrangler@3 d1 execute wardogs-anticheat --remote --command "SELECT at, steam_id, name, action, substr(reason,1,40) AS reason, status FROM actions ORDER BY id DESC LIMIT 15" 2>&1
+          } > /tmp/o.txt 2>&1
+          cat /tmp/o.txt
+          echo "### DONE"
