@@ -434,6 +434,27 @@ export async function listActions(d1: D1Database, limit = 100): Promise<unknown[
   return r.results ?? [];
 }
 
+/** 诊断用：本 Worker **已成功执行**的封禁（distinct steamId + 理由），用来跟 NW 面板 bans 列表对账 */
+export async function listExecutedBans(d1: D1Database): Promise<{ steamId: string; name: string; reason: string; at: string }[]> {
+  const r = await d1
+    .prepare(
+      `SELECT steam_id, name, reason, executed_at FROM actions
+       WHERE executed_at IS NOT NULL AND steam_id IS NOT NULL
+       ORDER BY id DESC`
+    )
+    .all();
+  const seen = new Set<string>();
+  const out: { steamId: string; name: string; reason: string; at: string }[] = [];
+  for (const row of r.results ?? []) {
+    const o = row as Record<string, unknown>;
+    const id = String(o.steam_id ?? "");
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    out.push({ steamId: id, name: String(o.name ?? ""), reason: String(o.reason ?? ""), at: String(o.executed_at ?? "") });
+  }
+  return out;
+}
+
 export async function listKarmaEvents(d1: D1Database, limit = 100): Promise<unknown[]> {
   const r = await d1
     .prepare(`SELECT * FROM karma_events ORDER BY id DESC LIMIT ?`)

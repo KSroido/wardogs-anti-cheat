@@ -147,6 +147,17 @@ export async function banPlayer(env: Env, steamId: string, reason: string, playe
   });
 }
 
+/**
+ * 封禁列表（面板 bans 表的原文）：GET /api/servers/{id}/bans
+ * 由 Nightwatch 前端 js/api.js 的 bans() 确认（与 createBan / unban 同一组端点）。
+ * 用途：核对「我们发出去的封禁到底有没有进面板」——面板里没有 = 只是被临时下到服务器上，重启即失效。
+ */
+export async function listBans(env: Env): Promise<RconResult> {
+  const id = await getServerId(env);
+  if (!id) return { ok: false, status: 0, data: { error: "no server id" } };
+  return nwRequest(env, "/api/servers/" + encodeURIComponent(id) + "/bans", "GET");
+}
+
 /** 全服公告：POST /api/servers/{id}/broadcast { message } */
 export async function broadcast(env: Env, message: string): Promise<RconResult> {
   const id = await getServerId(env);

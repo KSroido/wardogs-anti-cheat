@@ -10,6 +10,7 @@
 //    查不到会跳过），但保留设置也无副作用。
 
 import * as db from "./db";
+import { getStatus, listBans } from "./rcon";
 import { ingest } from "./service";
 import type { Env } from "./types";
 import { authorized, forwardAuthorized, json } from "./util";
@@ -40,6 +41,37 @@ export default {
           const player = await db.getPlayer(env.DB, decodeURIComponent(m[1]));
           const stats = await db.getStats(env.DB, decodeURIComponent(m[1]));
           return json({ player, stats });
+        }
+
+        /**
+         * 诊断：核对「我们发出去的封禁到底有没有进 NW 面板的 bans 表」。
+         * 面板里没有 = 只是被临时下到正在跑的服务器上，服务器一重启就失效、得手动重配。
+         * 需要 FORWARD_TOKEN（游戏服 feed 用的那个密钥），别去掉鉴权：里面有 steamId。
+         */
+        if (path === "/diagnose") {
+          if (!forwardAuthorized(request, env)) return json({ error: "unauthorized" }, 401);
+          const [st, bans, ours] = await Promise.all([getStatus(env), listBans(env), db.listExecutedBans(env.DB)]);
+          const nwRows = Array.isArray(bans.data) ? (bans.data as Record<string, unknown>[]) : [];
+          const nwIds = new Set(nwRows.map((b) => String(b.steamId ?? b.steam_id ?? "")).filter(Boolean));
+          // 反过来也看一眼：面板里有、但我们从没记录过的（可能是人工封的）
+          const missing = ours.filter((o) => !nwIds.has(o.steamId));
+          return json({
+            nw: { ok: st.ok, status: st.status, data: st.data },
+            nwBans: {
+              ok: bans.ok,
+              status: bans.status,
+              count: nwRows.length,
+              error: bans.ok ? undefined : bans.data,
+              shape: nwRows[0] ? Object.keys(nwRows[0] as object) : [],
+              sample: nwRows.slice(0, 3)
+            },
+            ours: { count: ours.length, newest: ours.slice(0, 5) },
+            reconcile: {
+              oursInNw: ours.length - missing.length,
+              oursMissingFromNw: missing.length,
+              missingSample: missing.slice(0, 5)
+            }
+          });
         }
       }
 
