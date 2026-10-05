@@ -19,13 +19,6 @@ jobs:
           WRANGLER_SEND_METRICS: "false"
         run: |
           set +e
-          D() { npx --yes wrangler@3 d1 execute wardogs-anticheat --remote --command "$1" 2>/dev/null | sed -n '/^{/,$p' | jq -r "$2"; }
-          echo "### A players (region_allow / karma)"
-          D "SELECT steam_id, name, region_allow, karma FROM players WHERE steam_id IN ('76561198852613917','76561199126297178','76561199808433148')" '.results[] | "\(.steam_id)  \(.name)  allow=\(.region_allow)  karma=\(.karma)"'
-          echo "### B regionban actions"
-          D "SELECT at, steam_id, name, substr(reason,1,50) AS reason, status FROM actions WHERE action='regionban' ORDER BY id DESC LIMIT 15" '.results[] | "\(.at)  \(.steam_id)  \(.name)  \(.status)  \(.reason)"'
-          echo "### C region flags"
-          D "SELECT key, value, updated_at FROM flags WHERE key LIKE 'region%'" '.results[] | "\(.key)=\(.value) @ \(.updated_at)"'
-          echo "### D last 15 actions any type"
-          D "SELECT at, steam_id, name, action, substr(reason,1,46) AS reason, status FROM actions ORDER BY id DESC LIMIT 15" '.results[] | "\(.at)  \(.steam_id)  \(.name)  \(.action)/\(.status)  \(.reason)"'
+          echo "### RAW first 30 lines of one query"
+          npx --yes wrangler@3 d1 execute wardogs-anticheat --remote --command "SELECT at, steam_id, name, action, substr(reason,1,40) AS reason, status FROM actions ORDER BY id DESC LIMIT 8" 2>&1 | head -30
           echo "### DONE"
