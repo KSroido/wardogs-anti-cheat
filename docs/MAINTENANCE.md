@@ -105,9 +105,9 @@ src/
 | `regionCheckEnabled` | `true` | 区域限制开关（编译期）；运行时可用 D1 flag `region_check='0'` 关闭 |
 | `regionBlockedCodes` | `["TH","KH","IN","MM","PH","ID"]` | **封禁**的区域（Steam `loccountrycode`）—— 泰国/柬埔寨/印度/缅甸/菲律宾/印尼。**黑名单模式：只有这几个国家永ban，其它国家（含港澳台、日韩、欧美、东南亚其余国家）一律放过** |
 | `regionWhitelist` | `["76561199712405026","76561199549990732","76561198381807484"]` | 区域限制**专用白名单**：这些 steamid 即使区域不合规也不封（不查 Steam、不写 `region_allow=0`，并把已有标记复位为 1）；与业力白名单 `whitelist` 相互独立。**注意：白名单不回溯解封**，此前已被封的需另行走 `unban` |
-| `regionBanReason` | `regional connection timeout 检测到steam账户作弊特征码` | 区域不合规封禁理由（末尾自动追加 `banReasonSuffix`） |
+| `regionBanReason` | `检测到steam账户风险 为了局内其他玩家体验已自动踢出` | 区域不合规封禁理由（末尾自动追加 `banReasonSuffix`） |
 | `regionAnnounceEvery` | `4` | 每封禁 N 个才发一次服务器内消息（`0` = 完全不发）；中间的封禁一律忽略不发消息 |
-| `regionAnnounceTemplate` | `{name}因steam作弊特征码被封禁` | 上述节流消息的文案，`{name}` 只替换为**这一个**被封玩家名（中间被封的名字不列） |
+| `regionAnnounceTemplate` | `{name}因steam账户风险已被自动踢出, 申诉请加Q群` | 上述节流消息的文案，`{name}` 只替换为**这一个**被封玩家名（中间被封的名字不列） |
 | `regionCacheTtlMs` | `21600000` | Steam 区域查询缓存（6h），避免每分钟重复请求 Steam |
 | `reservedGrantEnabled` | `true` | 暖服奖励总开关（编译期）；运行时可用 D1 flag `reserved_grant='0'` 关闭 |
 | `reservedGrantPlayerLimit` | `20` | 触发阈值：**上一轮**人数 < 该值 且 **这一轮** >= 该值才触发（「从冷到暖满」跨越那一刻） |
