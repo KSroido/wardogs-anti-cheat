@@ -334,6 +334,37 @@ export async function getFlag(d1: D1Database, key: string): Promise<string | nul
   return row ? String((row as Record<string, unknown>).value ?? "") : null;
 }
 
+/**
+ * 条件更新（**原子抢锁**）：只有当 flag 当前值仍然等于 expected 时才写入 value。
+ * 返回 true = 抢到（这一轮归我）；false = 值已被别人改过（别人抢到了，我方放弃）。
+ *
+ * 用途：定时任务「读 flag → 判断该不该做 → 做 → 写 flag」这种模式天生有竞态 ——
+ * cron 每分钟触发但**不会等上一轮跑完**，满人时一轮几十秒，两轮重叠后
+ * 双方都读到同一个旧值、都觉得该自己干，于是同一个动作做两遍（播报发两次）。
+ * 用这里做抢锁后，重叠的两轮里只有一轮能拿到执行权。
+ */
+export async function claimFlag(
+  d1: D1Database,
+  key: string,
+  expected: string,
+  value: string
+): Promise<boolean> {
+  const r = await d1
+    .prepare(`UPDATE flags SET value = ?, updated_at = ? WHERE key = ? AND value = ?`)
+    .bind(value, nowIso(), key, expected)
+    .run();
+  return (r.meta?.changes ?? 0) > 0;
+}
+
+/** 仅当 flag **不存在**时写入（首次初始化用）；已存在则返回 false。同样是原子的。 */
+export async function initFlag(d1: D1Database, key: string, value: string): Promise<boolean> {
+  const r = await d1
+    .prepare(`INSERT INTO flags (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO NOTHING`)
+    .bind(key, value, nowIso())
+    .run();
+  return (r.meta?.changes ?? 0) > 0;
+}
+
 /** 记录 Worker 运行时错误（诊断用，失败不阻断） */
 export async function logError(d1: D1Database, source: string, message: string): Promise<void> {
   try {

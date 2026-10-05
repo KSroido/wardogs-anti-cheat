@@ -24,7 +24,7 @@
 | **击杀字段映射** | `src/service.ts` | `toKill()` 函数 |
 | **D1 表结构** | `schema.sql` + `src/db.ts` | 加列/加表 |
 | **Nightwatch 接口封装** | `src/rcon.ts` | 封禁/公告/状态/玩家列表/私聊/进服日志 |
-| **定时任务逻辑** | `src/jobs.ts` | cron：满人判断/改名检测/进服处理（team/switch 事件，见 `src/join.ts`） |
+| **定时任务逻辑** | `src/jobs.ts` | cron：满人判断/改名检测/进服处理（team 事件，见 `src/join.ts`） |
 | **Worker 路由** | `src/index.ts` | POST 收转发 / GET 查询 |
 
 ## 1. 项目结构（src/）
@@ -38,7 +38,7 @@ src/
   rcon.ts       Nightwatch 工作台 API 封装（登录/JWT/封禁/公告/状态/玩家/日志）
   steam.ts      Steam VAC 查询（带缓存）
   jobs.ts       每分钟 cron：server_full + 改名检测 + 进服处理 + 定时播报
-  join.ts       进服事件处理（私聊须知 + 赞助商广播；team/switch 事件 id 去重）
+  join.ts       进服事件处理（私聊须知 + 赞助商广播；只用 team/Picked 事件，按 id 去重）
   notice.ts     定时全服播报（卡车规则，默认每 10 分钟一次；D1 flag 记上次时间）
   balance.ts    自动平衡（按 [clan tag] 归队 + 超编再平衡；D1 状态机 + ctx.waitUntil 延时）
   welcome.ts    新对局欢迎在线赞助商（matchId 变化时）
@@ -89,7 +89,7 @@ src/
 | `banReasonMaxLength` | `160` | 封禁理由最大字符数（含后缀），超长时截断中间规则明细，**保证后缀一定保留** |
 | `whisperMaxLength` | `256` | 单条 whisper 最大字符数（Nightwatch 实测 256 通过、257→400）。`whisper()` 超长自动分段 |
 | `joinMessageEnabled` | `true` | 进服私聊总开关 |
-| `joinEventKinds` | `["team","switch"]` | 触发私聊的日志事件：`team`=加载后选队（UI 显示 Picked），`switch`=换边；**不用 `join`**。两者合计覆盖「每次加载完 + 换边」 |
+| `joinEventKinds` | `["team"]` | 触发私聊的日志事件：**只用 `team`**（加载后选队，UI 显示 Picked）；**不用 `join`**。⚠️ 曾是 `["team","switch"]`，但同一次加载常同时产生 team + switch 两条事件 → 整套进服须知被重发一遍（表现为「每条消息都发两次」），故已去掉 `switch` |
 | `joinMessages` | 2 条 | 每个玩家进服时**分条私聊**的内容数组；每条发一条 whisper（单条仍受 `whisperMaxLength` 限制） |
 | `joinMessageGapSeconds` | `10` | 分条之间的间隔秒数（用 `ctx.waitUntil` 后台延迟发送，不阻塞 cron）；0=连发 |
 | `joinMessageCooldownMinutes` | `0` | 同一玩家两次进服私聊的最小间隔；`0`=不限制，**每次进服/重进都发**。>0 可防连点/重连刷屏 |
@@ -190,9 +190,9 @@ interface Rule {
 | 每局重置 | `service.ts` `maybeResetMatch` | `matchId` 变化时重置所有玩家 karma + 统计 + 已扣规则 |
 | VAC 检测 | `steam.ts` + `service.ts` | 新玩家或超 24h 查 Steam，有 VAC 历史扣 `vacHistoryAmount` |
 | 改名检测 | `jobs.ts` | 每分钟轮询 `/players`，同 steamId 换名记入 `name_changes` |
-| 进服处理 | `jobs.ts` + `join.ts` | 每分钟拉 `GET /api/server-log`（`kind=team`+`kind=switch`，见 `joinEventKinds`）：玩家**每次加载选队/换边**时私聊须知（按 `joinMessages` 分条，条间隔 `joinMessageGapSeconds` 秒，用 `ctx.waitUntil` 后台延迟发送；冷却默认关闭）。**`cause=staff` 的管理员/自动平衡换队跳过，不触发规则**。赞助商额外全服广播（`vipList` → 「蓬荜生辉 ★ 欢迎永久赞助商 xxx 大驾光临」，`welcomeList` → 「欢迎赞助商 xxx 进入游戏喵~」，VIP 优先；**VIP 不发私聊规则，只发欢迎**）。按事件 id 精确去重，**日志不刷新也不会重发**；单轮最多 `joinMessageMaxPerRun` 人，突发（如开局换图）时游标只推进到已处理那条、剩余下轮续发 |
+| 进服处理 | `jobs.ts` + `join.ts` | 每分钟拉 `GET /api/server-log`（`kind=team`，见 `joinEventKinds`）：玩家**每次加载选队（Picked）**时私聊须知（按 `joinMessages` 分条，条间隔 `joinMessageGapSeconds` 秒，用 `ctx.waitUntil` 后台延迟发送；冷却默认关闭）。**`cause=staff` 的管理员/自动平衡换队跳过，不触发规则**。赞助商额外全服广播（`vipList` → 「蓬荜生辉 ★ 欢迎永久赞助商 xxx 大驾光临」，`welcomeList` → 「欢迎赞助商 xxx 进入游戏喵~」，VIP 优先；**VIP 不发私聊规则，只发欢迎**）。按事件 id 精确去重，**日志不刷新也不会重发**；单轮最多 `joinMessageMaxPerRun` 人，突发（如开局换图）时游标只推进到已处理那条、剩余下轮续发 |
 | 自动平衡 | `jobs.ts` + `balance.ts` | **满人时**每分钟检查：把分散的 `[tag]` 归到该 tag 已选队成员里人数最多的队（并列 `teamPriority` 蓝>绿>红），同 tag **还没选队**的成员也一并移过去（全都没选队则跳过）。单轮按顺序逐个 tag 归队，移完 1 个后若「最多 − 最少 ≤ `balanceMaxSpread`」才继续移下一个，否则本轮停止（**至少移 1 个**）。流程：先给需移动者私聊 `balanceNotice` → 约 60s 后（下一轮 cron）`changeFaction` 换队 → 再 `balanceAnnounceDelaySeconds` 秒**全服公告** `balanceAnnounce`。随后**超编再平衡**：把最多队里「刚进服（`balanceNewJoinMinutes` 内）或 0 杀 0 死」的散人（优先击杀少、排除有 tag 的）挪到最少队，直到「最多 − 最少 ≤ `balanceTolerance`」。全程跳过 `whitelist`。跨 cron 状态机存 D1 flag `balance_plan`；结束后 `balanceCooldownSeconds` 冷却 |
-| 定时播报 | `jobs.ts` + `notice.ts` | 每分钟 cron 检查，距上次**成功**播报满 `truckNoticeIntervalMinutes`（默认 10）分钟就全服广播一次 `truckNotice`（卡车规则，128 字单条）。与是否满人无关；上次时间存 D1 flag `truck_notice_at`，广播失败不更新、下分钟自动重试；运行时可用 flag `truck_notice='0'` 关闭 |
+| 定时播报 | `jobs.ts` + `notice.ts` | 每分钟 cron 检查，距上次**成功**播报满 `truckNoticeIntervalMinutes`（默认 10）分钟就全服广播一次 `truckNotice`（卡车规则，128 字单条）。与是否满人无关；上次时间存 D1 flag `truck_notice_at`。⚠️ **必须用 `db.claimFlag` 原子抢锁**（`UPDATE flags ... WHERE key=? AND value=?`）：Cloudflare cron **不会**等上一轮跑完才触发下一轮，满人时一轮几十秒 → 两轮重叠时若「先判断后写」会双双播出去（同一窗口发两遍）。现在重叠时只有抢到锁的那轮播；广播失败则条件回滚（值仍是自己写的才还原）→ 下分钟重试。运行时可用 flag `truck_notice='0'` 关闭 |
 | 新对局欢迎 | `service.ts` + `welcome.ts` | `matchId` 变化时，欢迎当前在线的赞助商（VIP 用专属标语且优先，同一人只播一次） |
 | 封禁+公告 | `service.ts` `enforceBan` | 业力归零 → `POST /bans` 封禁 + `POST /broadcast` 全图公告 |
 | 地雷硬规则 | `service.ts` `enforceMineBan` | 击杀事件 `cause` 含 `mineBanKeywords`（默认 `atmine`，即 `ID.Item.ATMine`，**仅 ATMine**）→ 立即**永久封禁击杀者（埋雷者）**，理由 `mineBanReason`，全服公告 `mineBanAnnounce`。**不受满人限制**；同一玩家只处理一次（`actions.action='mineban'` 去重，防重复封禁刷屏）；自杀/自雷跳过（`killerId === victimId`）；只针对**击杀**，读不到地雷「放置」事件（无坐标/时间/放置者） |

@@ -97,10 +97,7 @@ async function fetchTriggerEvents(env: Env): Promise<JoinEvent[] | null> {
   const seen = new Set<string>();
   for (const kind of CONFIG.joinEventKinds) {
     const res = await getServerLog(env, { kind, take: 100 });
-    if (!res.ok) {
-      console.log(`[join] DBG fetch ${kind} failed status=${res.status}`);
-      return null;
-    }
+    if (!res.ok) return null;
     const events = extractEvents(res.data, kind);
     if (!events) return null;
     for (const e of events) {
@@ -158,7 +155,6 @@ async function sendJoinMessage(env: Env, steamId: string, ctx?: ExecutionContext
     for (const p of rest) {
       if (gapMs > 0) await new Promise((resolve) => setTimeout(resolve, gapMs));
       try {
-        console.log(`[join] DBG bg ${steamId} ${p.slice(0, 12)}`);
         await whisper(env, steamId, p);
       } catch (e) {
         const err = e as Error;
@@ -195,7 +191,6 @@ export async function joinPoll(env: Env, ctx?: ExecutionContext, onlineCount = 0
 
   const newest = events[events.length - 1];
   const cursor = parseCursor(await db.getFlag(env.DB, CURSOR_KEY));
-  console.log(`[join] DBG run cursor=${JSON.stringify(cursor)} events=${events.length}`);
 
   // 首次运行：只落游标、不回补历史（避免给当前在线的人一次性刷屏）
   if (!cursor) {
@@ -277,7 +272,6 @@ export async function joinPoll(env: Env, ctx?: ExecutionContext, onlineCount = 0
 
     if (!isVip) {
       // 普通玩家：私聊进服须知（分条，条间按 joinMessageGapSeconds 间隔）
-      console.log(`[join] DBG send ${j.steamId} kind=${j.kind} at=${j.at} id=${j.id}`);
       const r = await sendJoinMessage(env, j.steamId, ctx);
       if (r.ok) sent[j.steamId] = now;
     }

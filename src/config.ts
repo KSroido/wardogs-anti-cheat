@@ -89,12 +89,13 @@ export const CONFIG = {
   /** 进服私聊开关：false=暂停，true=开启 */
   joinMessageEnabled: true,
   /**
-   * 触发私聊的日志事件类型（不用 join）：
-   *   team   = 游戏加载后选队（Nightwatch UI 显示为 Picked）
-   *   switch = 换边
-   * 两者合计覆盖「每次加载完 + 换边」。每个事件每局只发一次（按事件 id 去重）。
+   * 触发私聊的日志事件类型（不用 join）：**只用 team**。
+   *   team = 游戏加载后选队（Nightwatch UI 显示为 Picked）
+   * 换边（switch）不再触发：同一次加载可能同时产生 team + switch 两条事件，
+   * 两条都会把整套进服须知重发一遍（表现为「每条消息都发两次」）。
+   * 每个事件按 id 去重，只发一次。
    */
-  joinEventKinds: ["team", "switch"],
+  joinEventKinds: ["team"],
   /** 进服私聊内容：按数组顺序分条发送，条与条之间间隔 joinMessageGapSeconds 秒；空数组=不发送 */
   joinMessages: [
    "欢迎来到WDCN, 本服禁止攻击卡车禁地雷, 卡车司机下车后不受保护, 卡车副驾驶有人不受保护, 卡车有撞人意图不受保护, 卡车禁止用于武装渗透等用途 仅可用于运输 卡车司机故意钻空子则永ban司机和副驾驶",
