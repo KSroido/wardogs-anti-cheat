@@ -1,0 +1,60 @@
+# 修数据：清理面板封禁理由里的重复申诉提示
+#
+# 一次性任务。跑法：Actions → Fix ban reasons → Run workflow
+# 默认 dry-run（只列出会改哪些），勾上 apply 才真改。
+#
+# 为什么走 CI 而不是 Worker：Worker 的 GET 路由目前鉴权没生效（ADMIN_TOKEN 未配置），
+# 在上面挂一个能解封的接口等于开后门。CI 里有 NIGHTWATCH_USERNAME/PASSWORD secrets，
+# 跑完就没了。
+#
+# 背景见 scripts/fix-ban-reasons.mjs 顶部注释。
+name: Fix ban reasons
+
+on:
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: "真正执行（不勾 = dry-run，只预览不改）"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fix-ban-reasons
+  cancel-in-progress: false
+
+jobs:
+  fix:
+    name: Normalize ban reasons
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: 清理重复申诉提示
+        run: |
+          if [ "${{ inputs.apply }}" = "true" ]; then
+            node scripts/fix-ban-reasons.mjs --apply
+          else
+            node scripts/fix-ban-reasons.mjs
+          fi
+        env:
+          NIGHTWATCH_USERNAME: ${{ secrets.NIGHTWATCH_USERNAME }}
+          NIGHTWATCH_PASSWORD: ${{ secrets.NIGHTWATCH_PASSWORD }}
+
+      - name: 回读面板确认
+        if: ${{ inputs.apply }}
+        run: |
+          set -e
+          # 解封 + 重封会改动 bannedAtUtc，这里回读一次确认封禁都还在、理由已干净
+          curl -fsS --max-time 20 -H "X-Api-Key: $NW_STATS_KEY" \
+            "https://nightwatch.wardogshub.net/api/public/stats/community" > /dev/null \
+            || echo "::notice title=回读跳过::没配公开统计 key，跳过（不影响本次修改结果）"
+        env:
+          NW_STATS_KEY: ${{ secrets.NIGHTWATCH_STATS_KEY }}

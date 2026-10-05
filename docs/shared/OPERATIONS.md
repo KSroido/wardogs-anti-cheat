@@ -148,6 +148,58 @@ npx wrangler tail --config wrangler.cron.jsonc     # cron
 | `no such column: xxx` | `worker_errors` | 迁移没应用 → `npm run db:migrate` |
 | 一个人业力一直是负数 / 不重置 | `flags.current_match` | `matchId` 没变就不会重置；确认 Nightwatch 转发里的 `matchId` 正常 |
 | 500 且返回了 stack | hook 日志 | TODO：上线前应去掉 `index.ts` 里的 stack 返回 |
+| **服务器重启后封禁失效** | `GET /diagnose` 的 `banSync` | `banWatchEnabled` 必须为 `true`（NW 会盯着 bans 表重新下发）。若为 `false`，重启后要手工重配全部封禁 |
+| 面板封禁理由文案重复 | `GET /diagnose` 的 `nwBans.all` | 老代码把「申诉请加Q群」和「申诉请加群」叠加了；代码已修，**已发出去的那批**用下面的脚本清理 |
+
+### 核对封禁：面板 vs 我们发出去的
+
+`GET /diagnose` 会并排给出四份数据，判断封禁到底存不存在、在不在面板里：
+
+| 字段 | 含义 |
+| --- | --- |
+| `nwBans.all[]` | NW 面板 bans 表原文。每条有 `bannedBy`（人填的是用户名，游戏服自己产生的是 `Gameserver`）、`expiresAtUtc`（空 = 永久）、`pendingJoin`（只记在表里还没下到服务器 = 当时不在线）、`watchedHere` |
+| `nwBans.count` / `pendingJoinCount` | 面板封禁总数 / 其中待下发的条数 |
+| `ours` | 我们**已成功执行**的封禁（`actions.executed_at` 非空），共多少条 |
+| `reconcile.oursInNw` / `oursMissingFromNw` | 两者对账：我们封的里面有多少条能在面板找到 / 找不到几条 |
+| `reconcile.notOursSample` | 面板里有、但我们从没发过的（人工封的） |
+| `banSync` | 四个封禁共享开关，`banWatchEnabled` 管重启后会不会重下 |
+
+> ⚠️ **别把 `oursMissingFromNw` 直接当成「封禁丢了」**。NW 对已封的 steamId 重复 POST
+> 可能返回 2xx 但不新建记录（我们标记为 executed，面板却仍是原来那条或没有），
+> 也可能已经被人在面板里解封了。先看 `nwBans.all` 里那个 steamId 到底在不在、
+> `bannedAtUtc` 是什么时候，再下结论。
+
+## 清理面板封禁理由里的重复申诉提示
+
+历史 bug：`CONFIG.regionBanReason` 末尾已经带了「申诉请加Q群」，而 `banPlayer()` 又用
+`withAppealNote()` 追加了一次「 | 申诉请加群」，于是发出去的理由变成：
+
+```
+检测到steam账户风险 为了局内其他玩家体验已自动踢出 申诉请加Q群 | 申诉请加群
+```
+
+代码侧早已修好（**新封禁是干净的**），但已发出去的那批还带着重复文案。
+清理脚本 `scripts/fix-ban-reasons.mjs`，通过 Actions 手动跑：
+
+```
+Actions → Fix ban reasons → Run workflow
+  apply 不勾 = dry-run，只列出会改哪些
+  apply 勾上 = 真的解封 + 用干净理由重封
+```
+
+⚠️ **NW 没有「修改封禁理由」的接口**（前端 `js/api.js` 只有 `bans`/`createBan`/`unban`，
+表格每行只有 Unban 按钮），所以只能 **DELETE 再 POST**。代价：
+
+- 解封到重封之间有几百毫秒窗口，这一小段时间里对方能连进来。
+- `bannedAtUtc` 会变成「现在」，面板的封禁时长统计往前挪。
+- `expiresAtUtc` 原样带回，所以**临时封禁不会被改成永久**。
+- 重封失败时脚本会明确报出「某某现在处于未封禁状态」，不会悄悄溜掉。
+
+脚本是**幂等**的：只改「申诉提示出现多次 / 同时含两种写法」的封禁，改完再跑是 no-op。
+
+> 为什么不做成 Worker 的接口：hook Worker 的 GET 路由目前鉴权没实际生效
+> （`ADMIN_TOKEN` 未配置 → `authorized()` 放行）。在上面挂一个能解封的接口等于开后门。
+> CI 里有 `NIGHTWATCH_USERNAME/PASSWORD` secrets，跑完就没了。
 
 ### 急救开关（故障时最快的止血）
 
@@ -164,3 +216,4 @@ npx wrangler tail --config wrangler.cron.jsonc     # cron
 
 - Nightwatch 转发过来的原始数据、字段映射到 D1 的哪一列 → [DATA_FORMAT.md](DATA_FORMAT.md)
 - 封禁/公告/换队/预留位怎么调 Nightwatch API → [NIGHTWATCH_API.md](NIGHTWATCH_API.md)
+- 封禁为什么可能重启后失效 → 见上面「核对封禁」和 [NIGHTWATCH_API.md](NIGHTWATCH_API.md)
