@@ -217,7 +217,7 @@ interface Rule {
 > - `wardogs-anticheat`（转发）：`FORWARD_TOKEN`、`NIGHTWATCH_USERNAME/PASSWORD`（判定里封禁/公告要用）、`STEAM_API_KEY`（VAC）、`ADMIN_TOKEN`（查询接口）、可选 `NOTIFY_WEBHOOK`
 > - `wardogs-anticheat-cron`（定时）：`NIGHTWATCH_USERNAME`、`NIGHTWATCH_PASSWORD`、`STEAM_API_KEY`（区域检查用）
 >
-> 给 cron Worker 设置：`npx wrangler secret put <NAME> --config wrangler.cron.jsonc`（对每个名字各跑一次）。
+> **cron Worker 的三个密钥由 CI 自动同步**：把 `NIGHTWATCH_USERNAME` / `NIGHTWATCH_PASSWORD` / `STEAM_API_KEY` 加进 GitHub Secrets 后，每次部署（或手动跑 `deploy.yml`）都会自动 `wrangler secret put` 到 cron Worker；没配的会跳过（不会用空值覆盖线上）。本地手动设置：`npx wrangler secret put <NAME> --config wrangler.cron.jsonc`。
 > 未配置时 `src/cron.ts` 会 fail-safe 跳过并打日志，不会每分钟刷失败请求。
 
 仓库需要的两个 secret（已在仓库里配好，**不要把值写进任何文件**）：
