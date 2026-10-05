@@ -205,7 +205,10 @@ export async function joinPoll(env: Env, ctx?: ExecutionContext, onlineCount = 0
   const cursor = parseCursor(cursorRaw);
   if (!cursorRaw || !cursor) {
     // 首次运行：只落游标、不回补历史（避免给当前在线的人一次性刷屏）
-    await db.initFlag(env.DB, CURSOR_KEY, JSON.stringify({ id: newest.id, at: newest.at }));
+    const seed = JSON.stringify({ id: newest.id, at: newest.at });
+    // initFlag 只在「行不存在」时写入。若行已存在但内容解析不出来（老版本脏数据），
+    // initFlag 会一直返回 false —— 必须退回无条件写，否则进服私聊会永久停摆。
+    if (!(await db.initFlag(env.DB, CURSOR_KEY, seed))) await db.setFlag(env.DB, CURSOR_KEY, seed);
     return;
   }
 
