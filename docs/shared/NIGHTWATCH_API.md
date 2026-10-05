@@ -21,6 +21,9 @@
 // → { "accessToken": "eyJ...", "expiresAt": "2026-10-02T12:18:44.7+00:00", ... }
 ```
 
+> 这套 JWT 只管**下半文的「接口清单（都需 JWT）」**。
+> `/api/public/stats/*` 是另一套鉴权（`X-Api-Key`），见那一节 —— 别拿 JWT 去打。
+
 ## 接口清单（都需 JWT）
 
 | 方法/路径 | 说明 |
@@ -43,6 +46,59 @@
 
 > `createBan` 还支持 `expiresAtUtc`（临时封禁）和 `playerName`；离线玩家也能封，记录后下次进服生效。
 
+## 公开统计接口（`/api/public/stats/*`，**只读，另一套鉴权**）
+
+> ⚠️ **跟上面那套接口清单不是一回事**，别混用鉴权：
+>
+> | | 管理接口（上面那些） | 公开统计接口（这里） |
+> | --- | --- | --- |
+> | 鉴权 | `Authorization: Bearer <JWT>`（登录换 token） | `X-Api-Key: nw_…` 静态 key |
+> | 方法 | GET / POST / PUT / DELETE | **只有 GET** |
+> | 能改数据 | 能（封禁、换队、公告…） | **不能，纯只读** |
+>
+> key 形如 `nw_…`。任何网站都能调（开放 CORS），所以**不要**指望它保密 ——
+> 它只适合做公开排行榜/统计页，不适合当管理凭证用。
+
+限制（对方给的规则）：
+
+- **上限 120 次/分钟**。
+- 数据**每分钟刷新一次**，别做高频轮询。
+- `server` 参数**留空 = 所有服加在一起**（不要硬编我们那台 serverId 才能拿全量）。
+
+| 方法/路径 | 说明 |
+| --- | --- |
+| `GET /api/public/stats/community` | 社区总览：`name`、`servers`（各服及其 id，**要用就填到 `server=`**）、`totals` |
+| `GET /api/public/stats/top` | 排行榜。query：`sort`、`limit`（**单页最多 100 行**）、`offset`、`server`、`search` |
+| `GET /api/public/stats/top?weapon=<cause>` | 单个武器的全时段榜。武器 `cause` 取值来自 `/weapons` |
+| `GET /api/public/stats/players/<steamId>` | 单个玩家：`totals`、`rank`、每把武器、`nemesis`（宿敌）、`favourite target`、以及**每台服务器**的分项 |
+| `GET /api/public/stats/weapons` | 所有武器的击杀数、爆头率，以及每个武器的头名玩家 |
+| `GET /api/public/stats/matches?limit=10` | **最近 48 小时**的比赛，带完整记分板；正在跑的那场 `live: true` |
+
+`sort` 可选值：`kills`、`kd`、`deaths`、`headshots`、`hs`、`longest`、`distance`、
+`matches`、`best`、`kpm`、`recent`、`teamkills`。
+
+### 时间范围（`period`）
+
+| 写法 | 含义 |
+| --- | --- |
+| 不带 `period` | **全时段**（all time） |
+| `period=month` | 本月至今 |
+| `period=2026-10` | 指定那一个月 |
+
+`/top` 和 `/community` 都吃 `period`。
+
+⚠️ **月份在德国时间午夜翻页**，不是 UTC、也不是本地时区。所以拿「本月」的数据时，
+**别自己算月初月末**，直接读响应里的 `period` / `periodStartUtc` / `periodEndUtc`
+三个字段 —— 它们写明了这次请求实际算的是哪一段，跨月翻页那几分钟手算的区间一定对不上。
+
+### Webhook
+
+面板里可以把 **比赛记分板（Match scoreboard）** 或 **每日 top 玩家（Daily top players）**
+推到指定 webhook 上。
+
+- 目标是 **Discord** → 收到一张**表格**（Discord 消息格式）。
+- 目标是**其他任意 URL** → 收到 **JSON，全部内容都在 `data` 字段下**。
+
 ## 我们的封装（src/rcon.ts）
 
 | 函数 | 用途 |
@@ -51,13 +107,19 @@
 | `getPlayers(env)` | 玩家列表（改名检测） |
 | `getServerLog(env, { kind, take })` | 服务器日志（进服事件等） |
 | `changeFaction(env, steamId, faction)` | 切换玩家队伍（自动平衡用） |
-| `banPlayer(env, steamId, reason)` | 永久封禁单玩家 |
+| `banPlayer(env, steamId, reason, playerName?)` | 永久封禁单玩家（body 与面板 `createBan()` 对齐，`playerName` 建议带上，否则面板里按名字搜不到） |
 | `broadcast(env, message)` | 全服公告 |
 | `whisper(env, steamId, message)` | 私聊/悄悄话（单人） |
 | `unban(env, steamId)` | 解封 |
 | `banAndAnnounce(env, name, steamId, reason)` | **封禁 + 公告**（作弊封禁后广播） |
 | `reservedSlots(env)` | 预留位列表（`reserved.ts` 计算叠加天数用） |
 | `setReservedSlot(env, steamId, playerName, expiresAtUtc, reason?)` | 新增/覆盖预留位（**覆盖**语义，注意先读剩余） |
+| `listBans(env)` | 面板 bans 表原文（`{ bans: [...] }`），对账「封禁到底有没有进面板」用 |
+| `getBanSync(env)` | 封禁共享/看门狗开关（`banWatchEnabled` 等四个），查「重启后封禁会不会被重下」用 |
+
+> ⚠️ **当前的统计/排行数据是我们自己在 D1 里算的**（`players` / `player_stats` 表），
+> 没用上面那个 `/api/public/stats/*`。两边数字对不上是正常的：D1 侧只统计反作弊
+> 收到的事件，NW 侧是全量。两套数据别混着比。
 
 封禁后公告文案：`<name>因疑似作弊被封禁, 申诉请加Q群`
 
@@ -76,3 +138,7 @@
 
 两者存在 Cloudflare Worker secret 里（`wrangler secret put`，**两个 Worker 都要设**，
 cron Worker 由 CI 自动同步 —— 见 [DEPLOY.md](DEPLOY.md#2-worker-运行时密钥wrangler-secret-put不跨-worker-继承)）。
+
+| 名称 | 说明 |
+| --- | --- |
+| `nw_…`（`X-Api-Key`） | 公开统计接口的静态 key，**目前代码里没用到**，先记在这儿备用 |
