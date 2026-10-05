@@ -19,7 +19,7 @@ jobs:
           WRANGLER_SEND_METRICS: "false"
         run: |
           set +e
-          D() { npx --yes wrangler@3 d1 execute wardogs-anticheat --remote --command "$1" 2>/dev/null | jq -r "$2"; }
+          D() { npx --yes wrangler@3 d1 execute wardogs-anticheat --remote --command "$1" 2>/dev/null | sed -n '/^{/,$p' | jq -r "$2"; }
           echo "### A players (region_allow / karma)"
           D "SELECT steam_id, name, region_allow, karma FROM players WHERE steam_id IN ('76561198852613917','76561199126297178','76561199808433148')" '.results[] | "\(.steam_id)  \(.name)  allow=\(.region_allow)  karma=\(.karma)"'
           echo "### B regionban actions"
