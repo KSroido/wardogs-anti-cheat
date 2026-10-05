@@ -4,7 +4,7 @@ import { CONFIG } from "../shared/config";
 import * as db from "../shared/db";
 import { getPlayers, getStatus } from "../shared/rcon";
 import type { Env } from "../shared/types";
-import { extractPlayerCount, extractPlayerList, nowIso } from "../shared/util";
+import { extractPlayerCount, extractPlayerList, hasPlayersArray, nowIso } from "../shared/util";
 import { balancePoll } from "./balance";
 import { joinPoll } from "./join";
 import { truckNotice } from "./notice";
@@ -13,33 +13,39 @@ import { dailyReservedSlots } from "./reserved";
 
 export async function runMinuteJob(env: Env, ctx?: ExecutionContext): Promise<void> {
   // 1) 服务器状态 → 更新 server_full flag（人数 > 阈值才开启检测）
+  //    拿不到状态（网络抖动/非200/登录失败）时**不更新**，沿用上一轮旧值，避免把「满人」误判成「没人」。
   const status = await getStatus(env);
-  const count = extractPlayerCount(status.data);
-  const full = count >= CONFIG.serverFullThreshold;
-  await db.setFlag(env.DB, "server_full", full ? "1" : "0");
+  let full = (await db.getFlag(env.DB, "server_full")) === "1";
+  if (status.ok) {
+    const count = extractPlayerCount(status.data);
+    full = count >= CONFIG.serverFullThreshold;
+    await db.setFlag(env.DB, "server_full", full ? "1" : "0");
+  }
 
   // 2) 拉玩家列表（欢迎播报 + 改名检测 + 自动平衡共用）
+  //    拿不到玩家列表时 list = null —— 「拿不到」≠「真的没人」，后续依赖列表的任务一律跳过，
+  //    尤其不能更新暖服的「上一轮人数」游标（否则会把拿不到误判成没人，下一轮误触发发卡）。
   const players = await getPlayers(env);
-  const list = extractPlayerList(players.data);
+  const list = players.ok && hasPlayersArray(players.data) ? extractPlayerList(players.data) : null;
 
-  // 3) 进服处理（join 事件）：所有人私聊须知；赞助商额外全服广播「欢迎赞助商 xxx 进入游戏~」
-  //    人数一并传进去：暖服期（<= warmupTipMaxPlayers）picked 时给一次暖服提示悄悄话
-  await joinPoll(env, ctx, list.length);
+  // 3) 进服处理（join 事件）：依赖 server-log 事件，list 只用于暖服提示的人数判断；
+  //    拿不到 list 时按 0 人处理（暖服提示这轮不发，私聊/赞助商欢迎照常）
+  await joinPoll(env, ctx, list ? list.length : 0);
 
-  // 3.5) 自动平衡（满人才检测；已开始的计划即使掉出满人也执行完）
-  await balancePoll(env, ctx, full, list);
+  // 3.5) 自动平衡（满人才检测；已开始的计划即使掉出满人也执行完）——依赖 list，拿不到就跳过
+  if (list) await balancePoll(env, ctx, full, list);
 
-  // 3.55) Steam 账户区域限制：非中国大陆/港澳台/新加坡/马来西亚/日本（且挂了区域）→ 永ban（与满人无关）
-  await regionCheck(env, list);
+  // 3.55) Steam 账户区域限制——依赖 list，拿不到就跳过（下一轮重试）
+  if (list) await regionCheck(env, list);
 
-  // 3.6) 暖服奖励：人数跨越阈值（上一轮 < N，这一轮 >= N）时给在场所有人叠加免排卡 + 公告 + 抽奖（与满人无关）
-  await dailyReservedSlots(env, list);
+  // 3.6) 暖服奖励：人数跨越阈值判定 + 更新「上一轮人数」游标——依赖 list，拿不到就跳过
+  if (list) await dailyReservedSlots(env, list);
 
-  // 3.7) 定时全服播报（卡车规则，每 truckNoticeIntervalMinutes 分钟一次，与满人无关）
+  // 3.7) 定时全服播报（卡车规则）——不依赖 list，照常
   await truckNotice(env);
 
-  // 4) 满人时才做改名检测（批量：1 次查询 + 1 次 batch，不再逐人 3~4 次 D1 调用）
-  if (!full) return;
+  // 4) 满人时才做改名检测（批量）——依赖 list，拿不到或非满人就跳过
+  if (!full || !list) return;
   await db.syncOnlineNames(
     env.DB,
     list.map((p) => ({ steamId: p.steamId, name: p.name, faction: p.faction })),
