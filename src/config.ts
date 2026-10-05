@@ -173,8 +173,14 @@ export const CONFIG = {
   reservedGrantDays: 2,
   /** 写入预留位时记录的备注原因（Nightwatch 预留位列表里可见） */
   reservedGrantReason: "warmup",
-  /** 赠送成功后的全服公告（`{names}` = 本次新获得卡的玩家名，空格分隔，一条发完） */
+  /** 赠送成功后的全服公告（`{names}` = 当前在线**所有人**的名字，空格分隔；太长自动按名字分条，每条都带这句话） */
   reservedGrantAnnounce: "{names} 恭喜获得暖服免排２日卡",
+  /**
+   * 单条公告的最大字符数（安全余量，Nightwatch 侧真实上限未实测）：
+   * 20 人左右的名字拼一起常常接近 250+，超长可能被服务端拒掉（400）导致整条公告消失，
+   * 所以这里按名字边界贪心分组、拆成多条发，**保证名字一个不落**。
+   */
+  reservedGrantAnnounceMaxChars: 200,
   /** 抽奖公告（**每天只抽一次**，从当前在线玩家中随机 1 人；`{name}` = 中奖者） */
   reservedDrawAnnounce: "恭喜{name}中奖暖服礼品：加速器周卡，加群领奖哦～（可换免排周卡）",
   /** 抽奖排除名单（服主不参与抽奖） */
