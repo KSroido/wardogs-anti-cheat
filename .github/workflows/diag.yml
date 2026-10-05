@@ -17,28 +17,29 @@ jobs:
           NW_PASS: ${{ secrets.NIGHTWATCH_PASSWORD }}
         run: |
           set -e
-          echo "=== now ==="; date -u
           TOK=$(curl -s -X POST https://nightwatch.wardogshub.net/api/identity/login \
             -H 'Content-Type: application/json' \
             -d "$(jq -nc --arg u "$NW_USER" --arg p "$NW_PASS" '{userName:$u,password:$p}')" \
             | jq -r '.accessToken // .token // empty')
-          if [ -z "$TOK" ]; then echo "LOGIN FAILED"; exit 1; fi
-          echo "login ok"
-          SID=$(curl -s -H "Authorization: Bearer $TOK" https://nightwatch.wardogshub.net/api/WardogsServer \
-            | jq -r '.[0].id // empty')
-          echo "serverId=$SID"
+          [ -n "$TOK" ] || { echo "LOGIN FAILED"; exit 1; }
+          SID=$(curl -s -H "Authorization: Bearer $TOK" https://nightwatch.wardogshub.net/api/WardogsServer | jq -r '.[0].id // empty')
+          echo "serverId=$SID  now=$(date -u)"
 
-          dump() { # $1=kind $2=tag
-            echo "=== $1 ($2) ==="
+          # 三个被重复私聊的 steamId
+          IDS="76561198070621788|76561198858771757|76561198410623701"
+          for k in team switch; do
+            echo "=== kind=$k take=100 里这三个人的全部事件 ==="
             curl -s -H "Authorization: Bearer $TOK" \
-              "https://nightwatch.wardogshub.net/api/server-log?serverId=$SID&kind=$1&take=12" \
-              | jq -r 'if .items then "total=\(.total) items=\(.items|length)", (.items[] | "\(.at)  kind=\(.kind)  cause=\(.cause // "-")  \(.steamId)  \(.playerName)  id=\(.id)") else . end'
-          }
-          dump team A
-          dump team B
-          dump switch A
-          dump switch B
-          echo "=== no kind filter ==="
+              "https://nightwatch.wardogshub.net/api/server-log?serverId=$SID&kind=$k&take=100" \
+              | jq -r --arg re "$IDS" '.items[] | select(.steamId | test($re)) | "\(.at)  kind=\(.kind)  cause=\(.cause // "-")  \(.steamId)  \(.playerName)  id=\(.id)"'
+          done
+
+          echo "=== 这三个人最近 6 小时的全部事件（无 kind 过滤, take=300）==="
           curl -s -H "Authorization: Bearer $TOK" \
-            "https://nightwatch.wardogshub.net/api/server-log?serverId=$SID&take=12" \
-            | jq -r 'if .items then "total=\(.total)", (.items[] | "\(.at)  kind=\(.kind)  cause=\(.cause // "-")  \(.steamId)  id=\(.id)") else . end'
+            "https://nightwatch.wardogshub.net/api/server-log?serverId=$SID&take=300" \
+            | jq -r --arg re "$IDS" '.items[] | select(.steamId | test($re)) | "\(.at)  kind=\(.kind)  cause=\(.cause // "-")  \(.steamId)  id=\(.id)"' | head -40
+
+          echo "=== 顺便看 join_last_sent 里这三个人 ==="
+          npx --yes wrangler@3 d1 execute wardogs-anticheat --remote \
+            --command "SELECT value FROM flags WHERE key='join_last_sent'" \
+            | jq -r '.results[0].value' | jq -r 'to_entries[] | select(.key | test("76561198070621788|76561198858771757|76561198410623701")) | "\(.key) \(.value)"'
