@@ -267,7 +267,7 @@ export async function banAndAnnounce(
   reason: string,
   message?: string
 ): Promise<{ ban: RconResult; announce: RconResult | null; message: string }> {
-  const msg = message ?? `${name}因疑似作弊被封禁, 申诉请加Q群`;
+  const msg = message ?? `${name}因作弊被封禁, 申诉请加Q群`;
   const ban = await banPlayer(env, steamId, reason);
   // 只有封禁成功才广播，避免「封禁失败却公告封禁」
   const announce = ban.ok ? await broadcast(env, msg) : null;
