@@ -39,7 +39,7 @@
 | `killsHighAmount` | `100` | 击杀数规则扣分 |
 | `severeMinKills` / `severeMinKd` / `severeMinHeadshotPercent` | `10` / `10` / `70` | **重度疑似作弊**阈值（击杀 **>** 且 K/D ≥ 且 爆头率 ≥） |
 | `severeAmount` | `100` | 重度疑似作弊扣分（命中即封） |
-| `suspectMinKills` / `suspectMinKd` / `suspectMinHeadshotPercent` | `15` / `12` / `20` | **轻度疑似作弊**阈值 |
+| `suspectMinKills` / `suspectMinKd` / `suspectMinHeadshotPercent` | `15` / `12` / `60` | **轻度疑似作弊**阈值 |
 | `suspectAmount` | `50` | 轻度疑似作弊扣分 |
 | `extremeMinKills` / `extremeMinKd` / `extremeMinHeadshotPercent` | `22` / `10` / `20` | **刷杀组合**阈值（专抓「K/D 很高但爆头率不夸张」的挂） |
 | `extremeAmount` | `100` | 刷杀组合扣分（扣满即封；改成 50 就只扣一半） |

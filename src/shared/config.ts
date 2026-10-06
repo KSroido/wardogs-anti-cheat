@@ -52,7 +52,7 @@ export const CONFIG = {
   // 轻度疑似作弊：击杀 >= suspectMinKills 且 K/D >= suspectMinKd 且爆头率 >= suspectMinHeadshotPercent → 扣 suspectAmount
   suspectMinKills: 15,
   suspectMinKd: 12,
-  suspectMinHeadshotPercent: 20,
+  suspectMinHeadshotPercent: 60,
   suspectAmount: 50,
   // 刷杀组合：击杀 >= extremeMinKills 且 K/D >= extremeMinKd 且爆头率 >= extremeMinHeadshotPercent → 扣 extremeAmount（默认直接封）
   extremeMinKills: 22,

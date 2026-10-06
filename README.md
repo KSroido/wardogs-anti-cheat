@@ -76,7 +76,7 @@ docs/           全部文档 → docs/README.md
 | `vac_history` | Steam 封禁记录 `VACBans + GameBans`，**每条 × 50** | 50 × 条数 |
 | `too_far_kill` | 有过远击杀（`contextTags` 命中 `TooFar`/`LongShot`） | 50 |
 | `kd_hs_severe` | 击杀 > 10 且 K/D ≥ 10 且爆头率 ≥ 70% | 100 |
-| `kd_hs_suspect` | 击杀 ≥ 15 且 K/D ≥ 12 且爆头率 ≥ 20% | 50 |
+| `kd_hs_suspect` | 击杀 ≥ 15 且 K/D ≥ 12 且爆头率 ≥ 60% | 50 |
 | `kd_hs_extreme` | 击杀 ≥ 22 且 K/D ≥ 10 且爆头率 ≥ 20% | 100 |
 | `headshot_rate_high` | 爆头率 ≥ 60% 且击杀 ≥ 15 | 100 |
 | `kd_high` | 击杀 ≥ 20 且 K/D > 7 且爆头率 ≥ 40% | 100 |
