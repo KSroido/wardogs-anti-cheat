@@ -21,18 +21,21 @@
 7. `matchId` 变化时重置全服业力 + 欢迎在线赞助商。
 8. 提供 GET 后台查询接口。
 
-## 路由
+## 路由（`https://wardogs.ksroido.art/…`）
 
 | 方法 | 路径 | 鉴权 | 说明 |
 | --- | --- | --- | --- |
-| `POST` | 任意路径（实际是 `/api/ingest/events`） | `Bearer FORWARD_TOKEN` | 接收击杀转发，原始 JSON 存 `raw_events` |
+| `POST` | **任意路径**（实际是 `/api/ingest/events`） | `Bearer FORWARD_TOKEN` | 接收 Nightwatch 击杀转发；原始 JSON 存 `raw_events`。任意 POST 路径都收，兼容转发可能带的子路径 |
 | `GET` | `/` | 无 | 健康检查，返回 `{"ok":true,"service":"wardogs-anti-cheat"}` |
-| `GET` | `/players` | `Bearer ADMIN_TOKEN` | 玩家列表（业力 + VAC + 区域标记 + 统计） |
+| `GET` | `/players` | `Bearer ADMIN_TOKEN` | 玩家列表（业力 + VAC/游戏封禁数 + 区域标记 + 统计） |
 | `GET` | `/players/:steamId` | `Bearer ADMIN_TOKEN` | 单玩家详情 `{player, stats}` |
-| `GET` | `/actions` | `Bearer ADMIN_TOKEN` | 待执行/已执行的踢出封禁队列 |
-| `GET` | `/karma` | `Bearer ADMIN_TOKEN` | 业力扣分记录（审计） |
+| `GET` | `/actions` | `Bearer ADMIN_TOKEN` | 待处理的踢出/封禁动作队列（`status='pending'`） |
+| `GET` | `/karma` | `Bearer ADMIN_TOKEN` | 业力扣分记录（审计，最新在前） |
+| `GET` | `/diagnose` | `Bearer FORWARD_TOKEN` | 诊断：NW 面板 bans 表 vs 我们已执行的封禁对账 + `banSync` 四个开关。**含 steamId，务必保留鉴权** |
+| 其它 | 任意 | — | `404 {"error":"not found"}` |
 
-> `ADMIN_TOKEN` 未设置时 GET 查询接口**不鉴权**（只建议开发期这么用）。
+> ⚠️ 路径**末尾的 `/` 会被自动去掉**（`/players/` 等同 `/players`）。
+> `ADMIN_TOKEN` 未设置时绝大部分 GET 查询接口**不鉴权**（只建议开发期这么用）；`/diagnose` 用的是 `FORWARD_TOKEN`。
 > 转发鉴权 `FORWARD_TOKEN` **未设置时也不校验** —— 上线前务必设置。
 > 数据格式与字段映射见 [../shared/DATA_FORMAT.md](../shared/DATA_FORMAT.md)。
 

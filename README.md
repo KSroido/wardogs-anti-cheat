@@ -103,18 +103,20 @@ docs/           全部文档 → docs/README.md
 - **开启时**：击杀事件的业力判定、改名检测、自动平衡。
 - **始终执行**（与满人无关）：地雷硬规则、区域限制、暖服奖励、卡车播报、进服私聊。
 
-## HTTP 接口（hook Worker）
+## HTTP 接口（hook Worker，`https://wardogs.ksroido.art/`）
 
 | 方法/路径 | 说明 |
 | --- | --- |
-| `POST /*` | 接收 Nightwatch 转发（需 `Authorization: Bearer FORWARD_TOKEN`） |
-| `GET /` | 健康检查 |
-| `GET /players` | 玩家列表（业力 + VAC + 区域标记 + 统计） |
-| `GET /players/:steamId` | 单玩家详情 |
-| `GET /actions` | 封禁/踢出队列 |
+| `POST /*`（任意路径；实际 `/api/ingest/events`） | 接收 Nightwatch 转发（需 `Authorization: Bearer FORWARD_TOKEN`） |
+| `GET /` | 健康检查（无鉴权） |
+| `GET /players` | 玩家列表（业力 + VAC/游戏封禁数 + 区域标记 + 统计） |
+| `GET /players/:steamId` | 单玩家详情 `{player, stats}` |
+| `GET /actions` | 待处理的封禁/踢出队列 |
 | `GET /karma` | 业力扣分审计 |
+| `GET /diagnose` | 诊断：NW 面板 bans 表 vs 我们已执行封禁对账 + ban-sync 四开关（需 `FORWARD_TOKEN`） |
 
-> GET 接口配了 `ADMIN_TOKEN` 时需带 `Authorization: Bearer <ADMIN_TOKEN>`。
+> 路径末尾的 `/` 会被去掉；`GET /` 之外的所有 GET 接口配了 `ADMIN_TOKEN` 时需带 `Authorization: Bearer <ADMIN_TOKEN>`（`/diagnose` 用的是 `FORWARD_TOKEN`）。
+> 完整路由/鉴权/排错见 [docs/hook/README.md](docs/hook/README.md)。
 
 ## D1 表
 
