@@ -7,6 +7,7 @@ import type { Env } from "../shared/types";
 import { extractPlayerCount, extractPlayerList, hasPlayersArray, nowIso } from "../shared/util";
 import { balancePoll } from "./balance";
 import { joinPoll } from "./join";
+import { leavePoll } from "./leave";
 import { truckNotice } from "./notice";
 import { regionCheck } from "./region";
 import { dailyReservedSlots } from "./reserved";
@@ -47,6 +48,9 @@ export async function runMinuteJob(env: Env, ctx?: ExecutionContext): Promise<vo
 
   // 3.7) 定时全服播报（卡车规则）——不依赖 list，照常
   await truckNotice(env);
+
+  // 3.8) 管理员下线提醒（监测 adminLeaveWatch 的 leave 事件 → 全服播报）——不依赖 list，照常
+  await leavePoll(env);
 
   // 4) 满人时才做改名检测（批量）——依赖 list，拿不到或非满人就跳过
   if (!full || !list) return;

@@ -46,6 +46,7 @@ npx wrangler d1 execute wardogs-anticheat --remote --command="SELECT key, value,
 | `current_match` | hook | 当前 `matchId`，变化即重置全服业力/统计。**抢锁式重置**（并发转发时只有一个请求会重置） | ❌ |
 | `nw_server_id` / `nw_token` / `nw_token_expires` | 两边 | Nightwatch serverId 与 JWT 缓存（24h 有效，过期自动重登） | ❌ 自动维护 |
 | `join_cursor` | cron | 进服日志游标（已处理到哪条）。**逐条原子推进**：处理一条前先用条件更新抢锁，重叠的两轮 cron 只有一个能抢到 | ❌ 改了会漏发/重发 |
+| `leave_cursor` | cron | 下线日志游标（管理员下线提醒用）。同样是逐条原子推进 | ❌ 改了会漏播/重播 |
 | `join_last_sent` | cron | 每个 steamId 上次发私聊/欢迎的时间（毫秒），供两个去重窗口用 | ❌ |
 | `warmup_tip_sent` | cron | 暖服提示当天已发名单 `{"YYYY-MM-DD":[steamId...]}`，跨天自动只留当天 | ❌ |
 | `welcome_sent` | 两边 | 赞助商欢迎最近播报时间 `{steamId:毫秒}`，换局/进服两个入口共用它去重 | 可（清掉某个 id=立刻再播一次） |

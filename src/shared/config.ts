@@ -131,6 +131,13 @@ export const CONFIG = {
   /** 单次 cron 最多给多少人发（防服务器重启瞬间几十人同时进服打爆子请求上限/超时）；0 = 不限制。剩余下一分钟继续 */
   joinMessageMaxPerRun: 50,
 
+  // ---------- 管理员下线提醒 ----------
+
+  /** 监测这些 steamId 的「下线(leave)」事件，检测到就全服播报 `adminLeaveAnnounce` */
+  adminLeaveWatch: ["76561198322901040"],
+  /** 管理员下线时的全服播报文案 */
+  adminLeaveAnnounce: "管理已下线, 有问题加群597583175发截图和录屏",
+
   // ---------- 定时全服播报 ----------
 
   /** 定时播报总开关（编译期默认）；运行时可用 D1 flag `truck_notice=0` 强制关闭 */
