@@ -136,7 +136,7 @@ export const CONFIG = {
   /** 监测这些 steamId 的「下线(leave)」事件，检测到就全服播报 `adminLeaveAnnounce` */
   adminLeaveWatch: ["76561198322901040"],
   /** 管理员下线时的全服播报文案 */
-  adminLeaveAnnounce: "管理已下线, 有问题请加群597583175发截图和录屏 公屏禁止鉴挂!",
+  adminLeaveAnnounce: "管理已下线, 反作弊插件持续运行中 有问题请加群597583175发截图和录屏 公屏禁止鉴挂!",
 
   // ---------- 定时全服播报 ----------
 
