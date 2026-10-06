@@ -34,3 +34,15 @@ jobs:
           npx wrangler d1 execute wardogs-anticheat --remote --json \
             --command="SELECT key, value, updated_at FROM flags WHERE key IN ('reserved_prev_count','reserved_daily_grants','reserved_draw_day','server_full','current_match','warmup_tip') ORDER BY key" \
             | sed -n '/^\[/,$p'
+
+      - name: Query worker_errors
+        run: |
+          echo "==== worker_errors (最近 30 条，含 reserved 相关) ===="
+          npx wrangler d1 execute wardogs-anticheat --remote --json \
+            --command="SELECT at, source, message FROM worker_errors WHERE datetime(at) >= datetime('now','-1 day') ORDER BY id DESC LIMIT 30" \
+            | sed -n '/^\[/,$p'
+
+      - name: Tail cron logs (draw winner)
+        run: |
+          echo "==== cron 日志 (抓 [reserved] 相关，最多 45 秒) ===="
+          timeout 45 npx wrangler tail --config wrangler.cron.jsonc 2>&1 | grep -iE 'reserved|draw|winner|warmup' || echo "(45秒内无 reserved 相关日志)"
