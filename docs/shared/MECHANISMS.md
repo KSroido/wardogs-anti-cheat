@@ -143,7 +143,7 @@ else {
 
 - 击杀事件 `cause` 命中 `mineBanKeywords`（默认 `["atmine"]`，即 `ID.Item.ATMine`，**只匹配 ATMine**，不含 IED/C4）→ 立即**永久封禁击杀者（=埋雷者）**。
 - **不受满人限制**，非满人也执行。
-- 同一玩家只处理一次：`actions.action='mineban'` 去重（防重复封禁刷屏）；封禁失败删记录下分钟重试。
+- 同一玩家同一次埋雷只处理一次：`queueActionOnce('mineban')` **只看 pending** 去重（防同一次击杀事件重放导致重复封禁刷屏）；封禁成功后记录转 executed 并复位玩家状态（见「封禁 + 公告」），所以管理员手动解封后再埋雷**能再次封禁**；封禁失败删记录下轮重试。
 - 自杀 / 自雷跳过（`killerId === victimId`）。
 - **只针对击杀**：读不到地雷「放置」事件（无坐标 / 时间 / 放置者），所以只能用「被地雷炸死的人」反推。
 - 载具类名不算：`cause` 以 `vehicle.` / `id.vehicle.` 开头直接排除（防 `MineLayer` 之类的载具被误判）。
@@ -156,7 +156,7 @@ else {
 - **其它国家一律放过**（黑名单模式；`CN/HK/MO/TW/SG/MY/JP` 等均不封），并把 `region_allow` 复位为 1；
 - **没挂区域信息（`loccountrycode` 为空）→ 不处理**，保持默认 `region_allow=1`；
 - `regionWhitelist` 里的 steamid **豁免**：不查 Steam、不封，并复位 `region_allow=1`；
-- **不受满人限制**；`actions.action='regionban'` 去重（封禁失败删记录下分钟重试）；
+- **不受满人限制**；`queueActionOnce('regionban', persistent=true)` 去重（**任意状态**去重，封一次后不再重复，避免每分钟对同一在线玩家反复封禁；封禁失败删记录下轮重试）；
 - 封禁本身**静默**，每 `regionAnnounceEvery` 个才广播一次 `regionAnnounceTemplate`（只带一个人名）。
   计数存 `flags.region_ban_count`，**广播失败不计数**（下一个人再试）。
 - 运行时可用 flag `region_check='0'` 关闭。
@@ -233,16 +233,30 @@ else {
 
 `service.ts` `enforceBan()`：业力归零 →
 
-1. `db.queueActionOnce()` 写 `actions` 队列（**幂等**，同一 steamId+action 不重复入队）；
+1. `db.queueActionOnce()` / `db.queueKick()` 写 `actions` 队列（**幂等**，同一 steamId 同类型的 pending 不重复入队）；
 2. `rcon.banPlayer()` → `POST /api/servers/{id}/bans`；
 3. `rcon.broadcast()` 全服公告；
-4. `db.markActionExecuted()`。
+4. 封禁成功后：`db.markActionExecuted(steamId, action)` **只标记该 action** 的 pending 为 executed；
+5. 封禁成功后：`db.resetPlayerAfterBan(steamId)` **复位玩家状态**（业力回初始值、清空已扣规则、清空本局统计）。
+
+**「解封后不被自动二次封」的核心机制**（重要）：
+
+- **复位业力/本局进度**：封禁成功后立刻把玩家业力恢复到初始值（白名单 150 / 普通 100），
+  并清空 `fired_rules` + `player_stats`。否则管理员手动解封后，残留的 `karma=0` 会让玩家
+  一有击杀就被再次封禁；残留的高 K/D、爆头率统计也会立刻再次命中规则。
+- **去重语义按封禁性质区分**（`queueActionOnce(persistent)`）：
+  - 一次性违规（地雷）：`persistent=false`，只看 pending。成功封禁转 executed 后不挡，
+    解封后再违规**能再封**。
+  - 持续条件（区域，每分钟重判）：`persistent=true`，看任意状态。封一次后不再重复入队，
+    避免每分钟反复封禁；解封后也不会被自动再封。
+- **封禁失败**：删掉 pending 记录 + 写 `worker_errors`，下一轮/下次事件自动重试。
 
 **理由后缀**：`banPlayer()` 内部统一 `withAppealNote()` 拼成 `<理由> | 申诉请加群`。
 超长时截断规则明细并加 `...`，**保证后缀一定完整保留**（`banReasonMaxLength = 160`）。
 → 所以配置里写理由（如 `regionBanReason` / `mineBanReason`）**不要自己再写「申诉请加群」**。
 
-**解封**：`DELETE /api/servers/{id}/bans/{steamId}`。
+**解封**：`DELETE /api/servers/{id}/bans/{steamId}`（面板操作）。因为有上面的复位机制，
+解封后玩家是干净的，不会被自动再次封禁。
 
 ## 错误日志
 

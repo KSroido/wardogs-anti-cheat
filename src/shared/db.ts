@@ -266,7 +266,7 @@ export async function queueKick(
   reason: string
 ): Promise<boolean> {
   const existing = await d1
-    .prepare(`SELECT id FROM actions WHERE steam_id = ? AND status = 'pending'`)
+    .prepare(`SELECT id FROM actions WHERE steam_id = ? AND action = 'kick' AND status = 'pending'`)
     .bind(steamId)
     .first();
   if (existing) return false;
@@ -278,21 +278,27 @@ export async function queueKick(
 }
 
 /**
- * 一次性动作入队：若该 steamId 已存在同名 action（无论 pending/executed）则跳过。
- * 用于「一次即永久」的动作（如地雷永ban）：同一玩家只处理一次，避免重复封禁/公告刷屏。
- * 返回值：true=本次新入队，false=已处理过。
+ * 一次性动作入队。
+ *
+ * - `persistent=false`（默认，用于「一次性违规」如地雷击杀）：只查 **pending** 去重。
+ *   封禁成功后记录转 executed，不再挡；玩家下次再违规能重新入队封禁。
+ * - `persistent=true`（用于「持续条件」如区域黑名单，每分钟重判）：查**任意状态**去重。
+ *   封禁一次后不再重复入队，避免每分钟反复封禁/刷屏；管理员手动解封后也不会被自动再封。
+ *
+ * 返回值：true=本次新入队，false=已有待处理/已处理记录。
  */
 export async function queueActionOnce(
   d1: D1Database,
   steamId: string,
   name: string,
   action: string,
-  reason: string
+  reason: string,
+  persistent = false
 ): Promise<boolean> {
-  const existing = await d1
-    .prepare(`SELECT id FROM actions WHERE steam_id = ? AND action = ? LIMIT 1`)
-    .bind(steamId, action)
-    .first();
+  const where = persistent
+    ? `steam_id = ? AND action = ?`
+    : `steam_id = ? AND action = ? AND status = 'pending'`;
+  const existing = await d1.prepare(`SELECT id FROM actions WHERE ${where} LIMIT 1`).bind(steamId, action).first();
   if (existing) return false;
   await d1
     .prepare(`INSERT INTO actions (at, steam_id, name, action, reason, status) VALUES (?,?,?,?,?,?)`)
@@ -301,10 +307,11 @@ export async function queueActionOnce(
   return true;
 }
 
-export async function markActionExecuted(d1: D1Database, steamId: string): Promise<void> {
+/** 标记某玩家指定 action 的 pending 记录为 executed（只动该 action，不误标其它类型的 pending） */
+export async function markActionExecuted(d1: D1Database, steamId: string, action: string): Promise<void> {
   await d1
-    .prepare(`UPDATE actions SET status = 'executed', executed_at = ? WHERE steam_id = ? AND status = 'pending'`)
-    .bind(nowIso(), steamId)
+    .prepare(`UPDATE actions SET status = 'executed', executed_at = ? WHERE steam_id = ? AND action = ? AND status = 'pending'`)
+    .bind(nowIso(), steamId, action)
     .run();
 }
 
@@ -427,14 +434,18 @@ export async function syncWhitelistKarma(d1: D1Database): Promise<void> {
 }
 
 /**
- * 恢复某玩家业力到「初始值」（白名单 150 / 普通 100）。
- * 用途：因业力扣到 0 自动封禁后调用，这样管理员解封后玩家业力已复位、不会因为仍是 0 再次被封。
+ * 封禁成功后复位玩家状态，保证管理员手动解封后不会被自动再次封禁：
+ * - karma 恢复到初始值（白名单 150 / 普通 100）—— 否则残留 0 业力会让玩家一有击杀就被再封
+ * - 清空本局已扣规则、本局统计、改名记录 —— 否则残留的击杀/K-D/爆头率/改名次数会立刻再次命中规则、再次封禁
+ * 这样解封后玩家是「干净」的：不再违规就不会再被封；若重新作弊会从零开始重新判定。
  */
-export async function restoreKarma(d1: D1Database, steamId: string): Promise<void> {
+export async function resetPlayerAfterBan(d1: D1Database, steamId: string): Promise<void> {
   await d1
-    .prepare(`UPDATE players SET karma = ?, updated_at = ? WHERE steam_id = ?`)
+    .prepare(`UPDATE players SET karma = ?, fired_rules = '', rename_deducted = 0, updated_at = ? WHERE steam_id = ?`)
     .bind(initialKarmaFor(steamId), nowIso(), steamId)
     .run();
+  await d1.prepare(`DELETE FROM player_stats WHERE steam_id = ?`).bind(steamId).run();
+  await d1.prepare(`DELETE FROM name_changes WHERE steam_id = ?`).bind(steamId).run();
 }
 
 /** 标记某玩家本局已扣分的规则（每个规则本局只扣一次） */

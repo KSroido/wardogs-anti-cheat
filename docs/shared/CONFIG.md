@@ -107,7 +107,7 @@
 | `mineBanReason` | `禁止放地雷` | 封禁理由（末尾自动追加 `banReasonSuffix`） |
 | `mineBanAnnounce` | `{name}因放置地雷被封禁, 申诉请加Q群` | 全服公告文案，`{name}` = 玩家名 |
 
-> **不受满人限制**，非满人也执行；同一玩家只处理一次（`actions.action='mineban'` 去重）；自杀/自雷跳过。
+> **不受满人限制**，非满人也执行；同一次埋雷只处理一次（只看 pending 去重，成功封禁后复位状态，解封后再埋雷可再封）；自杀/自雷跳过。
 
 ## 8. Steam 账户区域限制（`region.ts`）
 
