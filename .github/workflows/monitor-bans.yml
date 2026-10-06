@@ -47,6 +47,16 @@ jobs:
           curl -fsS -H "Authorization: Bearer $TOKEN" "$BASE/api/servers/$SID/bans" \
             | jq '[.bans[] | select((.playerName // "") | ascii_downcase | contains("kele")) | {steamId, playerName, reason, bannedBy, bannedAtUtc, pendingJoin, watchedHere, expiresAtUtc}]'
 
+      - name: Query D1 actions for the Gameserver steamIds
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          echo "==== 我们 Worker 对这 8 个 Gameserver steamId 的封禁记录 ===="
+          npx wrangler d1 execute wardogs-anticheat --remote --json \
+            --command="SELECT steam_id, name, action, status, substr(reason,1,60) AS reason, at, executed_at FROM actions WHERE steam_id IN ('76561198031296794','76561198181165489','76561198254096607','76561198345396102','76561199007788806','76561199190805288','76561199661327620','76561199840538193') ORDER BY steam_id" \
+            | sed -n '/^\[/,$p'
+
           echo "==== 最近 30 条封禁（明细）===="
           curl -fsS -H "Authorization: Bearer $TOKEN" "$BASE/api/servers/$SID/bans" \
             | jq '[.bans[] | {steamId, playerName, reason, bannedBy, bannedAtUtc, pendingJoin, watchedHere}] | sort_by(.bannedAtUtc) | reverse | .[0:30]'
