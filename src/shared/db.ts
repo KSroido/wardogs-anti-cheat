@@ -61,7 +61,7 @@ export async function ensurePlayer(
   steamId: string,
   name: string,
   faction: string
-): Promise<PlayerRow> {
+): Promise<void> {
   await d1
     .prepare(
       `INSERT INTO players (steam_id, name, faction, karma) VALUES (?, ?, ?, ?)
@@ -69,7 +69,6 @@ export async function ensurePlayer(
     )
     .bind(steamId, name || "", faction || "", initialKarmaFor(steamId))
     .run();
-  return (await d1.prepare(`SELECT * FROM players WHERE steam_id = ?`).bind(steamId).first()) as PlayerRow;
 }
 
 export async function getPlayer(d1: D1Database, steamId: string): Promise<PlayerRow | null> {
@@ -372,6 +371,21 @@ export async function initFlag(d1: D1Database, key: string, value: string): Prom
   return (r.meta?.changes ?? 0) > 0;
 }
 
+/**
+ * 抢锁（合并首次/后续两个分支）：把 flag 从 `expected` 原子地改成 `value`。
+ * `expected === null` 表示「预期 flag 还不存在」→ 走 initFlag；否则走 claimFlag。
+ * 返回 true = 抢到。等价于调用方手写的
+ *   `raw === null ? initFlag(key, v) : claimFlag(key, raw, v)`。
+ */
+export async function claimOrInit(
+  d1: D1Database,
+  key: string,
+  expected: string | null,
+  value: string
+): Promise<boolean> {
+  return expected === null ? initFlag(d1, key, value) : claimFlag(d1, key, expected, value);
+}
+
 /** 记录 Worker 运行时错误（诊断用，失败不阻断） */
 export async function logError(d1: D1Database, source: string, message: string): Promise<void> {
   try {
@@ -388,8 +402,12 @@ export async function resetMatch(d1: D1Database): Promise<void> {
     .bind(CONFIG.initialKarma)
     .run();
   // 白名单玩家单独抬到 whitelistKarma（规则照常判定，只是缓冲更厚）
-  for (const id of CONFIG.whitelist) {
-    await d1.prepare(`UPDATE players SET karma = ? WHERE steam_id = ?`).bind(CONFIG.whitelistKarma, id).run();
+  if (CONFIG.whitelist.length > 0) {
+    const placeholders = CONFIG.whitelist.map(() => "?").join(",");
+    await d1
+      .prepare(`UPDATE players SET karma = ? WHERE steam_id IN (${placeholders})`)
+      .bind(CONFIG.whitelistKarma, ...CONFIG.whitelist)
+      .run();
   }
   await d1.prepare(`DELETE FROM player_stats`).run();
   await d1.prepare(`DELETE FROM name_changes`).run();

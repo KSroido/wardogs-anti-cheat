@@ -33,7 +33,7 @@ export async function truckNotice(env: Env): Promise<void> {
 
   // 抢锁：重叠的两轮里只有一轮能把 flag 从旧值改成现在 → 只有它会播
   const stamp = String(Date.now());
-  const claimed = raw === null ? await db.initFlag(env.DB, LAST_KEY, stamp) : await db.claimFlag(env.DB, LAST_KEY, raw, stamp);
+  const claimed = await db.claimOrInit(env.DB, LAST_KEY, raw, stamp);
   if (!claimed) return;
 
   const r = await broadcast(env, msg);

@@ -148,8 +148,7 @@ function cursorTime(c: Cursor): number {
  */
 async function claimCursor(env: Env, expected: string | null, j: JoinEvent): Promise<boolean> {
   const value = JSON.stringify({ id: j.id, at: j.at });
-  if (expected === null) return await db.initFlag(env.DB, CURSOR_KEY, value);
-  return await db.claimFlag(env.DB, CURSOR_KEY, expected, value);
+  return await db.claimOrInit(env.DB, CURSOR_KEY, expected, value);
 }
 
 /** 进服私聊：第一条立即发，其余每条间隔 gapSeconds 秒（用 ctx.waitUntil 放后台，不阻塞 cron） */

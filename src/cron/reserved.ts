@@ -168,10 +168,7 @@ export async function dailyReservedSlots(env: Env, list: PlayerInfo[]): Promise<
   // 原来「读人数 → 判定 crossed → 发卡 → 写人数」是读改写，两轮重叠会同时判定成立，
   // 于是同一批人被发两次卡、每人各播一条的公告也播两遍。
   // 抢到才干活；干活失败就把人数改回旧值，下一轮条件仍满足时自动重试。
-  const locked =
-    prevRaw === null
-      ? await db.initFlag(env.DB, PREV_COUNT_KEY, String(cur))
-      : await db.claimFlag(env.DB, PREV_COUNT_KEY, prevRaw, String(cur));
+  const locked = await db.claimOrInit(env.DB, PREV_COUNT_KEY, prevRaw, String(cur));
   if (!locked) return; // 另一轮正在发
   const undoLock = async () => {
     if (prev !== null && Number.isFinite(prev)) await db.setFlag(env.DB, PREV_COUNT_KEY, String(prev));

@@ -306,8 +306,7 @@ export async function balancePoll(
   // 原来「查 plan → 发通知 → 存 plan」是读改写，两轮重叠时都会看到没有 plan，
   // 于是「即将换队」的私聊被发两遍、还存了两份互相覆盖的计划。
   const snapshot = JSON.stringify({ announceAt: Date.now(), roster } satisfies BalancePlan);
-  const locked =
-    planRaw === null ? await db.initFlag(env.DB, PLAN_KEY, snapshot) : await db.claimFlag(env.DB, PLAN_KEY, planRaw, snapshot);
+  const locked = await db.claimOrInit(env.DB, PLAN_KEY, planRaw, snapshot);
   if (!locked) return; // 另一轮已经排好计划了
 
   // 预通知：发给所有需要移动的人

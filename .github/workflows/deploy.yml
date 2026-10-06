@@ -219,9 +219,16 @@ jobs:
           npx wrangler d1 execute wardogs-anticheat --remote --json \
             --command="SELECT at, source, message FROM worker_errors WHERE $where ORDER BY id DESC LIMIT 20" \
             | sed -n '/^\[/,$p' | jq -r '.[0].results[]? | "\(.at)  [\(.source)] \(.message)"' > /tmp/errs.txt
-          if [ -s /tmp/errs.txt ]; then
+          # 已知可忽略的瞬时错误（Cloudflare D1 偶发网络抖动，非代码 bug）单独拎出来，只 warning 不判红
+          grep -iE 'D1_ERROR: Network connection lost' /tmp/errs.txt > /tmp/errs-benign.txt 2>/dev/null || true
+          grep -ivE 'D1_ERROR: Network connection lost' /tmp/errs.txt > /tmp/errs-real.txt 2>/dev/null || true
+          if [ -s /tmp/errs-benign.txt ]; then
+            echo "::warning title=瞬时 D1 网络抖动（已忽略）::"
+            cat /tmp/errs-benign.txt
+          fi
+          if [ -s /tmp/errs-real.txt ]; then
             echo "部署后出现错误："
-            cat /tmp/errs.txt
+            cat /tmp/errs-real.txt
             echo "::error title=worker_errors::部署后有异常"
             exit 1
           fi
@@ -284,9 +291,16 @@ jobs:
           npx wrangler d1 execute wardogs-anticheat --remote --json \
             --command="SELECT at, source, message FROM worker_errors WHERE $where ORDER BY id DESC LIMIT 20" \
             | sed -n '/^\[/,$p' | jq -r '.[0].results[]? | "\(.at)  [\(.source)] \(.message)"' > /tmp/errs.txt
-          if [ -s /tmp/errs.txt ]; then
+          # 已知可忽略的瞬时错误（Cloudflare D1 偶发网络抖动，非代码 bug）单独拎出来，只 warning 不判红
+          grep -iE 'D1_ERROR: Network connection lost' /tmp/errs.txt > /tmp/errs-benign.txt 2>/dev/null || true
+          grep -ivE 'D1_ERROR: Network connection lost' /tmp/errs.txt > /tmp/errs-real.txt 2>/dev/null || true
+          if [ -s /tmp/errs-benign.txt ]; then
+            echo "::warning title=瞬时 D1 网络抖动（已忽略）::"
+            cat /tmp/errs-benign.txt
+          fi
+          if [ -s /tmp/errs-real.txt ]; then
             echo "部署后出现错误："
-            cat /tmp/errs.txt
+            cat /tmp/errs-real.txt
             echo "::error title=worker_errors::部署后有异常"
             exit 1
           fi

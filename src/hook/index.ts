@@ -79,9 +79,20 @@ export default {
             pendingJoin: b.pendingJoin ?? null,
             watchedHere: b.watchedHere ?? null
           });
+          // ban-sync 的四个开关解析成布尔（原始响应可能是 { banWatchEnabled: ... } 或嵌套结构）
+          const bs = (sync.data && typeof sync.data === "object" ? sync.data : {}) as Record<string, unknown>;
+          const pickBool = (k: string) => !!bs[k];
           return json({
             nw: { ok: st.ok, status: st.status, map: (st.data as Record<string, unknown> | undefined)?.map ?? null },
-            banSync: { ok: sync.ok, status: sync.status, data: sync.data },
+            banSync: {
+              ok: sync.ok,
+              status: sync.status,
+              banWatchEnabled: pickBool("banWatchEnabled"),
+              sharedBansEnabled: pickBool("sharedBansEnabled"),
+              sharedReservedSlotsEnabled: pickBool("sharedReservedSlotsEnabled"),
+              sharedAutoPunishEnabled: pickBool("sharedAutoPunishEnabled"),
+              raw: sync.data
+            },
             nwBans: {
               ok: bans.ok,
               status: bans.status,

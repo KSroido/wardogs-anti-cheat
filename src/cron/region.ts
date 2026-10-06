@@ -29,10 +29,7 @@ async function maybeAnnounce(env: Env, name: string): Promise<void> {
   const cur = curRaw === null ? 0 : Number(curRaw);
   const base = Number.isFinite(cur) && cur > 0 ? cur : 0;
   const n = base + 1;
-  const locked =
-    curRaw === null
-      ? await db.initFlag(env.DB, ANNOUNCE_COUNT_KEY, String(n)) // flag 还不存在 → 原子插入即抢到
-      : await db.claimFlag(env.DB, ANNOUNCE_COUNT_KEY, curRaw, String(n));
+  const locked = await db.claimOrInit(env.DB, ANNOUNCE_COUNT_KEY, curRaw, String(n));
   if (!locked) return; // 另一轮正在播公告，这一轮不重复播
 
   // 关键：只有计数是 every 的整数倍时才真的播，其余只累加计数不播。

@@ -73,7 +73,7 @@ export async function claimWelcome(env: Env, steamId: string, now = Date.now()):
       if (now - ts > 24 * 3600_000) delete sent[id];
     }
     const next = JSON.stringify(sent);
-    const won = raw === null ? await db.initFlag(env.DB, WELCOME_KEY, next) : await db.claimFlag(env.DB, WELCOME_KEY, raw, next);
+    const won = await db.claimOrInit(env.DB, WELCOME_KEY, raw, next);
     if (won) return true;
     // 没抢到 → 另一个执行者刚改过这张表，重读再判一次
   }
