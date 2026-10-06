@@ -35,6 +35,10 @@ async function maybeAnnounce(env: Env, name: string): Promise<void> {
       : await db.claimFlag(env.DB, ANNOUNCE_COUNT_KEY, curRaw, String(n));
   if (!locked) return; // 另一轮正在播公告，这一轮不重复播
 
+  // 关键：只有计数是 every 的整数倍时才真的播，其余只累加计数不播。
+  // 否则 every 形同虚设 —— 每个被封的人都会广播一次。
+  if (n % every !== 0) return;
+
   const msg = CONFIG.regionAnnounceTemplate.replace("{name}", name);
   const r = await broadcast(env, msg);
   if (!r.ok) {
