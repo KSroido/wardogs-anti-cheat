@@ -1,10 +1,14 @@
 // 管理员下线提醒：监测指定 steamId 的「下线(leave)」事件，检测到就全服播报。
 //
-// 与 join.ts 同源：读 /api/server-log 的 leave 事件，游标**逐条原子推进**（claimOrInit），
-// 按事件 id 精确去重 —— 日志不刷新也不会重播（否则会一直给最后一个下线的人重播）。
-// 首次运行只落游标、**不回补历史**（避免 Worker 重启/首次上线时把历史下线事件一次性刷屏）。
+// 去重三层（和 join.ts 的 pick(team) 事件同源，保证「一个 leave 只播一次」）：
+//   ① 游标 flags.leave_cursor **逐条原子推进** + 事件 id 精确去重 —— 同一事件绝不重复处理，
+//      日志不刷新也不会重播；
+//   ② 同一次返回窗口内按事件 id 去重（防日志里出现重复项）；
+//   ③ 同一玩家冷却 flags.leave_last_sent（adminLeaveRepeatGuardMinutes）—— 一次下线可能
+//      产生多条 id 不同的 leave 事件时，合并成只播一次。
 //
-// 注意：只播报 `adminLeaveWatch` 名单里的 steamId；其它人的 leave 事件只推进游标、不播报。
+// 首次运行只落游标、**不回补历史**（避免 Worker 重启/首次上线时把历史下线事件一次性刷屏）。
+// 只播报 adminLeaveWatch 名单里的 steamId；其它人的 leave 只推进游标。
 
 import { CONFIG } from "../shared/config";
 import * as db from "../shared/db";
@@ -23,13 +27,15 @@ interface Cursor {
 }
 
 const CURSOR_KEY = "leave_cursor";
+/** 每个 steamId 上次「下线播报」时间（毫秒），用于冷却去重 */
+const SENT_KEY = "leave_last_sent";
 
 function str(v: unknown): string {
   if (typeof v === "string") return v;
   return v == null ? "" : String(v);
 }
 
-/** 解析 /api/server-log 响应里 kind=leave 的事件（按时间升序）。返回 null = 响应不可信，调用方别动游标。 */
+/** 解析 /api/server-log 响应里 kind=leave 的事件（按时间升序、同 id 去重）。返回 null = 响应不可信。 */
 function extractLeaveEvents(data: unknown): LeaveEvent[] | null {
   if (data == null || typeof data !== "object") return null;
   const o = data as Record<string, unknown>;
@@ -37,6 +43,7 @@ function extractLeaveEvents(data: unknown): LeaveEvent[] | null {
   if (!Array.isArray(items)) return null;
 
   const out: LeaveEvent[] = [];
+  const seen = new Set<string>();
   for (const raw of items) {
     if (raw == null || typeof raw !== "object") continue;
     const it = raw as Record<string, unknown>;
@@ -44,7 +51,12 @@ function extractLeaveEvents(data: unknown): LeaveEvent[] | null {
     const steamId = str(it.steamId ?? it.SteamId);
     const at = str(it.at ?? it.At);
     if (!steamId || !at) continue;
-    out.push({ id: str(it.id ?? it.Id), at, steamId });
+    const id = str(it.id ?? it.Id);
+    if (id) {
+      if (seen.has(id)) continue; // 同一次返回里重复的同 id 只算一条
+      seen.add(id);
+    }
+    out.push({ id, at, steamId });
   }
   out.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
   return out;
@@ -64,6 +76,17 @@ function parseCursor(raw: string | null): Cursor | null {
     }
   }
   return { id: "", at: raw };
+}
+
+/** 解析冷却表 { steamId: 毫秒 } */
+function parseSent(raw: string | null): Record<string, number> {
+  if (!raw) return {};
+  try {
+    const v = JSON.parse(raw) as unknown;
+    return v && typeof v === "object" ? (v as Record<string, number>) : {};
+  } catch {
+    return {};
+  }
 }
 
 function cursorTime(c: Cursor): number {
@@ -110,7 +133,14 @@ export async function leavePoll(env: Env): Promise<void> {
     start = idx >= 0 ? idx : events.length;
   }
 
+  const now = Date.now();
   const watchSet = new Set(watch);
+  const guardMs = Math.max(0, CONFIG.adminLeaveRepeatGuardMinutes) * 60_000;
+  const sent = parseSent(await db.getFlag(env.DB, SENT_KEY));
+  let dirty = false;
+
+  // 游标**逐条原子推进**：处理一条之前先把 flag 从「本轮读到的值」改成「这条事件」，
+  // 抢到才处理。重叠的两轮 cron 只有一个能拿到同一批事件，不会播两遍。
   let owned: string = cursorRaw;
   for (let i = start; i < events.length; i++) {
     const e = events[i];
@@ -119,8 +149,19 @@ export async function leavePoll(env: Env): Promise<void> {
     owned = value;
 
     if (!watchSet.has(e.steamId)) continue; // 只播报名单内的人
+    // ③ 同一玩家冷却：一次下线可能产生多条 leave 事件 → 窗口内只播一次
+    if (guardMs > 0 && now - (sent[e.steamId] ?? 0) < guardMs) continue;
+
     const b = await broadcast(env, msg);
-    if (!b.ok) await db.logError(env.DB, "leave", `admin-leave broadcast failed: ${b.status}`);
-    else console.log(`[leave] watched ${e.steamId} left -> announced`);
+    if (b.ok) {
+      sent[e.steamId] = now;
+      dirty = true;
+      console.log(`[leave] watched ${e.steamId} left -> announced`);
+    } else {
+      await db.logError(env.DB, "leave", `admin-leave broadcast failed: ${b.status}`);
+    }
   }
+
+  // 冷却表落盘（只在本轮真播出去时写）
+  if (dirty) await db.setFlag(env.DB, SENT_KEY, JSON.stringify(sent));
 }

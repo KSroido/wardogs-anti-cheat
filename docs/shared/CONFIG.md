@@ -84,6 +84,7 @@
 | --- | --- | --- |
 | `adminLeaveWatch` | `["76561198322901040"]` | 监测这些 steamId 的 `leave`（下线）事件 |
 | `adminLeaveAnnounce` | `管理已下线, 反作弊插件持续运行中 有问题请加群597583175发截图和录屏 公屏禁止鉴挂!` | 检测到名单里的人下线时，全服播报这句 |
+| `adminLeaveRepeatGuardMinutes` | `5` | 同一玩家两次下线播报的最小间隔；一次下线产生多条 leave 事件时合并成只播一次。`0`=不限制 |
 
 > 与进服私聊同源（读 `/api/server-log` 的 `leave` 事件），游标 `flags.leave_cursor` **逐条原子推进**、按事件 id 精确去重。
 > **首次运行只落游标、不回补历史**（避免重启刷屏）。只播报名单内的 steamId，其它人的 leave 只推进游标。
