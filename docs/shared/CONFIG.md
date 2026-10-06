@@ -37,7 +37,7 @@
 | `killsMinHeadshotPercent` | `45` | 击杀数规则要求的爆头率下限（**>**） |
 | `killsMinKd` | `3.5` | 击杀数规则要求的 K/D 下限（≥） |
 | `killsHighAmount` | `100` | 击杀数规则扣分 |
-| `severeMinKills` / `severeMinKd` / `severeMinHeadshotPercent` | `10` / `10` / `56` | **重度疑似作弊**阈值（击杀 ≥ 且 K/D ≥ 且 爆头率 ≥） |
+| `severeMinKills` / `severeMinKd` / `severeMinHeadshotPercent` | `10` / `10` / `70` | **重度疑似作弊**阈值（击杀 **>** 且 K/D ≥ 且 爆头率 ≥） |
 | `severeAmount` | `100` | 重度疑似作弊扣分（命中即封） |
 | `suspectMinKills` / `suspectMinKd` / `suspectMinHeadshotPercent` | `15` / `12` / `20` | **轻度疑似作弊**阈值 |
 | `suspectAmount` | `50` | 轻度疑似作弊扣分 |

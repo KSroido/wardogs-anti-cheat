@@ -44,10 +44,10 @@ export const CONFIG = {
   killsMinHeadshotPercent: 45,
   killsMinKd: 3.5,
 
-  // 重度疑似作弊：击杀 >= severeMinKills 且 K/D >= severeMinKd 且爆头率 >= severeMinHeadshotPercent → 扣 severeAmount
+  // 重度疑似作弊：击杀 > severeMinKills 且 K/D >= severeMinKd 且爆头率 >= severeMinHeadshotPercent → 扣 severeAmount
   severeMinKills: 10,
   severeMinKd: 10,
-  severeMinHeadshotPercent: 56,
+  severeMinHeadshotPercent: 70,
   severeAmount: 100,
   // 轻度疑似作弊：击杀 >= suspectMinKills 且 K/D >= suspectMinKd 且爆头率 >= suspectMinHeadshotPercent → 扣 suspectAmount
   suspectMinKills: 15,

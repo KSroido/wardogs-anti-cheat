@@ -59,7 +59,7 @@ export const RULES: Rule[] = [
     id: "kd_hs_severe",
     label: "Suspected cheat (severe)",
     evaluate: (c) =>
-      c.kills >= CONFIG.severeMinKills &&
+      c.kills > CONFIG.severeMinKills &&
       c.killDeathRatio >= CONFIG.severeMinKd &&
       c.headshotPercent >= CONFIG.severeMinHeadshotPercent
         ? {

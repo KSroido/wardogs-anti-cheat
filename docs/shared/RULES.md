@@ -13,7 +13,7 @@
 | 1 | `frequent_rename` | `renameWindowMinutes`(30) 分钟窗口内同名 steamId 改名 ≥ `renameCountThreshold`(3) 次 | 100 |
 | 2 | `vac_history` | Steam 封禁记录数 `NumberOfVACBans + NumberOfGameBans > 0` | **每条 × 50**（见下） |
 | 3 | `too_far_kill` | 有过远击杀（`contextTags` 命中 `TooFar` / `LongShot`） | 50 |
-| 4 | `kd_hs_severe` | 击杀 ≥ 10 且 K/D ≥ 10 且爆头率 ≥ 56%（**重度疑似作弊**） | 100 |
+| 4 | `kd_hs_severe` | 击杀 > 10 且 K/D ≥ 10 且爆头率 ≥ 70%（**重度疑似作弊**） | 100 |
 | 5 | `kd_hs_suspect` | 击杀 ≥ 15 且 K/D ≥ 12 且爆头率 ≥ 20%（**轻度疑似作弊**） | 50 |
 | 6 | `kd_hs_extreme` | 击杀 ≥ 22 且 K/D ≥ 10 且爆头率 ≥ 20%（**刷杀组合**，专抓爆头率不夸张的高 K/D） | 100 |
 | 7 | `headshot_rate_high` | 爆头率 ≥ 60% **且**击杀 ≥ 15 | 100 |

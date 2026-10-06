@@ -75,7 +75,7 @@ docs/           全部文档 → docs/README.md
 | `frequent_rename` | 30 分钟窗口内改名 ≥ 3 次 | 100 |
 | `vac_history` | Steam 封禁记录 `VACBans + GameBans`，**每条 × 50** | 50 × 条数 |
 | `too_far_kill` | 有过远击杀（`contextTags` 命中 `TooFar`/`LongShot`） | 50 |
-| `kd_hs_severe` | 击杀 ≥ 10 且 K/D ≥ 10 且爆头率 ≥ 56% | 100 |
+| `kd_hs_severe` | 击杀 > 10 且 K/D ≥ 10 且爆头率 ≥ 70% | 100 |
 | `kd_hs_suspect` | 击杀 ≥ 15 且 K/D ≥ 12 且爆头率 ≥ 20% | 50 |
 | `kd_hs_extreme` | 击杀 ≥ 22 且 K/D ≥ 10 且爆头率 ≥ 20% | 100 |
 | `headshot_rate_high` | 爆头率 ≥ 60% 且击杀 ≥ 15 | 100 |
