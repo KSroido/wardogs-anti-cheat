@@ -54,6 +54,7 @@ npx wrangler d1 execute wardogs-anticheat --remote --command="SELECT key, value,
 | `region_ban_count` | cron | 区域封禁成功计数（`regionAnnounceEvery` 节流发消息用）。**先抢锁再加**，失败再退回 | 可（改小=下一批就播） |
 | `truck_notice_at` | cron | 上次**成功**播报时间戳（毫秒） | ❌ 每轮抢锁 |
 | `reserved_prev_count` | cron | **上一轮**在线人数（判断是否「跨越 20 人」触发暖服奖励）。判定成立后先抢锁写成本轮，发卡失败再退回 | ❌ |
+| `reserved_grant_day` | cron | 当天已发过暖服卡的日期（每天只发一次）。删掉=今天可再发一次 | 可 |
 | `reserved_daily_grants` | cron | 当天已拿到免排卡的人（每人每天一次） | 可（删掉某人=让他再拿一次） |
 | `reserved_draw_day` | cron | 抽奖日期（每天一次） | 可（清掉=今天再抽一次） |
 | `auto_balance` | 人 | `'0'` = 关闭自动平衡 | ✅ **开关** |
@@ -141,7 +142,7 @@ npx wrangler tail --config wrangler.cron.jsonc     # cron
 | 玩家没被踢但业力到 0 | `actions` 表 | `status='pending'` 且 `executed_at` 为空 → NW 登录/封禁调用失败，看 `worker_errors` |
 | **区域误封** | `players.region_allow` | 加 `config.ts` 的 `regionWhitelist` 并发版；⚠️ 白名单**不回溯解封**，需另走 `DELETE /bans/{steamId}` |
 | 有人绕过区域限制 | Steam 个人资料 | `loccountrycode` 是**自填可选字段**，留空就不处理（已知局限） |
-| 暖服奖励没发 | `flags.reserved_prev_count`、`reserved_daily_grants`、`reserved_draw_day` | 必须**跨越** 20 人（上一轮 <20 且这轮 ≥20）才触发；时段 `[10,23)` 北京时间 |
+| 暖服奖励没发 | `flags.reserved_grant_day`、`reserved_prev_count`、`reserved_daily_grants`、`reserved_draw_day` | 必须**当天还没发过** 且 **跨越** [20,30)（上一轮 <20 且这轮 ∈[20,30)）；时段 `[10,23)` 北京时间 |
 | 免排卡天数被缩短 | NW 预留位列表 | `POST /reserved-slots` 是覆盖语义 → 必须先 GET 剩余到期再写 `剩余+N`（代码已处理，人工操作要当心） |
 | 自动平衡把人乱移 | `flags.balance_plan` | Worker 停机后旧计划未过期 → 现在有 `balancePlanMaxAgeMinutes`(10) 自动丢弃；紧急时删掉该 flag |
 | VAC 规则不触发 | `players.vac_checked_at` / `vac_ban_count` / `game_ban_count` | 24h 内不重查；`STEAM_API_KEY` 没配；`worker_errors` 里有 `no such column: game_ban_count` → 跑 `npm run db:migrate` |

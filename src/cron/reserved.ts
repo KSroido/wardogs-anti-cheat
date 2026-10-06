@@ -1,30 +1,33 @@
 ﻿// 暖服奖励（reserved slot 免排卡）
 //
-// 触发（每分钟 cron 判断一次，三个条件同时满足）：
+// 触发（每分钟 cron 判断一次，条件同时满足）：
 //   1) 北京时间在暖服时段内：[reservedGrantWindowStartHour, reservedGrantWindowEndHour)
 //      （默认 10:00 ~ 22:59:59，23:00 整点停）；
-//   2) **上一轮**在线人数 < reservedGrantPlayerLimit（默认 20）
+//   2) **今天还没发过**：北京时间当天只发一次；发过之后即使再次跨越阈值也不再发
+//      （D1 flag `reserved_grant_day`）；
+//   3) **上一轮**在线人数 < reservedGrantPlayerLimit（默认 20）
 //      且 **这一轮**在线人数落在 [limit, reservedGrantPlayerMax) 区间（默认 [20, 30)）
 //      —— 即「服务器从冷爬到暖」跨越阈值、但还没满人的那一刻；
 //      max 上限专门挡住「换图抖动」：换图掉线再瞬间回满时上一轮可能是个位数、这一轮直接满人，
-//      若只判下限会在满人时误发卡；
-//   3) 当前在线玩家里还有「今天没拿到过卡」的人，或今天还没抽过奖。
+//      若只判下限会在满人时误发卡。
 //
 // 触发后做三件事：
-//   a. 发卡：给当前在线且今天没拿过的人里**前 reservedGrantPlayerLimit 人**额外叠加
-//      reservedGrantDays（默认 2）天预留位（每人每天只发一次；人数抖动再次跨越时只补发新来的）；
-//   b. 公告1（全服）：**只对真正拿到卡的人**各播一条 `xxx 恭喜获得暖服免排２日卡`；
+//   a. 发卡：给当前在线且今天没拿过的人里**前 reservedGrantPlayerLimit 人**叠加 N 天预留位。
+//      N 按北京时间当天算：**节假日/周末 = 1 日，工作日（含调休上班日）= 2 日**
+//      （日历见 config.ts 的 cnHolidays / cnMakeupWorkdays）；
+//   b. 公告1（全服）：**只对真正拿到卡的人**各播一条 `xxx 恭喜获得暖服免排N日卡`；
+//      N = 本次实际天数（1 或 2），公告里**不解释**节假日规则；
 //   c. 抽奖（**每天只抽一次**）：从当前在线玩家中排除 reservedDrawExclude（服主）后随机 1 人，
 //      公告2（全服）：`恭喜xx中奖暖服礼品：加速器周卡，加群领奖哦～（可换免排周卡）`。
 //      抽奖直接用「这一轮 cron 实时拿到的玩家列表」——触发瞬间之后又有人退/进，就以当前列表为准。
 //
 // ⚠️ 覆盖语义（重要，别改错）：Nightwatch 的 POST /reserved-slots 是**覆盖** expiresAtUtc，
-// 直接发「2 天」会把已有 9 天**缩短**成 2 天。所以必须先 GET 现有到期时间，
-// 取 base = max(剩余到期, 现在)，再写 base + 2 天（9 + 2 = 11 天）覆盖回去。
-// 已经是**永久**预留（expiresAtUtc 为空）的人跳过不动，避免把永久降级成 2 天。
+// 直接发「N 天」会把已有 9 天**缩短**成 N 天。所以必须先 GET 现有到期时间，
+// 取 base = max(剩余到期, 现在)，再写 base + N 天（9 + 2 = 11 天）覆盖回去。
+// 已经是**永久**预留（expiresAtUtc 为空）的人跳过不动，避免把永久降级成 N 天。
 //
-// 失败重试策略：GET 预留位列表失败 / 抽奖公告失败 → 不写「上一轮人数」，下一轮条件仍成立就自动重试；
-// 个别人 POST 发卡失败 → 该人本轮漏发（记 worker_errors），可靠后续人数跨越补发。
+// 失败重试策略：GET 预留位列表失败 / 抽奖公告失败 → 不写「上一轮人数」也不标记「今天已发」，
+// 下一轮条件仍成立就自动重试；个别人 POST 发卡失败 → 该人本轮漏发（记 worker_errors）。
 
 import { CONFIG } from "../shared/config";
 import * as db from "../shared/db";
@@ -38,6 +41,8 @@ const GRANTS_KEY = "reserved_daily_grants";
 const PREV_COUNT_KEY = "reserved_prev_count";
 /** 今天是否已抽过奖（东八区日期） */
 const DRAW_DAY_KEY = "reserved_draw_day";
+/** 今天是否已发过暖服卡（东八区日期）——每天只发一次，发过就不再看跨越阈值 */
+const GRANT_DAY_KEY = "reserved_grant_day";
 
 const DAY_MS = 86_400_000;
 
@@ -57,6 +62,25 @@ function inGrantWindow(now: number): boolean {
   const start = Math.min(23, Math.max(0, Math.trunc(CONFIG.reservedGrantWindowStartHour)));
   const end = Math.min(24, Math.max(0, Math.trunc(CONFIG.reservedGrantWindowEndHour)));
   return h >= start && h < end;
+}
+
+/**
+ * 当天是否算「节假日/周末」（决定免排天数用），北京时间日期 `YYYY-MM-DD`。
+ * - 调休上班日（`cnMakeupWorkdays`）→ **算工作日**（返回 false）；
+ * - 法定节假日（`cnHolidays`）→ 节假日（true）；
+ * - 其它：周六/周日 → 周末（true）；周一~五 → 工作日（false）。
+ */
+function isCnHolidayOrWeekend(today: string): boolean {
+  if (CONFIG.cnMakeupWorkdays.includes(today)) return false; // 调休上班 → 工作日
+  if (CONFIG.cnHolidays.includes(today)) return true; // 法定节假日
+  const dow = new Date(today + "T12:00:00Z").getUTCDay(); // 0=周日 6=周六
+  return dow === 0 || dow === 6;
+}
+
+/** 暖服免排天数：节假日/周末 = 1 日；工作日（含调休上班日）= 2 日 */
+function grantDaysFor(today: string): number {
+  const n = isCnHolidayOrWeekend(today) ? CONFIG.reservedGrantDaysHoliday : CONFIG.reservedGrantDaysWorkday;
+  return Math.max(0, n);
 }
 
 function str(v: unknown): string {
@@ -148,13 +172,16 @@ export async function dailyReservedSlots(env: Env, list: PlayerInfo[]): Promise<
   // 若只判下限就会在满人时误发卡。
   const crossed = prev !== null && Number.isFinite(prev) && prev < limit && cur >= limit && cur < max;
 
+  // 每天只发一次（北京时间）：今天已经发过暖服卡 → 直接返回，即使再次跨越阈值也不发
+  const alreadyToday = (await db.getFlag(env.DB, GRANT_DAY_KEY)) === today;
+
   // 今天已发卡名单 + 今天是否已抽奖
   const done = await loadDone(env, today);
   // 发卡对象：当前在线且今天没拿过的人，取**前 limit 人**（暖服只奖励最早到的那批）
   const targets = list.filter((p) => p.steamId && !done.has(p.steamId)).slice(0, limit);
   const needDraw = (await db.getFlag(env.DB, DRAW_DAY_KEY)) !== today;
 
-  if (!inGrantWindow(now) || !crossed) {
+  if (!inGrantWindow(now) || !crossed || alreadyToday) {
     // 不触发也要把本轮人数写回（下一轮比较用）；时段外同样更新，避免跨时段误判
     await db.setFlag(env.DB, PREV_COUNT_KEY, String(cur));
     return;
@@ -170,12 +197,14 @@ export async function dailyReservedSlots(env: Env, list: PlayerInfo[]): Promise<
   // 抢到才干活；干活失败就把人数改回旧值，下一轮条件仍满足时自动重试。
   const locked = await db.claimOrInit(env.DB, PREV_COUNT_KEY, prevRaw, String(cur));
   if (!locked) return; // 另一轮正在发
+  // 并发兜底：抢到锁后再确认今天没发过（另一轮可能刚发完）
+  if ((await db.getFlag(env.DB, GRANT_DAY_KEY)) === today) return;
   const undoLock = async () => {
     if (prev !== null && Number.isFinite(prev)) await db.setFlag(env.DB, PREV_COUNT_KEY, String(prev));
   };
 
   // a) 发卡：当前在线且今天没拿过的人
-  const days = Math.max(0, CONFIG.reservedGrantDays);
+  const days = grantDaysFor(today);
   const grantedNames: string[] = [];
   let skippedPermanent = 0;
 
@@ -214,8 +243,8 @@ export async function dailyReservedSlots(env: Env, list: PlayerInfo[]): Promise<
     }
     await saveDone(env, today, done);
 
-    // b) 公告1：只对真正拿到卡的人各播一条（名字一个不落），不再对全体在线播
-    await announceEach(env, CONFIG.reservedGrantAnnounce, grantedNames);
+    // b) 公告1：只对真正拿到卡的人各播一条；天数按实际（1/2）填 {days}
+    await announceEach(env, CONFIG.reservedGrantAnnounce.replace("{days}", String(days)), grantedNames);
   }
 
   // c) 抽奖（每天一次）：从当前在线玩家排除服主后随机 1 人
@@ -241,10 +270,13 @@ export async function dailyReservedSlots(env: Env, list: PlayerInfo[]): Promise<
     }
   }
 
+  // 标记今天已发（每天一次）：之后即使再次跨越阈值也不再发
+  await db.setFlag(env.DB, GRANT_DAY_KEY, today);
+
   // PREV_COUNT_KEY 已经在开头发卡前抢锁写掉了，这里不用再写。
   console.log(
-    `[reserved] warmup trigger: prev=${prev} cur=${cur} granted=${grantedNames.length}` +
-      ` skippedPermanent=${skippedPermanent} draw=${needDraw ? "yes" : "no"}`
+    `[reserved] warmup trigger: today=${today} days=${days} prev=${prev} cur=${cur}` +
+      ` granted=${grantedNames.length} skippedPermanent=${skippedPermanent} draw=${needDraw ? "yes" : "no"}`
   );
 }
 

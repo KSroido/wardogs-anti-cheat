@@ -29,7 +29,7 @@
 | 3 | **进服处理**：`team`(Picked) 事件 → 私聊须知（5 条，间隔 15s）、赞助商全服欢迎、暖服期一次性悄悄话 | `join.ts` | — | `flags.join_cursor`（逐条抢锁）/ `join_last_sent` / `warmup_tip_sent` / `welcome_sent` |
 | 3.5 | **自动平衡**：`[clan tag]` 归队 + 超编再平衡 | `balance.ts` | ✅ | `flags.balance_plan` / `balance_last_done` |
 | 3.55 | **Steam 区域限制**：黑名单国家 → 永ban | `region.ts` | — | `players.region_allow` / `actions` / `flags.region_ban_count` |
-| 3.6 | **暖服奖励**：人数跨越 20 → 全员叠加 2 天免排卡 + 每人各播一条公告 + 每天抽奖一次 | `reserved.ts` | — | `flags.reserved_prev_count` / `reserved_daily_grants` / `reserved_draw_day` |
+| 3.6 | **暖服奖励**：人数从冷爬到暖跨越 [20,30) → 当天首次给前 20 人发免排卡（**节假日/周末 1 日、工作日含调休 2 日**）+ 只对拿卡者公告 + 每天抽奖一次 | `reserved.ts` | — | `flags.reserved_grant_day` / `reserved_prev_count` / `reserved_daily_grants` / `reserved_draw_day` |
 | 3.7 | **卡车规则播报**：每 10 分钟全服广播一次 | `notice.ts` | — | `flags.truck_notice_at`（**原子抢锁**） |
 | 4 | **改名检测**：满人时把在线玩家名与 `players` 比对，换名记入 `name_changes` | `db.syncOnlineNames` | ✅ | `players.name` / `name_changes` |
 
@@ -97,7 +97,7 @@ npx wrangler d1 execute wardogs-anticheat --remote --command="UPDATE flags SET v
 | 自动平衡通知发两遍 / 换边执行两遍 | `flags.balance_plan` 建计划与消费计划都要抢锁；确认 [../../src/cron/balance.ts](../../src/cron/balance.ts) 的 `executePlan` 开头还在 `claimFlag` 清空计划 |
 | 暖服奖励发卡两次 / 公告两遍 | `flags.reserved_prev_count` 判定跨越后要先抢锁；确认 [../../src/cron/reserved.ts](../../src/cron/reserved.ts) 抢锁写在发卡之前 |
 | 卡车播报同一窗口发两遍 | 必须走 `db.claimFlag` 抢锁；确认 [../../src/cron/notice.ts](../../src/cron/notice.ts) 没被改成「先判断后写」 |
-| 暖服奖励没发 | 看时段是否在 `[10, 23)`（北京时间，23:00 整点停）+ 是否**跨越** 20 人（`flags.reserved_prev_count` 是上一轮人数）；`flags.reserved_daily_grants` 记录当天已发名单 |
+| 暖服奖励没发 | 看时段是否在 `[10, 23)`（北京时间，23:00 整点停）+ 今天是否已发过（`flags.reserved_grant_day`）+ 是否**跨越** [20,30)（`flags.reserved_prev_count` 是上一轮人数）；`flags.reserved_daily_grants` 记录当天已发名单 |
 | 区域误封 | `players.region_allow`；加白名单要同时改 `config.ts` 的 `regionWhitelist` 并**发版**（不回溯解封） |
 | 一轮 cron 超时 | 满人时子请求多，看是否有任务没做批量/去重；可临时关掉部分功能（上面的 flag） |
 

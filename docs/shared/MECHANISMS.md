@@ -168,19 +168,22 @@ else {
 
 `reserved.ts` `dailyReservedSlots()`，每分钟 cron 判断，**与满人无关**：
 
-触发条件（三个都要满足）：
+触发条件（都要满足）：
 
 1. 北京时间在 `[reservedGrantWindowStartHour, reservedGrantWindowEndHour)` = `[10, 23)`（**23:00 整点停**）；
-2. **上一轮**在线人数 < `reservedGrantPlayerLimit`（20）；
-3. **这一轮** ≥ 20 —— 即服务器「从冷到暖满」**跨越阈值**的那一刻（不是每轮都发）。
+2. **今天还没发过**（`flags.reserved_grant_day`）——北京时间当天只发一次，发过之后即使再次跨越阈值也不发；
+3. **上一轮**在线人数 < `reservedGrantPlayerLimit`（20）；
+4. **这一轮**落在 `[20, reservedGrantPlayerMax)` 区间（默认 `[20, 30)`）——即服务器「从冷爬到暖」**跨越阈值**、
+   但还没满人的那一刻。上限专门挡「换图抖动」：换图掉线再瞬间回满时上一轮可能是个位数、这一轮直接满人，
+   若只判下限会在满人时误发卡。
 
 触发后：
 
-1. 给当前在线**所有玩家**叠加 `reservedGrantDays`（2）天预留位。**每人每天一次**
-   （`flags.reserved_daily_grants` 记当天已发名单，跨天自动只留当天）；
-   人数抖动再次跨越阈值 → **只补发没拿到的人**。
-2. 全服公告 `reservedGrantAnnounce`：**当前在线的每人各播一条** `xxx 恭喜获得暖服免排２日卡`
-   （`{name}` = 该玩家名）。一人一条 → 名字一个不落、不会因超长被服务端拒掉。
+1. 给「当前在线且今天没拿过」的人里**前 `reservedGrantPlayerLimit`（20）人**叠加 **N 天**预留位。
+   **N 按北京时间当天算**：**节假日/周末 = 1 日，工作日（含调休上班日）= 2 日**
+   （日历见 `config.ts` 的 `cnHolidays` / `cnMakeupWorkdays`）。当天只发一次（`flags.reserved_grant_day`）。
+2. 全服公告 `reservedGrantAnnounce`：**只对真正拿到卡的人各播一条** `xxx 恭喜获得暖服免排N日卡`
+   （`{name}`=玩家名、`{days}`=实际天数 1/2；公告里**不解释**节假日规则）。一人一条 → 名字一个不落、不会因超长被拒。
 3. **每天抽奖一次**（`flags.reserved_draw_day`）：从当前在线玩家排除 `reservedDrawExclude`（服主）
    随机 1 人 → 公告 `reservedDrawAnnounce`。
 

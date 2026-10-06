@@ -129,15 +129,21 @@
 | 配置项 | 当前值 | 含义 | 运行时开关 |
 | --- | --- | --- | --- |
 | `reservedGrantEnabled` | `true` | 总开关 | `reserved_grant='0'` |
-| `reservedGrantPlayerLimit` | `20` | 触发阈值：**上一轮**人数 < 该值 且 **这一轮** ≥ 该值（服务器从冷到暖满「跨越阈值」那一刻） | — |
+| `reservedGrantPlayerLimit` | `20` | 触发阈值下限：**上一轮**人数 < 该值 且 **这一轮** ≥ 该值（服务器从冷到暖满「跨越阈值」那一刻） | — |
+| `reservedGrantPlayerMax` | `30` | 触发阈值上限：这一轮人数必须 < 该值。挡「换图抖动」（掉线再瞬间回满时误发卡） | — |
 | `reservedGrantWindowStartHour` / `EndHour` | `10` / `23` | 暖服时段（**北京时间**）`[10, 23)`，即 10:00 ~ 22:59:59，**23:00 整点停** | — |
-| `reservedGrantDays` | `2` | 每次赠送天数，**叠加**到剩余预留时间上（剩 9 天 → 写 11 天，不会缩成 2 天） | — |
+| `reservedGrantDaysHoliday` | `1` | **节假日/周末**（含法定节假日和普通周六日）赠送天数 | — |
+| `reservedGrantDaysWorkday` | `2` | **工作日**（含调休上班日）赠送天数 | — |
+| `cnHolidays` | 2026 法定节假日列表 | 中国法定节假日（北京时间 `YYYY-MM-DD`）。**每年需更新** | — |
+| `cnMakeupWorkdays` | 2026 调休上班日列表 | 调休上班的周末（按工作日算 → 2 日）。**每年需更新** | — |
 | `reservedGrantReason` | `"warmup"` | 写入预留位时记录的备注（NW 预留位列表可见） | — |
-| `reservedGrantAnnounce` | `{name} 恭喜获得暖服免排２日卡` | 赠送成功的全服公告：**当前在线的每人各播一条**（`{name}` = 该玩家名），名字一个不落、不会超长被拒 | — |
+| `reservedGrantAnnounce` | `{name} 恭喜获得暖服免排{days}日卡` | 赠送成功的全服公告：**只对真正拿到卡的人各播一条**（`{name}`=玩家名，`{days}`=实际天数 1/2；**不解释**节假日规则） | — |
 | `reservedDrawAnnounce` | `恭喜{name}中奖暖服礼品：加速器周卡，加群领奖哦～（可换免排周卡）` | 抽奖公告，**每天只抽一次**（`flags.reserved_draw_day`） | — |
 | `reservedDrawExclude` | `["76561198322901040"]` | 抽奖排除（服主不参与） | — |
 
-> 每人每天一次（`flags.reserved_daily_grants` 记当天已发名单）；人数抖动再次跨越阈值时**只补发没拿到的人**。
+> **每天只发一次**（北京时间，`flags.reserved_grant_day` 记当天）：当天发过之后，即使再次跨越阈值也不再发。
+> 发卡对象是「当前在线且今天没拿过的人」里**前 `reservedGrantPlayerLimit`（20）人**。
+> 天数按北京时间当天算：**节假日/周末 = 1 日，工作日（含调休）= 2 日**。
 > ⚠️ `POST /reserved-slots` 是**覆盖**语义：先 GET 现有剩余到期，写 `max(剩余到期, 现在) + N 天`；**永久预留（`expiresAtUtc` 为空）跳过**。
 
 ## 10. 自动平衡（`balance.ts`）
