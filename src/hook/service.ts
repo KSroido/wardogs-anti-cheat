@@ -251,6 +251,8 @@ async function enforceBan(env: Env, steamId: string, name: string, reason: strin
   const r = await banAndAnnounce(env, name, steamId, reason);
   if (r.ban.ok) {
     await db.markActionExecuted(env.DB, steamId);
+    // 业力扣到 0 才封禁 → 封禁成功后复位业力，管理员解封后玩家不会再因「业力仍是 0」二次被封
+    await db.restoreKarma(env.DB, steamId);
   }
   await notifyBan(env, name, steamId, reason, r.message);
   console.log(`[ban] ${name} (${steamId}) reason=${reason} -> ${JSON.stringify(r)}`);

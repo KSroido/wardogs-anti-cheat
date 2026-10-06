@@ -12,6 +12,10 @@ import { regionCheck } from "./region";
 import { dailyReservedSlots } from "./reserved";
 
 export async function runMinuteJob(env: Env, ctx?: ExecutionContext): Promise<void> {
+  // 0) 每次 cron 校准白名单业力：高手组应该始终 >= whitelistKarma(150)。
+  //    不依赖玩家列表，即使下面拿不到玩家也要执行。
+  await db.syncWhitelistKarma(env.DB);
+
   // 1) 服务器状态 → 更新 server_full flag（人数 > 阈值才开启检测）
   //    拿不到状态（网络抖动/非200/登录失败）时**不更新**，沿用上一轮旧值，避免把「满人」误判成「没人」。
   const status = await getStatus(env);

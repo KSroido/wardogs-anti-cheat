@@ -413,6 +413,30 @@ export async function resetMatch(d1: D1Database): Promise<void> {
   await d1.prepare(`DELETE FROM name_changes`).run();
 }
 
+/**
+ * 校准白名单玩家的业力：把低于 whitelistKarma 的抬到 150（只抬不降）。
+ * cron 每分钟调一次，兜底纠正任何被误改/误扣的白名单业力——高手组应该始终 >= 150。
+ */
+export async function syncWhitelistKarma(d1: D1Database): Promise<void> {
+  if (CONFIG.whitelist.length === 0) return;
+  const placeholders = CONFIG.whitelist.map(() => "?").join(",");
+  await d1
+    .prepare(`UPDATE players SET karma = MAX(karma, ?), updated_at = ? WHERE steam_id IN (${placeholders})`)
+    .bind(CONFIG.whitelistKarma, nowIso(), ...CONFIG.whitelist)
+    .run();
+}
+
+/**
+ * 恢复某玩家业力到「初始值」（白名单 150 / 普通 100）。
+ * 用途：因业力扣到 0 自动封禁后调用，这样管理员解封后玩家业力已复位、不会因为仍是 0 再次被封。
+ */
+export async function restoreKarma(d1: D1Database, steamId: string): Promise<void> {
+  await d1
+    .prepare(`UPDATE players SET karma = ?, updated_at = ? WHERE steam_id = ?`)
+    .bind(initialKarmaFor(steamId), nowIso(), steamId)
+    .run();
+}
+
 /** 标记某玩家本局已扣分的规则（每个规则本局只扣一次） */
 export async function markRulesFired(d1: D1Database, steamId: string, ruleIds: string[]): Promise<void> {
   const row = await d1.prepare(`SELECT fired_rules FROM players WHERE steam_id = ?`).bind(steamId).first();
