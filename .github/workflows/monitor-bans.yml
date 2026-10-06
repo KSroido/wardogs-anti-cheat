@@ -39,9 +39,13 @@ jobs:
           curl -fsS -H "Authorization: Bearer $TOKEN" "$BASE/api/servers/$SID/bans" \
             | jq '[.bans[] | (.bannedBy // "(空)")] | group_by(.) | map({by: .[0], n: length})'
 
-          echo "==== bannedBy=config(Gameserver) 的封禁明细 ===="
+          echo "==== bannedBy=Gameserver/config 的封禁明细 ===="
           curl -fsS -H "Authorization: Bearer $TOKEN" "$BASE/api/servers/$SID/bans" \
-            | jq '[.bans[] | select(((.bannedBy // "") | ascii_downcase) == "config") | {steamId, playerName, reason, bannedBy, bannedAtUtc, pendingJoin, watchedHere, expiresAtUtc}]'
+            | jq '[.bans[] | select((((.bannedBy // "") | ascii_downcase) == "gameserver") or (((.bannedBy // "") | ascii_downcase) == "config")) | {steamId, playerName, reason, bannedBy, bannedAtUtc, pendingJoin, watchedHere, expiresAtUtc}]'
+
+          echo "==== playerName 含 kele 的封禁 ===="
+          curl -fsS -H "Authorization: Bearer $TOKEN" "$BASE/api/servers/$SID/bans" \
+            | jq '[.bans[] | select((.playerName // "") | ascii_downcase | contains("kele")) | {steamId, playerName, reason, bannedBy, bannedAtUtc, pendingJoin, watchedHere, expiresAtUtc}]'
 
           echo "==== 最近 30 条封禁（明细）===="
           curl -fsS -H "Authorization: Bearer $TOKEN" "$BASE/api/servers/$SID/bans" \
