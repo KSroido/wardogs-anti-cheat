@@ -7,7 +7,7 @@
 
 import { CONFIG } from "../shared/config";
 import * as db from "../shared/db";
-import { banPlayer, broadcast } from "../shared/rcon";
+import { banPlayer, banAlreadyBanned, broadcast } from "../shared/rcon";
 import { getSteamRegions } from "../shared/steam";
 import type { Env } from "../shared/types";
 import type { PlayerInfo } from "../shared/util";
@@ -92,8 +92,8 @@ export async function regionCheck(env: Env, list: PlayerInfo[]): Promise<void> {
       await db.markActionExecuted(env.DB, p.steamId, "regionban");
       // 封禁后复位状态（业力/本局进度），避免管理员解封后玩家被自动再次封禁
       await db.resetPlayerAfterBan(env.DB, p.steamId);
-      // 每 regionAnnounceEvery 个才发一次消息，中间的封禁忽略
-      await maybeAnnounce(env, p.name);
+      // 每 regionAnnounceEvery 个才发一次消息；「本来就已经被封」跳过时不再重复公告
+      if (!banAlreadyBanned(r)) await maybeAnnounce(env, p.name);
     } else {
       await db.deleteAction(env.DB, p.steamId, "regionban");
       await db.logError(env.DB, "region", `regionban ${p.steamId} failed: ${r.status}`);

@@ -140,11 +140,22 @@ function withAppealNote(reason: string): string {
 export async function banPlayer(env: Env, steamId: string, reason: string, playerName = ""): Promise<RconResult> {
   const id = await getServerId(env);
   if (!id) return { ok: false, status: 0, data: { error: "no server id" } };
+  // **封禁前查重**：若该 steamId 已在有效封禁列表里，就不再 POST。
+  // NW/游戏服对 /bans 是**追加**语义（写 ServerSettings.ini 的 DefaultBannedPlayerIds，每封一次追加一行，
+  // 不去重），重复 POST 会让同一 steamId 出现多行，解封时也容易残留。
+  if (await hasActiveBan(env, steamId)) {
+    return { ok: true, status: 200, data: { alreadyBanned: true } };
+  }
   return nwRequest(env, "/api/servers/" + encodeURIComponent(id) + "/bans", "POST", {
     steamId,
     reason: withAppealNote(reason),
     playerName: playerName || ""
   });
+}
+
+/** 该封禁结果是否因「本来就已经被封」而跳过（用于跳过重复公告） */
+export function banAlreadyBanned(r: RconResult): boolean {
+  return !!(r.data && typeof r.data === "object" && (r.data as Record<string, unknown>).alreadyBanned);
 }
 
 /**
@@ -172,6 +183,28 @@ export async function listBans(env: Env): Promise<RconResult> {
   const id = await getServerId(env);
   if (!id) return { ok: false, status: 0, data: { error: "no server id" } };
   return nwRequest(env, "/api/servers/" + encodeURIComponent(id) + "/bans", "GET");
+}
+
+/**
+ * 该 steamId 当前是否已在**有效**封禁列表里（永久，或临时且未过期）。
+ * 用于封禁前查重，避免重复 POST 把同一 steamId 追加成多行。
+ * 查询失败（网络/登录失败）时返回 false —— 宁可封、不漏封。
+ */
+export async function hasActiveBan(env: Env, steamId: string): Promise<boolean> {
+  const r = await listBans(env);
+  if (!r.ok) return false;
+  const data = r.data;
+  const o = data && typeof data === "object" ? (data as Record<string, unknown>) : null;
+  const arr = Array.isArray(data) ? data : Array.isArray(o?.bans) ? (o!.bans as unknown[]) : [];
+  const now = Date.now();
+  for (const raw of arr) {
+    if (raw == null || typeof raw !== "object") continue;
+    const it = raw as Record<string, unknown>;
+    if (String(it.steamId ?? it.SteamId ?? "") !== steamId) continue;
+    const exp = it.expiresAtUtc ? Date.parse(String(it.expiresAtUtc)) : NaN;
+    if (!Number.isFinite(exp) || exp > now) return true; // 永久（expiresAtUtc 空）或未过期
+  }
+  return false;
 }
 
 /** 全服公告：POST /api/servers/{id}/broadcast { message } */
@@ -305,7 +338,7 @@ export async function banAndAnnounce(
 ): Promise<{ ban: RconResult; announce: RconResult | null; message: string }> {
   const msg = message ?? `${name}因作弊被封禁, 申诉请加Q群`;
   const ban = await banPlayer(env, steamId, reason, name);
-  // 只有封禁成功才广播，避免「封禁失败却公告封禁」
-  const announce = ban.ok ? await broadcast(env, msg) : null;
+  // 只有真正封禁成功才广播；「本来就已经被封」跳过时也不再重复公告
+  const announce = ban.ok && !banAlreadyBanned(ban) ? await broadcast(env, msg) : null;
   return { ban, announce, message: msg };
 }

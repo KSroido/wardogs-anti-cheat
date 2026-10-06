@@ -265,27 +265,31 @@ export async function queueKick(
   name: string,
   reason: string
 ): Promise<boolean> {
-  const existing = await d1
-    .prepare(`SELECT id FROM actions WHERE steam_id = ? AND action = 'kick' AND status = 'pending'`)
-    .bind(steamId)
-    .first();
-  if (existing) return false;
-  await d1
-    .prepare(`INSERT INTO actions (at, steam_id, name, action, reason, status) VALUES (?,?,?,?,?,?)`)
-    .bind(nowIso(), steamId, name, "kick", reason, "pending")
+  // **原子入队**：单条 `INSERT ... SELECT ... WHERE NOT EXISTS`。
+  // 原来是「先 SELECT 查有没有 pending，再 INSERT」，并发（换图瞬间 Nightwatch 并发转发击杀 /
+  // cron 两轮重叠）时双方都 SELECT 到「没有」，于是都 INSERT → 重复封禁。单条语句天然原子。
+  const r = await d1
+    .prepare(
+      `INSERT INTO actions (at, steam_id, name, action, reason, status)
+       SELECT ?, ?, ?, 'kick', ?, 'pending'
+       WHERE NOT EXISTS (
+         SELECT 1 FROM actions WHERE steam_id = ? AND action = 'kick' AND status = 'pending'
+       )`
+    )
+    .bind(nowIso(), steamId, name, reason, steamId)
     .run();
-  return true;
+  return (r.meta?.changes ?? 0) > 0;
 }
 
 /**
- * 一次性动作入队。
+ * 一次性动作原子入队。
  *
  * - `persistent=false`（默认，用于「一次性违规」如地雷击杀）：只查 **pending** 去重。
  *   封禁成功后记录转 executed，不再挡；玩家下次再违规能重新入队封禁。
  * - `persistent=true`（用于「持续条件」如区域黑名单，每分钟重判）：查**任意状态**去重。
  *   封禁一次后不再重复入队，避免每分钟反复封禁/刷屏；管理员手动解封后也不会被自动再封。
  *
- * 返回值：true=本次新入队，false=已有待处理/已处理记录。
+ * 用单条 `INSERT ... SELECT ... WHERE NOT EXISTS` 保证原子（旧的 SELECT-then-INSERT 有并发竞态）。
  */
 export async function queueActionOnce(
   d1: D1Database,
@@ -295,16 +299,18 @@ export async function queueActionOnce(
   reason: string,
   persistent = false
 ): Promise<boolean> {
-  const where = persistent
+  const guard = persistent
     ? `steam_id = ? AND action = ?`
     : `steam_id = ? AND action = ? AND status = 'pending'`;
-  const existing = await d1.prepare(`SELECT id FROM actions WHERE ${where} LIMIT 1`).bind(steamId, action).first();
-  if (existing) return false;
-  await d1
-    .prepare(`INSERT INTO actions (at, steam_id, name, action, reason, status) VALUES (?,?,?,?,?,?)`)
-    .bind(nowIso(), steamId, name, action, reason, "pending")
+  const r = await d1
+    .prepare(
+      `INSERT INTO actions (at, steam_id, name, action, reason, status)
+       SELECT ?, ?, ?, ?, ?, 'pending'
+       WHERE NOT EXISTS (SELECT 1 FROM actions WHERE ${guard})`
+    )
+    .bind(nowIso(), steamId, name, action, reason, steamId, action)
     .run();
-  return true;
+  return (r.meta?.changes ?? 0) > 0;
 }
 
 /** 标记某玩家指定 action 的 pending 记录为 executed（只动该 action，不误标其它类型的 pending） */
