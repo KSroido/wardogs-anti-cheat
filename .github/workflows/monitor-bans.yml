@@ -1,0 +1,48 @@
+name: Monitor bans
+
+# 临时：只读诊断 NW 面板封禁列表 + ban-sync 开关（排查「解封后变 Gameserver 封禁」）。用完即删。
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  monitor:
+    name: Monitor bans
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Login + query bans / ban-sync
+        env:
+          NW_USER: ${{ secrets.NIGHTWATCH_USERNAME }}
+          NW_PASS: ${{ secrets.NIGHTWATCH_PASSWORD }}
+        run: |
+          set -e
+          BASE="https://nightwatch.wardogshub.net"
+          SID="01a0ec3f-43b2-7ddc-9068-a164c8018c8a"
+
+          TOKEN="$(curl -fsS -X POST "$BASE/api/identity/login" \
+            -H "Content-Type: application/json" \
+            -d "{\"userName\":\"$NW_USER\",\"password\":\"$NW_PASS\"}" | jq -r '.accessToken')"
+          echo "token len: ${#TOKEN}"
+
+          echo "==== ban-sync 开关 ===="
+          curl -fsS -H "Authorization: Bearer $TOKEN" "$BASE/api/WardogsServer/$SID/ban-sync" | jq .
+
+          echo "==== 封禁总数 ===="
+          curl -fsS -H "Authorization: Bearer $TOKEN" "$BASE/api/servers/$SID/bans" \
+            | jq '.bans | length'
+
+          echo "==== 全部封禁（按 bannedBy 分组计数）===="
+          curl -fsS -H "Authorization: Bearer $TOKEN" "$BASE/api/servers/$SID/bans" \
+            | jq '[.bans[] | (.bannedBy // "(空)")] | group_by(.) | map({by: .[0], n: length})'
+
+          echo "==== bannedBy=config(Gameserver) 的封禁明细 ===="
+          curl -fsS -H "Authorization: Bearer $TOKEN" "$BASE/api/servers/$SID/bans" \
+            | jq '[.bans[] | select(((.bannedBy // "") | ascii_downcase) == "config") | {steamId, playerName, reason, bannedBy, bannedAtUtc, pendingJoin, watchedHere, expiresAtUtc}]'
+
+          echo "==== 最近 30 条封禁（明细）===="
+          curl -fsS -H "Authorization: Bearer $TOKEN" "$BASE/api/servers/$SID/bans" \
+            | jq '[.bans[] | {steamId, playerName, reason, bannedBy, bannedAtUtc, pendingJoin, watchedHere}] | sort_by(.bannedAtUtc) | reverse | .[0:30]'
