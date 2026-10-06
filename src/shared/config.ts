@@ -116,7 +116,7 @@ export const CONFIG = {
     "本服位于新加坡, 请选择东南亚节点 延迟高可以选择BIUBIU加速器专属社区节点~ 输入口令\"战狗CN\" 可获得3日免费时长~"
   ],
   /** 进服私聊分条之间的间隔（秒）；0=连发 */
-  joinMessageGapSeconds: 15,
+  joinMessageGapSeconds: 12,
   /** 同一玩家两次进服私聊的最小间隔（分钟）。0 = 不限制（每次进服/重进都发）；>0 可防连点/重连刷屏 */
   joinMessageCooldownMinutes: 0,
   /**
@@ -129,7 +129,7 @@ export const CONFIG = {
   /** 进服事件超过该分钟数不再补发（worker 停机过久时避免一次性刷屏）；0 = 不限制 */
   joinMessageMaxAgeMinutes: 30,
   /** 单次 cron 最多给多少人发（防服务器重启瞬间几十人同时进服打爆子请求上限/超时）；0 = 不限制。剩余下一分钟继续 */
-  joinMessageMaxPerRun: 15,
+  joinMessageMaxPerRun: 50,
 
   // ---------- 定时全服播报 ----------
 
@@ -139,7 +139,7 @@ export const CONFIG = {
   truckNotice:
     "本服禁止攻击卡车+禁地雷, 卡车仅可用于运输,司机只要别载客+别下车,遇到任何问题管理都会支持你, 卡车司机禁止任何侦察/攻击/堵门/卸货/救人/反复上下车等行为 卡车故意钻空子则永ban司机和副驾驶 君子不立危墙, 请各位卡车司机避免瓜田李下, 远离交战区 尽量不载客 避免被误会",
   /** 播报间隔（分钟） */
-  truckNoticeIntervalMinutes: 10,
+  truckNoticeIntervalMinutes: 15,
 
   // ---------- 地雷硬规则 ----------
 
