@@ -535,7 +535,7 @@ jobs:
           node-version: 20
           cache: npm
       - run: npm ci
-      - name: 诊断输出（flags + switch 错误）
+      - name: 诊断输出（flags + switch 错误 + schedules）
         run: |
           echo "=== flags（按更新时间倒序）==="
           npx wrangler d1 execute wardogs-anticheat --remote --json \
@@ -545,6 +545,14 @@ jobs:
           npx wrangler d1 execute wardogs-anticheat --remote --json \
             --command="SELECT at, message FROM worker_errors WHERE source='switch' ORDER BY id DESC LIMIT 10" \
             2>&1 | sed -n '/^\[/,$p' | jq -r '.[0].results[]? | "\(.at)\t\(.message)"' || true
+          echo "=== CF API: switch schedules ==="
+          curl -s -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/wardogs-anticheat-switch/schedules" | head -c 1200
+          echo
+          echo "=== CF API: cron schedules ==="
+          curl -s -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/wardogs-anticheat-cron/schedules" | head -c 1200
+          echo
       - name: 心跳（switch_heartbeat 必须 3 分钟内刷新）
         run: |
           set +e
