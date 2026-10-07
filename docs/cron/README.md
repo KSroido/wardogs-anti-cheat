@@ -99,7 +99,8 @@ npx wrangler d1 execute wardogs-anticheat --remote --command="UPDATE flags SET v
 | 暖服奖励发卡两次 / 公告两遍 | `flags.reserved_prev_count` 判定跨越后要先抢锁；确认 [../../src/cron/reserved.ts](../../src/cron/reserved.ts) 抢锁写在发卡之前 |
 | 卡车播报同一窗口发两遍 | 必须走 `db.claimFlag` 抢锁；确认 [../../src/cron/notice.ts](../../src/cron/notice.ts) 没被改成「先判断后写」 |
 | 暖服奖励没发 | 看时段是否在 `[10, 23)`（北京时间，23:00 整点停）+ 今天是否已发过（`flags.reserved_grant_day`）+ 是否**跨越** [20,30)（`flags.reserved_prev_count` 是上一轮人数）；`flags.reserved_daily_grants` 记录当天已发名单 |
-| 区域误封 | `players.region_allow`；加白名单要同时改 `config.ts` 的 `regionWhitelist` 并**发版**（不回溯解封） |
+| 区域误封 | `players.region_allow`；加白名单要同时改 `config.ts` 的 `steamWhitelist` 并**发版**（不回溯解封） |
+| 等级/私密误封 | `config.ts` 的 `steamLevelBanMax` / `steamBanPrivateProfile`；加白名单同上改 `steamWhitelist` |
 | 一轮 cron 超时 | 满人时子请求多，看是否有任务没做批量/去重；可临时关掉部分功能（上面的 flag） |
 
 更多排错见 [../shared/OPERATIONS.md](../shared/OPERATIONS.md)。

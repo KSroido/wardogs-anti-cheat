@@ -120,20 +120,25 @@
 
 > **不受满人限制**，非满人也执行；同一次埋雷只处理一次（只看 pending 去重，成功封禁后复位状态，解封后再埋雷可再封）；自杀/自雷跳过。
 
-## 8. Steam 账户区域限制（`region.ts`）
+## 8. Steam 账户风险（区域 / 等级 / 私密，`region.ts`）
+
+对**不在白名单**的在线玩家做三类判定，命中任一即**永久封禁**：
 
 | 配置项 | 当前值 | 含义 | 运行时开关 |
 | --- | --- | --- | --- |
-| `regionCheckEnabled` | `true` | 开关 | `region_check='0'` |
-| `regionBlockedCodes` | `["TH","KH","IN","MM","PH","ID","RU"]` | **黑名单**：泰国/柬埔寨/印度/缅甸/菲律宾/印尼/俄罗斯。其它国家（含中国大陆、港澳台、日韩、欧美、东南亚其余国家）**一律放过** | — |
-| `regionWhitelist` | 4 个 steamId | 区域**专用**白名单：即使区域在黑名单里也不封（不查 Steam、不写 `region_allow=0`，并把已有标记复位为 1）。与业力白名单 `whitelist` 相互独立。⚠️ **不回溯解封** | — |
-| `regionBanReason` | `检测到steam账户风险 为了局内其他玩家体验已自动踢出` | 封禁理由。**末尾「申诉请加群」由 `banPlayer` 自动追加，不要在这里重复写** | — |
+| `regionCheckEnabled` | `true` | 开关（覆盖全部三类判定） | `region_check='0'` |
+| `steamBlockedCodes` | `["TH","KH","IN","MM","PH","ID","RU"]` | **区域黑名单**：泰国/柬埔寨/印度/缅甸/菲律宾/印尼/俄罗斯。其它国家（含中国大陆、港澳台、日韩、欧美、东南亚其余国家）**一律放过** | — |
+| `steamWhitelist` | 5 个 steamId | Steam 风险**专用**白名单：区域/等级/私密**全部豁免**（不查 Steam、不封禁，并把 `region_allow` 复位为 1）。与业力白名单 `whitelist` 相互独立。⚠️ **不回溯解封** | — |
+| `steamLevelBanMax` | `1` | Steam 等级 `<= 1`（0 级/1 级新号）→ 永ban。**查不到等级（`-1`）不封**；设为负数关闭等级判定 | — |
+| `steamBanPrivateProfile` | `true` | `communityvisibilitystate === 1`（整个账号私密、资料不可见）→ 永ban | — |
+| `regionBanReason` | `检测到steam账户风险 为了局内其他玩家体验已自动踢出` | 三类风险统一的封禁理由。**末尾「申诉请加群」由 `banPlayer` 自动追加，不要在这里重复写** | — |
 | `regionAnnounceEvery` | `1` | 每封禁 N 个才发一次服务器内消息；`0`=完全不发。计数存 `flags.region_ban_count`，**广播失败不计数**（下一个人再试） | — |
 | `regionAnnounceTemplate` | `{name}因steam账户风险已被自动踢出, 申诉请加Q群` | 上述节流消息文案。走 `broadcast`，**不会**自动追加后缀，所以申诉提示写在这里 | — |
-| `regionCacheTtlMs` | `21600000`（6h） | Steam `GetPlayerSummaries` 区域查询缓存，避免每分钟重复请求 | — |
+| `regionCacheTtlMs` | `21600000`（6h） | Steam `GetPlayerSummaries`（区域+可见性）与 `GetSteamLevel` 查询缓存，避免每分钟重复请求 | — |
+| `steamLevelCheckMaxPerRun` | `200` | 每轮最多查多少个玩家的等级（`GetSteamLevel` 只能逐个查，冷启动限流）。超出的本轮跳过等级判定，下轮继续；`0`=不限 | — |
 
-> **没挂区域信息（`loccountrycode` 为空）→ 不处理**，保持默认 `region_allow=1`。
-> ⚠️ 已知局限：`loccountrycode` 是玩家在 Steam 个人资料里**自填**的可选字段，留空即可绕过。
+> **查不到即放过**：没挂区域 / 等级查不到（`-1`）/ 可见性未知（`0`）→ 一律按**无风险**处理，不会误封。
+> ⚠️ 已知局限：`loccountrycode` 是玩家在 Steam 个人资料里**自填**的可选字段，留空即可绕过区域判定。
 
 ## 9. 暖服奖励（免排卡 + 抽奖，`reserved.ts`）
 

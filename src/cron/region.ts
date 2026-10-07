@@ -1,14 +1,16 @@
-﻿// Steam 账户区域限制：**黑名单**模式 —— 区域在 regionBlockedCodes 里（泰国/柬埔寨/印度/缅甸/菲律宾/印尼）
-// 且挂了区域信息 → 直接永久封禁 + 标记 region_allow=0；其它国家（含没挂区域的）一律放过。
+﻿// Steam 账户风险检查：对**不在 steamWhitelist** 的在线玩家做三类判定，命中任一即**永久封禁**：
+//   1) 区域在 steamBlockedCodes 黑名单里（泰/柬/印/缅/菲/印尼/俄）→ 封禁 + 标记 region_allow=0；
+//   2) Steam 等级 <= steamLevelBanMax（默认 1，新号）→ 封禁；
+//   3) 账号整个私密（communityvisibilitystate === 1，steamBanPrivateProfile）→ 封禁。
+// 查不到区域/等级/可见性一律按「无风险」放过（不误封）。
 // 消息策略：默认静默；每 regionAnnounceEvery 个封禁才广播一次 regionAnnounceTemplate
 
-// 没挂区域信息 → 不处理（保持默认 region_allow=1）
-// regionWhitelist 里的 steamid 豁免：不查 Steam、不封禁，并复位 region_allow
+// steamWhitelist 里的 steamid 豁免：不查 Steam、不封禁，并复位 region_allow
 
 import { CONFIG } from "../shared/config";
 import * as db from "../shared/db";
 import { banPlayer, banAlreadyBanned, broadcast } from "../shared/rcon";
-import { getSteamRegions } from "../shared/steam";
+import { getSteamProfiles } from "../shared/steam";
 import type { Env } from "../shared/types";
 import type { PlayerInfo } from "../shared/util";
 
@@ -55,7 +57,7 @@ export async function regionCheck(env: Env, list: PlayerInfo[]): Promise<void> {
   if (players.length === 0) return;
 
   // 白名单豁免：不查 Steam、不封禁；并复位 region_allow（条件更新，值没变不写库）
-  const wl = new Set(CONFIG.regionWhitelist);
+  const wl = new Set(CONFIG.steamWhitelist);
   const targets: PlayerInfo[] = [];
   for (const p of players) {
     if (wl.has(p.steamId)) await db.setRegionAllow(env.DB, p.steamId, true);
@@ -63,25 +65,33 @@ export async function regionCheck(env: Env, list: PlayerInfo[]): Promise<void> {
   }
   if (targets.length === 0) return;
 
-  const regions = await getSteamRegions(env.STEAM_API_KEY, targets.map((p) => p.steamId));
+  const profiles = await getSteamProfiles(env.STEAM_API_KEY, targets.map((p) => p.steamId));
   // 黑名单：只有这些国家封，其它（含没挂区域的）一律放过
-  const blocked = new Set(CONFIG.regionBlockedCodes.map((c) => c.toUpperCase()));
+  const blocked = new Set(CONFIG.steamBlockedCodes.map((c) => c.toUpperCase()));
+  // 等级封禁上限；<0 视为关闭等级判定
+  const levelMax = CONFIG.steamLevelBanMax;
 
   for (const p of targets) {
-    const region = regions.get(p.steamId);
-    if (!region) continue; // 没挂区域信息 → 不处理
+    const prof = profiles.get(p.steamId);
+    if (!prof) continue;
+    const { region, visibility, level } = prof;
 
-    if (!blocked.has(region)) {
-      // 区域不在封禁名单（或之前被封过现已合规）→ 复位（条件更新，值没变不写库）
-      await db.setRegionAllow(env.DB, p.steamId, true);
+    // 三类风险，任意命中即封（区域在前，理由统一走 regionBanReason）
+    const regionBlocked = !!region && blocked.has(region);
+    const levelBlocked = levelMax >= 0 && level >= 0 && level <= levelMax;
+    const privateBlocked = CONFIG.steamBanPrivateProfile && visibility === 1;
+
+    // 没有任何风险 → 若区域已知且合规，复位 region_allow（条件更新，值没变不写库）
+    if (!regionBlocked && !levelBlocked && !privateBlocked) {
+      if (region) await db.setRegionAllow(env.DB, p.steamId, true);
       continue;
     }
 
-    // 不合规：先确保有玩家行，再标记 region_allow=false
+    // 命中风险：先确保有玩家行；区域原因额外标记 region_allow=false
     await db.ensurePlayer(env.DB, p.steamId, p.name, p.faction);
-    await db.setRegionAllow(env.DB, p.steamId, false);
+    if (regionBlocked) await db.setRegionAllow(env.DB, p.steamId, false);
 
-    // 区域是**持续条件**（每分钟重判）：用 persistent 去重（任意状态），封一次后不再重复封，
+    // 风险是**持续条件**（每分钟重判）：用 persistent 去重（任意状态），封一次后不再重复封，
     // 避免每分钟对同一在线玩家反复封禁/刷屏；管理员手动解封后也不会被自动再封。
     // 失败则删记录下分钟重试。
     const queued = await db.queueActionOnce(env.DB, p.steamId, p.name, "regionban", CONFIG.regionBanReason, true);
@@ -98,6 +108,8 @@ export async function regionCheck(env: Env, list: PlayerInfo[]): Promise<void> {
       await db.deleteAction(env.DB, p.steamId, "regionban");
       await db.logError(env.DB, "region", `regionban ${p.steamId} failed: ${r.status}`);
     }
-    console.log(`[region] ban ${p.name} (${p.steamId}) region=${region} -> ${r.status}`);
+    console.log(
+      `[region] ban ${p.name} (${p.steamId}) region=${region} level=${level} visibility=${visibility} -> ${r.status}`
+    );
   }
 }

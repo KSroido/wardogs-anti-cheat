@@ -62,31 +62,72 @@ export async function getSteamBans(
   return out;
 }
 
-// ---------- Steam 账户区域（loccountrycode） ----------
+// ---------- Steam 账户风险（区域 loccountrycode / 社区可见性 / 等级） ----------
 
-const regionCache = new Map<string, { at: number; region: string | null }>();
+/** 单个玩家的 Steam 风险画像 */
+export interface SteamProfile {
+  /** loccountrycode 大写；null = 未挂区域/查不到 */
+  region: string | null;
+  /** communityvisibilitystate：1=私密 2=仅好友 3=公开 0=未知 */
+  visibility: number;
+  /** Steam 等级；-1 = 未知/本轮未查 */
+  level: number;
+}
+
+/** 缺省画像：查不到时按「无风险」处理，避免误封 */
+function emptyProfile(): SteamProfile {
+  return { region: null, visibility: 0, level: -1 };
+}
+
+/** 资料（区域 + 可见性）：GetPlayerSummaries 批量，带缓存；失败不缓存，下轮重试 */
+const summaryCache = new Map<string, { at: number; region: string | null; visibility: number }>();
+/** 等级：GetSteamLevel 逐个，带缓存；只有查到（>=0）才缓存，失败/未查下轮重试 */
+const levelCache = new Map<string, { at: number; level: number }>();
+
+/** 单个玩家 Steam 等级；失败/查不到返回 -1（=不判定） */
+async function fetchSteamLevel(steamApiKey: string, steamId: string): Promise<number> {
+  const url =
+    "https://api.steampowered.com/IPlayerService/GetSteamLevel/v1/?key=" +
+    encodeURIComponent(steamApiKey) +
+    "&steamid=" +
+    encodeURIComponent(steamId);
+  try {
+    const res = await fetch(url);
+    if (!res.ok) return -1;
+    const data = (await res.json()) as { response?: { player_level?: unknown } };
+    const n = Number(data.response?.player_level);
+    return Number.isFinite(n) && n >= 0 ? n : -1;
+  } catch {
+    return -1;
+  }
+}
 
 /**
- * Steam 账户区域：GetPlayerSummaries v2 的 `loccountrycode`（玩家资料上挂的区域，可能没设置）。
- * 每批最多 100 个；返回 Map<steamId, region|null>，null=未挂区域/查不到。带缓存。
+ * Steam 账户风险画像：区域（loccountrycode）+ 社区可见性 + 等级。
+ * - 区域/可见性：GetPlayerSummaries v2 批量（每批 100），带宽限中缓存；
+ * - 等级：GetSteamLevel v1 只能逐个查询，按 steamLevelCheckMaxPerRun 限流（0=不限）。
+ * 查不到的字段一律按「无风险」处理（region=null / visibility=0 / level=-1），不会误封。
  */
-export async function getSteamRegions(
+export async function getSteamProfiles(
   steamApiKey: string | undefined,
   steamIds: string[]
-): Promise<Map<string, string | null>> {
-  const out = new Map<string, string | null>();
-  const missing: string[] = [];
+): Promise<Map<string, SteamProfile>> {
+  const out = new Map<string, SteamProfile>();
+  const missingSummary: string[] = [];
+  const missingLevel: string[] = [];
   const now = Date.now();
 
   for (const id of steamIds) {
-    const hit = regionCache.get(id);
-    if (hit && now - hit.at < CONFIG.regionCacheTtlMs) out.set(id, hit.region);
-    else missing.push(id);
+    const s = summaryCache.get(id);
+    if (!s || now - s.at >= CONFIG.regionCacheTtlMs) missingSummary.push(id);
+    const l = levelCache.get(id);
+    if (!l || now - l.at >= CONFIG.regionCacheTtlMs) missingLevel.push(id);
   }
 
-  if (missing.length && steamApiKey) {
-    for (let i = 0; i < missing.length; i += 100) {
-      const batch = missing.slice(i, i + 100);
+  // 1) 区域 + 可见性（批量）
+  if (missingSummary.length && steamApiKey) {
+    for (let i = 0; i < missingSummary.length; i += 100) {
+      const batch = missingSummary.slice(i, i + 100);
       const url =
         "https://api.steampowered.com/ISteamUser/GetPlayerSummaries/v2/?key=" +
         encodeURIComponent(steamApiKey) +
@@ -100,8 +141,8 @@ export async function getSteamRegions(
           const id = String(p.steamid ?? "");
           if (!id) continue;
           const region = p.loccountrycode ? String(p.loccountrycode).toUpperCase() : null;
-          out.set(id, region);
-          regionCache.set(id, { at: now, region });
+          const visibility = Number(p.communityvisibilitystate) || 0;
+          summaryCache.set(id, { at: now, region, visibility });
         }
       } catch {
         // Steam 不可达时静默降级，不阻断主流程
@@ -109,12 +150,29 @@ export async function getSteamRegions(
     }
   }
 
-  // 未查到的一律 null（=不处理），并缓存避免反复请求
-  for (const id of missing) {
-    if (!out.has(id)) {
-      out.set(id, null);
-      regionCache.set(id, { at: now, region: null });
+  // 2) 等级（逐个，限流）
+  if (missingLevel.length && steamApiKey) {
+    const cap = Math.max(0, Math.floor(CONFIG.steamLevelCheckMaxPerRun));
+    let used = 0;
+    for (const id of missingLevel) {
+      if (cap > 0 && used >= cap) break;
+      const lv = await fetchSteamLevel(steamApiKey, id);
+      used++;
+      if (lv >= 0) levelCache.set(id, { at: now, level: lv });
     }
+  }
+
+  // 3) 组装
+  for (const id of steamIds) {
+    const s = summaryCache.get(id);
+    const l = levelCache.get(id);
+    const fresh = !!s && now - s.at < CONFIG.regionCacheTtlMs;
+    const freshLv = !!l && now - l.at < CONFIG.regionCacheTtlMs;
+    out.set(id, {
+      region: fresh ? s!.region : null,
+      visibility: fresh ? s!.visibility : 0,
+      level: freshLv ? l!.level : -1
+    });
   }
   return out;
 }

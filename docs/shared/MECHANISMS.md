@@ -148,20 +148,21 @@ else {
 - **只针对击杀**：读不到地雷「放置」事件（无坐标 / 时间 / 放置者），所以只能用「被地雷炸死的人」反推。
 - 载具类名不算：`cause` 以 `vehicle.` / `id.vehicle.` 开头直接排除（防 `MineLayer` 之类的载具被误判）。
 
-## 区域限制（黑名单）
+## Steam 账户风险（区域 / 等级 / 私密）
 
-每分钟对在线玩家用 Steam `GetPlayerSummaries` 查 `loccountrycode`（按 `regionCacheTtlMs` 缓存 6h）：
+每分钟对在线玩家用 Steam 查三类风险（区域/可见性走 `GetPlayerSummaries`，等级走 `GetSteamLevel`；均按 `regionCacheTtlMs` 缓存 6h）。**不在 `steamWhitelist`** 且命中任一 → `banPlayer` **永ban**：
 
-- 区域在 `regionBlockedCodes`（`TH/KH/IN/MM/PH/ID/RU`）里 → `banPlayer` **永ban** + 置 `players.region_allow=0`；
-- **其它国家一律放过**（黑名单模式；`CN/HK/MO/TW/SG/MY/JP` 等均不封），并把 `region_allow` 复位为 1；
-- **没挂区域信息（`loccountrycode` 为空）→ 不处理**，保持默认 `region_allow=1`；
-- `regionWhitelist` 里的 steamid **豁免**：不查 Steam、不封，并复位 `region_allow=1`；
-- **不受满人限制**；`queueActionOnce('regionban', persistent=true)` 去重（**任意状态**去重，封一次后不再重复，避免每分钟对同一在线玩家反复封禁；封禁失败删记录下轮重试）；
+- **区域**在 `steamBlockedCodes`（`TH/KH/IN/MM/PH/ID/RU`）里 → 永ban + 置 `players.region_allow=0`；**其它国家一律放过**（黑名单模式；`CN/HK/MO/TW/SG/MY/JP` 等均不封），并把 `region_allow` 复位为 1；
+- **等级** `<= steamLevelBanMax`（默认 1，即 0 级/1 级新号）→ 永ban（`steamLevelCheckMaxPerRun` 限流，冷启动分轮次查）；
+- **账号整个私密**（`communityvisibilitystate === 1`，`steamBanPrivateProfile`）→ 永ban；
+- **查不到即放过**：没挂区域 / 等级查不到（`-1`）/ 可见性未知（`0`）→ 一律按无风险处理，保持默认 `region_allow=1`；
+- `steamWhitelist` 里的 steamid **豁免全部三类**：不查 Steam、不封，并复位 `region_allow=1`；
+- **不受满人限制**；三类共用 `queueActionOnce('regionban', persistent=true)` 去重（**任意状态**去重，封一次后不再重复，避免每分钟对同一在线玩家反复封禁；封禁失败删记录下轮重试）；
 - 封禁本身**静默**，每 `regionAnnounceEvery` 个才广播一次 `regionAnnounceTemplate`（只带一个人名）。
   计数存 `flags.region_ban_count`，**广播失败不计数**（下一个人再试）。
 - 运行时可用 flag `region_check='0'` 关闭。
 
-> ⚠️ **已知局限**：`loccountrycode` 是玩家在 Steam 个人资料里**自填**的可选字段 —— **留空即可绕过**。
+> ⚠️ **已知局限**：`loccountrycode` 是玩家在 Steam 个人资料里**自填**的可选字段 —— **留空即可绕过区域判定**（但等级/私密判定仍生效）。
 > ⚠️ 白名单**不回溯解封**：此前已被封的需另走 `unban`（`DELETE /bans/{steamId}`）。
 
 ## 暖服奖励（免排卡）

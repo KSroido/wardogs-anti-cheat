@@ -164,19 +164,26 @@ export const CONFIG = {
   /** 地雷封禁全服公告文案（`{name}` 会替换成玩家名） */
   mineBanAnnounce: "{name}因放置地雷被封禁, 申诉请加Q群",
 
-  // ---------- Steam 账户区域限制 ----------
+  // ---------- Steam 账户风险（区域 / 等级 / 私密）----------
 
-  /** 区域限制开关（编译期）；运行时可用 D1 flag `region_check=0` 关闭 */
+  /** Steam 风险检查开关（编译期）；运行时可用 D1 flag `region_check=0` 关闭 */
   regionCheckEnabled: true,
   /**
    * **封禁**的 Steam 账户区域（loccountrycode）—— 只有这里列出的国家会被永ban，其它国家一律放过。
-   * 泰国 TH / 柬埔寨 KH / 印度 IN / 缅甸 MM / 菲律宾 PH / 印尼 ID
+   * 泰国 TH / 柬埔寨 KH / 印度 IN / 缅甸 MM / 菲律宾 PH / 印尼 ID / 俄罗斯 RU
    */
-  regionBlockedCodes: ["TH", "KH", "IN", "MM", "PH", "ID","RU"],
-  /** 区域限制专用白名单：这些 steamid 即使区域在 regionBlockedCodes 里也不封（与业力白名单 whitelist 无关） */
-  regionWhitelist: ["76561199712405026", "76561199549990732", "76561198381807484","76561198322901040","76561199026665218"],
+  steamBlockedCodes: ["TH", "KH", "IN", "MM", "PH", "ID","RU"],
+  /** Steam 风险专用白名单：这些 steamid 豁免全部风险判定（区域/等级/私密）（与业力白名单 whitelist 无关） */
+  steamWhitelist: ["76561199712405026", "76561199549990732", "76561198381807484","76561198322901040","76561199026665218"],
   /**
-   * 区域不合规的封禁理由（**不要**自己写「申诉请加群」：末尾由 banPlayer 自动追加
+   * Steam 等级封禁上限：`level <= steamLevelBanMax` 直接永ban。
+   * 0 级/1 级新号（含查不到等级=跳过，不封）。设为负数即关闭等级判定。
+   */
+  steamLevelBanMax: 1,
+  /** 是否封禁「整个账号私密」的玩家（communityvisibilitystate === 1，即资料不可见） */
+  steamBanPrivateProfile: true,
+  /**
+   * Steam 风险（区域/等级/私密）的封禁理由（**不要**自己写「申诉请加群」：末尾由 banPlayer 自动追加
    * CONFIG.banReasonSuffix，格式为 `<理由> | 申诉请加群`）
    */
   regionBanReason: "检测到steam账户风险 为了局内其他玩家体验已自动踢出",
@@ -189,6 +196,11 @@ export const CONFIG = {
   regionAnnounceTemplate: "{name}因steam账户风险已被自动踢出, 申诉请加Q群",
   /** Steam 区域信息缓存时长（毫秒），避免每分钟重复请求 Steam */
   regionCacheTtlMs: 1000 * 60 * 60 * 6,
+  /**
+   * 每轮最多查询多少个玩家的 Steam 等级（GetSteamLevel 只能逐个查，冷启动时避免瞬间打爆）。
+   * 超出的玩家本轮跳过等级判定（不会被误封），下一轮继续。0 = 不限制。
+   */
+  steamLevelCheckMaxPerRun: 200,
 
   // ---------- 暖服奖励（reserved slot 免排卡）----------
 
