@@ -184,7 +184,7 @@ export const CONFIG = {
    * Steam 等级封禁上限：`level <= steamLevelBanMax` 直接永ban。
    * 0 级/1 级新号（含查不到等级=跳过，不封）。设为负数即关闭等级判定。
    */
-  steamLevelBanMax: 0,
+  steamLevelBanMax: 1,
   /** 是否封禁「整个账号私密」的玩家（communityvisibilitystate === 1，即资料不可见） */
   steamBanPrivateProfile: true,
   /**
