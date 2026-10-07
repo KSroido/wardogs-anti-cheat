@@ -17,9 +17,9 @@
 3. 聚合统计 + 跑判定规则 → 扣业力 → 写 `karma_events`。
 4. 业力 ≤ 0 → 写 `actions` 队列 → RCON 永久封禁 + 全服公告。
 5. 地雷硬规则（`cause` 命中 `atmine`）→ 立即永ban 埋雷者。
-6. VAC / Steam 区域查询（`src/shared/steam.ts`）。
+6. VAC / Steam 区域 / 等级 / 可见性 / 好友列表查询（`src/shared/steam.ts`）。
 7. `matchId` 变化时重置全服业力 + 欢迎在线赞助商。
-8. 提供 GET 后台查询接口。
+8. 提供 GET 后台查询接口（含 `/friends` 部队好友排查页面）。
 
 ## 路由（`https://wardogs.ksroido.art/…`）
 
@@ -31,11 +31,13 @@
 | `GET` | `/players/:steamId` | `Bearer ADMIN_TOKEN` | 单玩家详情 `{player, stats}` |
 | `GET` | `/actions` | `Bearer ADMIN_TOKEN` | 待处理的踢出/封禁动作队列（`status='pending'`） |
 | `GET` | `/karma` | `Bearer ADMIN_TOKEN` | 业力扣分记录（审计，最新在前） |
+| `GET` | `/friends` | `?token=<ADMIN_TOKEN>` 或 `Bearer ADMIN_TOKEN` | **部队好友排查页面**（HTML，非 JSON）：输入部队 tag → 列出「本队成员的好友里，当前在本局、但名字没有该 tag」的玩家，按共同好友数排序（抓窥屏/串通）。未配 `ADMIN_TOKEN` 时不鉴权 |
 | `GET` | `/diagnose` | `Bearer FORWARD_TOKEN` | 诊断：NW 面板 bans 表 vs 我们已执行的封禁对账 + `banSync` 四个开关。**含 steamId，务必保留鉴权** |
 | 其它 | 任意 | — | `404 {"error":"not found"}` |
 
 > ⚠️ 路径**末尾的 `/` 会被自动去掉**（`/players/` 等同 `/players`）。
-> `ADMIN_TOKEN` 未设置时绝大部分 GET 查询接口**不鉴权**（只建议开发期这么用）；`/diagnose` 用的是 `FORWARD_TOKEN`。
+> `ADMIN_TOKEN` 未设置时绝大部分 GET 查询接口**不鉴权**（只建议开发期这么用）；`/friends` 是 HTML 页面，浏览器访问用 `?token=<ADMIN_TOKEN>`，其它接口用 `Bearer` 头；`/diagnose` 用的是 `FORWARD_TOKEN`。
+> `/friends` 依赖 `STEAM_API_KEY`（查好友列表）+ `NIGHTWATCH_*`（拉在线名单），未配会显示错误提示。
 > 转发鉴权 `FORWARD_TOKEN` **未设置时也不校验** —— 上线前务必设置。
 > 数据格式与字段映射见 [../shared/DATA_FORMAT.md](../shared/DATA_FORMAT.md)。
 
@@ -45,7 +47,7 @@
 | --- | --- | --- | --- |
 | `FORWARD_TOKEN` | ✅ | 校验 Nightwatch 转发 | 不设置则不鉴权（ Anyone 都能 POST 伪造数据） |
 | `NIGHTWATCH_USERNAME` / `NIGHTWATCH_PASSWORD` | ✅ | 登录 Nightwatch 工作台，**判定命中后要真正封禁/公告** | 业力扣到 0 只会写 `actions` 表，**不会真的踢人** |
-| `STEAM_API_KEY` | 建议 | `ISteamUser/GetPlayerBans` 查 VAC/游戏封禁 | `vac_history` 规则不生效 |
+| `STEAM_API_KEY` | 建议 | `ISteamUser/GetPlayerBans` 查 VAC/游戏封禁；`GetPlayerSummaries`/`GetSteamLevel` 查区域/等级/可见性；`GetFriendList` 供 `/friends` | VAC 规则不生效；Steam 账户风险检查不生效；`/friends` 无法查好友 |
 | `ADMIN_TOKEN` | 可选 | GET 查询接口鉴权 | 查询接口对公网开放 |
 | `NOTIFY_WEBHOOK` | 可选 | 封禁通知 webhook | 不发通知 |
 
@@ -67,6 +69,8 @@ npx wrangler secret put STEAM_API_KEY
 | `raw_events` 有数据但没进 `kills` | 看 `worker_errors` 表（异常都写进去了），见 [../shared/OPERATIONS.md](../shared/OPERATIONS.md) |
 | 业力扣了但人没被踢 | `actions` 表有记录但没 `executed_at` → 多半是 `NIGHTWATCH_USERNAME/PASSWORD` 没配或登录失败；看日志里的登录报错 |
 | VAC 规则不触发 | `players.vac_checked_at` 是否为空（24h 内不重查）；`STEAM_API_KEY` 是否配了；`vac_ban_count` / `game_ban_count` 是否 > 0 |
+| `/friends` 报「拉取在线玩家失败」 | `NIGHTWATCH_USERNAME/PASSWORD` 是否配、能否登录；`/diagnose` 里的 `nw.ok` |
+| `/friends` 报「未配置 STEAM_API_KEY」 | hook Worker 的 `STEAM_API_KEY` 没设 → `npx wrangler secret put STEAM_API_KEY` |
 | `server_full = 0` | 判定只在满人时执行，人数由 **cron Worker** 写这个 flag → 去 [cron/README.md](README.md) 查心跳 |
 
 ```powershell

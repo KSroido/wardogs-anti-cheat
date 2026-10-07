@@ -11,6 +11,7 @@
 
 import * as db from "../shared/db";
 import { getBanSync, getStatus, listBans } from "../shared/rcon";
+import { friendsPage } from "./friends";
 import { ingest } from "./service";
 import type { Env } from "../shared/types";
 import { authorized, forwardAuthorized, json } from "../shared/util";
@@ -29,6 +30,27 @@ export default {
 
       if (request.method === "GET") {
         if (path === "/") return json({ ok: true, service: "wardogs-anti-cheat" });
+
+        /**
+         * 部队好友排查页面（HTML，不是 JSON）：输入部队 tag → 列出「本队成员的好友里，
+         * 当前在本局、但名字没有该 tag」的玩家（共同好友越多越可疑）。
+         * 为方便浏览器直接打开，鉴权支持 `?token=<ADMIN_TOKEN>`（其它接口仍用 Bearer 头）。
+         * 未配置 ADMIN_TOKEN 时不鉴权（仅开发期）——线上建议给 hook Worker 配 ADMIN_TOKEN。
+         */
+        if (path === "/friends") {
+          const token = url.searchParams.get("token");
+          const ok =
+            !env.ADMIN_TOKEN ||
+            token === env.ADMIN_TOKEN ||
+            request.headers.get("Authorization") === "Bearer " + env.ADMIN_TOKEN;
+          if (!ok) {
+            return new Response("<h1>401 unauthorized</h1>", {
+              status: 401,
+              headers: { "content-type": "text/html; charset=utf-8" }
+            });
+          }
+          return await friendsPage(env, url.searchParams.get("tag"), token);
+        }
 
         if (!authorized(request, env)) return json({ error: "unauthorized" }, 401);
 

@@ -203,6 +203,19 @@ export const CONFIG = {
   steamLevelBanMax: 1,
   /** 是否封禁「整个账号私密」的玩家（communityvisibilitystate === 1，即资料不可见） */
   steamBanPrivateProfile: true,
+
+  // ---------- 好友排查（GET /friends）----------
+
+  /**
+   * 好友列表缓存时长（毫秒）。好友关系变化很慢，默认 24h，避免每次打开页面都重查 Steam。
+   */
+  friendCacheTtlMs: 1000 * 60 * 60 * 24,
+  /**
+   * 单次查询最多查多少个队员的好友列表（`GetFriendList` 只能逐个查）。
+   * 超出的本轮跳过（显示为「未查询」），防止一次请求对 Steam 打太多调用。
+   */
+  friendLookupMaxMembers: 60,
+
   /**
    * Steam 风险（区域/等级/私密）的封禁理由（**不要**自己写「申诉请加群」：末尾由 banPlayer 自动追加
    * CONFIG.banReasonSuffix，格式为 `<理由> | 申诉请加群`）

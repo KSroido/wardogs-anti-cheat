@@ -176,3 +176,69 @@ export async function getSteamProfiles(
   }
   return out;
 }
+
+// ---------- Steam 好友列表（GetFriendList） ----------
+
+/** 好友列表缓存：好友关系变化很慢，长缓存（默认 24h） */
+const friendCache = new Map<string, { at: number; friends: string[] }>();
+
+/** 单个玩家的好友 steamId 列表；好友列表私密/请求失败 → null（区别于「空列表」） */
+async function fetchFriendList(steamApiKey: string, steamId: string): Promise<string[] | null> {
+  const url =
+    "https://api.steampowered.com/ISteamUser/GetFriendList/v1/?key=" +
+    encodeURIComponent(steamApiKey) +
+    "&steamid=" +
+    encodeURIComponent(steamId) +
+    "&relationship=friend";
+  try {
+    const res = await fetch(url);
+    // 401/403 = 该玩家好友列表不公开（隐私设置），视为「查不到」
+    if (!res.ok) return null;
+    const data = (await res.json()) as { friendslist?: { friends?: Array<Record<string, unknown>> } };
+    const arr = data.friendslist?.friends;
+    if (!Array.isArray(arr)) return null;
+    const out: string[] = [];
+    for (const f of arr) {
+      const id = String(f.steamid ?? "");
+      if (id) out.push(id);
+    }
+    return out;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 批量查好友列表：`GetFriendList` 只能逐个查，所以这里循环调用（带缓存 + 单次上限）。
+ * 返回 `Map<steamId, string[] | null>`：`null` = 好友列表私密/查不到（前端要区分展示）。
+ */
+export async function getFriendLists(
+  steamApiKey: string | undefined,
+  steamIds: string[],
+  maxLookups = 60
+): Promise<Map<string, string[] | null>> {
+  const out = new Map<string, string[] | null>();
+  if (!steamApiKey) {
+    for (const id of steamIds) out.set(id, null);
+    return out;
+  }
+  const now = Date.now();
+  const cap = Math.max(0, Math.floor(maxLookups));
+  let used = 0;
+  for (const id of steamIds) {
+    const hit = friendCache.get(id);
+    if (hit && now - hit.at < CONFIG.friendCacheTtlMs) {
+      out.set(id, hit.friends);
+      continue;
+    }
+    if (cap > 0 && used >= cap) {
+      out.set(id, null); // 超出本轮上限：本轮跳过（下轮再来）
+      continue;
+    }
+    const friends = await fetchFriendList(steamApiKey, id);
+    used++;
+    if (friends) friendCache.set(id, { at: now, friends });
+    out.set(id, friends);
+  }
+  return out;
+}

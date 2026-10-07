@@ -202,8 +202,26 @@
 | --- | --- | --- |
 | `vacCacheTtlMs` | `21600000`（6h） | VAC/游戏封禁查询的**进程内**缓存时长 |
 | `vacRecheckMs` | `86400000`（24h） | **落库**的重查间隔：新玩家或超过该间隔才真查 Steam（`players.vac_checked_at`） |
+| `regionCacheTtlMs` | `21600000`（6h） | `GetPlayerSummaries`（区域/可见性）+ `GetSteamLevel` 的进程内缓存 |
+| `friendCacheTtlMs` | `86400000`（24h） | `GetFriendList` 好友列表的进程内缓存（好友关系变化慢） |
 
-## 12. 常用改动示例
+## 12. 好友排查（`GET /friends`，hook Worker）
+
+`src/hook/friends.ts`：**HTML 页面**（不是 JSON）。入口 `https://wardogs.ksroido.art/friends`，输入部队 tag（如 `PORN` / `[PORN]`）。
+
+| 配置项 | 当前值 | 含义 |
+| --- | --- | --- |
+| `friendCacheTtlMs` | `86400000`（24h） | 好友列表缓存；避免每次打开页面都重查 Steam |
+| `friendLookupMaxMembers` | `60` | 单次查询最多查多少个队员的好友列表（`GetFriendList` 只能逐个查），超出的本轮跳过 |
+
+**逻辑**：拉当前在线玩家 → 找出名字带该 tag 的「本队成员」→ 逐个查成员好友列表 → 找出「当前也在本局、但名字没有该 tag」的好友，
+按**被多少个成员加为好友**（共同好友数）排序，`≥2` 高亮。用来抓窥屏/报点/小号串通。
+
+> - tag 匹配支持 `[TAG]` / `【TAG】` / `(TAG)` / `（TAG）` / `<TAG>`，忽略大小写。
+> - 好友列表**私密**的成员查不到（页面会显示「私密/查不到」人数）。
+> - 鉴权：走 hook Worker 的 `ADMIN_TOKEN`；浏览器可用 `?token=<ADMIN_TOKEN>` 访问（表单会带上）。
+
+## 13. 常用改动示例
 
 **爆头率阈值 60% → 70%**
 ```ts

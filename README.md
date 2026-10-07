@@ -113,9 +113,10 @@ docs/           全部文档 → docs/README.md
 | `GET /players/:steamId` | 单玩家详情 `{player, stats}` |
 | `GET /actions` | 待处理的封禁/踢出队列 |
 | `GET /karma` | 业力扣分审计 |
+| `GET /friends` | **部队好友排查页面**（HTML）：输入部队 tag，列出「本队成员的好友里，当前在本局、但没有该 tag」的玩家（共同好友越多越可疑）。鉴权支持 `?token=<ADMIN_TOKEN>` |
 | `GET /diagnose` | 诊断：NW 面板 bans 表 vs 我们已执行封禁对账 + ban-sync 四开关（需 `FORWARD_TOKEN`） |
 
-> 路径末尾的 `/` 会被去掉；`GET /` 之外的所有 GET 接口配了 `ADMIN_TOKEN` 时需带 `Authorization: Bearer <ADMIN_TOKEN>`（`/diagnose` 用的是 `FORWARD_TOKEN`）。
+> 路径末尾的 `/` 会被去掉；`GET /` 之外的所有 GET 接口配了 `ADMIN_TOKEN` 时需带 `Authorization: Bearer <ADMIN_TOKEN>`（`/friends` 也可用 `?token=`，`/diagnose` 用的是 `FORWARD_TOKEN`）。
 > 完整路由/鉴权/排错见 [docs/hook/README.md](docs/hook/README.md)。
 
 ## D1 表
