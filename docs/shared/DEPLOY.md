@@ -42,6 +42,10 @@ git push
 | 4d | **Sync switch secrets** | `NIGHTWATCH_USERNAME` / `NIGHTWATCH_PASSWORD` 写进 **switch Worker** | 换边守卫整轮跳过 |
 | 5 | **Verify hook / cron / friends / switch** | hook 健康检查；cron 心跳（`flags.server_full`）；friends 的 `/friends` 可达（200/401）；switch 心跳（`flags.switch_heartbeat`）；最近 15 分钟 `worker_errors` 必须为空 | 部署已生效，但 Action 标红 ⚠️ **需要人工确认**（见「部署后验证」） |
 
+> ⚠️ **switch Worker 的触发**：它自己声明的 cron 在 CF 上**不触发**，改由**主 cron Worker 通过 service binding** 每分钟驱动
+> （`wrangler.cron.jsonc` 的 `services` + `src/cron/jobs.ts` 步骤 3.9）。因此 **switch Worker 必须先存在**，`deploy-cron` 的绑定才有目标；
+> CI 同一轮两个都会部署（`deploy-switch` / `deploy-cron` 都 `needs: migrate`）。全新账号首次部署若报「service 不存在」，先单独跑一次 `target=switch`。
+
 其他设计点：
 
 - **`paths-ignore: ["**/*.md", "docs/**", ".github/**"]`** —— 纯文档改动不触发部署（省掉一次无意义构建）；只要动了代码文件就一定触发。

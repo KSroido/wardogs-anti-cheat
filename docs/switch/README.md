@@ -6,17 +6,31 @@
 | 入口 | [`src/switch/index.ts`](../../src/switch/index.ts) |
 | 逻辑 | [`src/switch/guard.ts`](../../src/switch/guard.ts) |
 | 配置 | [`wrangler.switch.jsonc`](../../wrangler.switch.jsonc) |
-| 触发方式 | cron `*/1 * * * *`（**没有公开路由**） |
+| 触发方式 | **由主 cron Worker 每分钟通过 service binding 调用**（`POST /run`，带 `x-wardogs-internal: 1`）。自己声明的 `crons` 保留，但**在 CF 上不触发**（见下） |
 | D1 | `wardogs-anticheat`（四个 Worker 共用） |
 | 部署 | `npm run deploy:switch`（CI 自动） |
 
 ## 为什么单独一个 Worker
 
-换回要拉 Nightwatch `server-log` + 调「改阵营」接口。和主 cron 的活（满人时几百个子请求）分开，
-保证这件事每分钟稳定跑、不被拖慢；它也只需要这一件事，职责单一。
+换回要拉 Nightwatch `server-log` + 调「改阵营」接口。和主 cron 的活（满人时几百个子请求）分开，职责单一。
 
-> ⚠️ Cloudflare cron **最小粒度就是 1 分钟** → 玩家换边后最多约 **60 秒**才被换回。
-> 想更快只能改成事件驱动（让 Nightwatch 实时转发 `switch` 事件给 hook），当前没走这条路。
+> ⚠️ **触发方式说明（重要）**：实测（2026-10-08）**新建** Worker 上声明的 cron 在 Cloudflare 上**不会触发**
+> —— `/schedules` 里能看到 `*/1 * * * *`、`wrangler tail` 连续 95 秒零日志、D1 里连心跳都没有；
+> 而老的 `wardogs-anticheat-cron` 的 cron 正常。所以可靠触发改成了：
+> **主 cron Worker 每分钟 `env.SWITCH.fetch("https://switch/run")`（service binding）**，
+> 见 [`wrangler.cron.jsonc`](../../wrangler.cron.jsonc) 的 `services` + [`src/cron/jobs.ts`](../../src/cron/jobs.ts) 步骤 3.9。
+> `wrangler.switch.jsonc` 里的 `triggers.crons` 先留着（CF 修好后它可独立跑；重复跑也幂等）。
+
+> ⚠️ Cloudflare cron **最小粒度 1 分钟** → 玩家换边后最多约 **60 秒**才被换回。
+
+## 路由
+
+| 路由 | 说明 |
+| --- | --- |
+| `POST /run` + 头 `x-wardogs-internal: 1` | 供主 cron 通过 service binding 调用：跑一轮换边守卫，返回 `{ok:true}` |
+| 其它 | `404`（公开的 workers.dev 地址也不会透露任何东西） |
+
+> 它**没有公开业务路由**。service binding 是 CF 内部调用，不走公网。
 
 ## 逻辑
 
@@ -40,7 +54,7 @@
 > 管理员/自动平衡换队是 `cause:"staff"` 且带 `actor`（如 `nar` / `KATIO` / `ksroido`）。
 
 **去重/并发**（与 `join.ts` / `leave.ts` 同款）：游标 `flags.switch_cursor` **逐条原子推进** + 事件 id 精确去重；
-**首次运行只落游标、不回补历史**（避免上线瞬间把历史换边全刷一遍）；重叠的两轮 cron 只有一个能处理同一批事件。
+**首次运行只落游标、不回补历史**（避免上线瞬间把历史换边全刷一遍）；重叠/重复的调用（主 cron + 万一自身 cron 也跑）只有一个能处理同一批事件。
 
 ## 相关 flag
 

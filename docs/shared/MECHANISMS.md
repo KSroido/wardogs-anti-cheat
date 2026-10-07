@@ -281,7 +281,11 @@ else {
 
 ## 换边守卫（自动换回）
 
-独立 Worker 4（`src/switch/`）每分钟拉 `GET /api/server-log?kind=switch&take=100`，把**玩家自己换的边**换回原队。
+独立 Worker 4（`src/switch/index.ts`）每分钟拉 `GET /api/server-log?kind=switch&take=100`，把**玩家自己换的边**换回原队。
+
+**触发方式（踩过的坑）**：这个 Worker 自己声明的 cron 在 CF 上**不触发**（`/schedules` 里有、tail 无日志、无心跳）；
+所以改由**主 cron Worker 通过 service binding** `env.SWITCH.fetch("https://switch/run")` 每分钟驱动（见 `jobs.ts` 步骤 3.9）。
+`wrangler.cron.jsonc` 的 `services` 声明这个绑定；`wrangler.switch.jsonc` 里的 `triggers.crons` 保留（CF 修好后可独立跑，重复跑幂等）。
 
 **怎么区分「玩家自己换的」和「管理员/自动平衡换的」**（实测 2026-10-08）：
 玩家自己换边 → `cause:null, actor:null`；管理员手动换队 / 自动平衡 → `cause:"staff"` 且带 `actor`（如 `nar`/`KATIO`/`ksroido`）。

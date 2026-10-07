@@ -34,6 +34,7 @@
 | 3.7 | **卡车规则播报**：每 `truckNoticeIntervalMinutes`(15) 分钟全服广播一次 | `notice.ts` | — | `flags.truck_notice_at`（**原子抢锁**） |
 | 3.75 | **饭点提醒**：北京时间 11:30 / 17:30 各广播一次（每天每点一次，含宽限补发） | `notice.ts` `mealNotice` | — | `flags.meal_notice_last`（**原子抢锁**） |
 | 3.8 | **管理员下线提醒**：监测 `adminLeaveWatch` 名单的 `leave` 事件 → 全服播报（**当前默认关闭** `adminLeaveEnabled:false`） | `leave.ts` | — | `flags.leave_cursor`（逐条抢锁） |
+| 3.9 | **换边守卫**：调独立 `wardogs-anticheat-switch`（service binding `env.SWITCH`）→ 检测玩家自己换边并换回 + 私聊 | `jobs.ts` → `switch/index.ts` | — | `flags.switch_cursor` / `switch_heartbeat` / `switch_last_revert` |
 | 4 | **改名检测**：满人时把在线玩家名与 `players` 比对，换名记入 `name_changes` | `db.syncOnlineNames` | ✅ | `players.name` / `name_changes` |
 
 > 有个例外的异步路径：**hook Worker 也会调 `welcomeOnNewMatch`**（`matchId` 变化时欢迎在线赞助商），所以欢迎广播在两个 Worker 里都可能出现调用点。
