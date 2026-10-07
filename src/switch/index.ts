@@ -14,18 +14,38 @@ import * as db from "../shared/db";
 import type { Env } from "../shared/types";
 import { switchGuard } from "./guard";
 
-/** 心跳 flag：每轮（无论功能开关/密钥是否就绪）都写，CI 的 Verify switch 用它确认这个 Worker 在跑 */
-const HEARTBEAT_KEY = "switch_heartbeat";
-
 export default {
-  async scheduled(_event: ScheduledController, env: Env, _ctx: ExecutionContext): Promise<void> {
-    // 心跳放最前面：证明「cron 确实触发了」，与 NW 密钥是否配好无关
-    try {
-      await db.setFlag(env.DB, HEARTBEAT_KEY, String(Date.now()));
-    } catch (e) {
-      console.log(`[switch] heartbeat failed: ${String((e as Error).message ?? e)}`);
+  /**
+   * 供主 cron Worker 通过 **service binding** 每分钟调用（换边守卫自己的 cron 在 CF 上不触发）。
+   * 只认 `x-wardogs-internal: 1` 头；返回本轮结果 JSON。
+   */
+  async fetch(request: Request, env: Env, _ctx: ExecutionContext): Promise<Response> {
+    if (request.headers.get("x-wardogs-internal") !== "1") {
+      return new Response(JSON.stringify({ error: "not found" }), {
+        status: 404,
+        headers: { "content-type": "application/json" }
+      });
     }
+    if (!env.NIGHTWATCH_USERNAME || !env.NIGHTWATCH_PASSWORD) {
+      return new Response(JSON.stringify({ ok: false, error: "no nightwatch creds" }), {
+        status: 200,
+        headers: { "content-type": "application/json" }
+      });
+    }
+    try {
+      await switchGuard(env);
+      return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { "content-type": "application/json" } });
+    } catch (e) {
+      const err = e as Error;
+      await db.logError(env.DB, "switch", String(err.message ?? err));
+      return new Response(JSON.stringify({ ok: false, error: String(err.message ?? err) }), {
+        status: 200,
+        headers: { "content-type": "application/json" }
+      });
+    }
+  },
 
+  async scheduled(_event: ScheduledController, env: Env, _ctx: ExecutionContext): Promise<void> {
     // 密钥未配置 → 明确提示并跳过本轮（不每分钟刷失败请求）
     if (!env.NIGHTWATCH_USERNAME || !env.NIGHTWATCH_PASSWORD) {
       console.log(

@@ -37,6 +37,8 @@ interface Cursor {
 }
 
 const CURSOR_KEY = "switch_cursor";
+/** 心跳：每轮守卫都写，CI 用它确认这条链路在跑（无论由 cron 还是 service binding 驱动） */
+const HEARTBEAT_KEY = "switch_heartbeat";
 /** 每个 steamId 上次「换回」时间（毫秒），安全网冷却用 */
 const LAST_REVERT_KEY = "switch_last_revert";
 
@@ -124,6 +126,9 @@ function exempt(steamId: string): boolean {
 
 /** 每分钟调用：把**新的**玩家自己换边事件换回 previousFaction。 */
 export async function switchGuard(env: Env): Promise<void> {
+  // 心跳：每轮都写（cron 或 service binding 驱动都会走到这里），CI 用它确认链路活着
+  await db.setFlag(env.DB, HEARTBEAT_KEY, String(Date.now()));
+
   if (!CONFIG.switchGuardEnabled) return;
   if ((await db.getFlag(env.DB, "switch_guard")) === "0") return;
 

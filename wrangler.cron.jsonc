@@ -12,6 +12,14 @@
       "database_id": "331c182d-9de0-46c0-9c23-72d08e2e0413"
     }
   ],
+  // 换边守卫 Worker：它的 cron 在 CF 上不触发（新 Worker 的已知问题），所以由本 cron 每分钟通过
+  // service binding 主动调用它（见 src/cron/jobs.ts）。目标 Worker 必须先存在，CI 同一轮会先部署它。
+  "services": [
+    {
+      "binding": "SWITCH",
+      "service": "wardogs-anticheat-switch"
+    }
+  ],
   "triggers": {
     "crons": ["*/1 * * * *"]
   }

@@ -58,6 +58,18 @@ export async function runMinuteJob(env: Env, ctx?: ExecutionContext): Promise<vo
   // 3.8) 管理员下线提醒（监测 adminLeaveWatch 的 leave 事件 → 全服播报）——不依赖 list，照常
   await leavePoll(env);
 
+  // 3.9) 换边守卫（独立 Worker `wardogs-anticheat-switch`）——由本 cron 主动驱动。
+  //      为什么不让它自己 cron：**新建** Worker 的 cron 在 CF 上不触发（实测：schedule 已注册但从不跑）；
+  //      用 service binding 每分钟调一次，保证可靠。它内部有游标去重，重复调用是幂等的。
+  if (env.SWITCH) {
+    const trigger = env.SWITCH
+      .fetch("https://switch/run", { method: "POST", headers: { "x-wardogs-internal": "1" } })
+      .then(() => undefined)
+      .catch((e) => db.logError(env.DB, "switch", `trigger failed: ${String((e as Error).message ?? e)}`));
+    if (ctx) ctx.waitUntil(trigger);
+    else await trigger;
+  }
+
   // 4) 满人时才做改名检测（批量）——依赖 list，拿不到或非满人就跳过
   if (!full || !list) return;
   await db.syncOnlineNames(

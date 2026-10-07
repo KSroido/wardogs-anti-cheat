@@ -17,6 +17,10 @@
     "crons": ["*/1 * * * *"]
   }
 
+  // ⚠️ 实测：**新建** Worker 的 cron 在 Cloudflare 上不触发（schedule 注册成功、tail 无日志、D1 无写入），
+  //    而老的 wardogs-anticheat-cron 正常。所以真正可靠的触发方式是「主 cron 通过 service binding 调本 Worker」
+  //    （见 wrangler.cron.jsonc 的 services + src/cron/jobs.ts）；上面的 crons 保留，CF 修好后可独立跑（重复跑也幂等）。
+  //
   // ⚠️ 首次部署后要给**这个 Worker**单独设置密钥（Cloudflare 的 secret 不会跨 Worker 继承）；
   //    CI（deploy.yml 的 Sync switch secrets）会自动同步：
   //     wrangler secret put NIGHTWATCH_USERNAME --config wrangler.switch.jsonc

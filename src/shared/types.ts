@@ -16,6 +16,11 @@ export interface Env {
   NOTIFY_WEBHOOK?: string;
   /** Qonzer API key（查服务器/对局信息） */
   QONZER_API_KEY?: string;
+  /**
+   * Service binding → 换边守卫 Worker（`wardogs-anticheat-switch`）。
+   * 换边守卫自己的 cron 在 CF 上不触发（新 Worker 的已知问题），改由主 cron 每分钟主动调用它。
+   */
+  SWITCH?: Fetcher;
 }
 
 // Nightwatch 转发来的击杀事件（内部归一化后的形状，字段来源见 docs/shared/DATA_FORMAT.md）
