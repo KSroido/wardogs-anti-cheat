@@ -31,8 +31,9 @@
 | 3.55 | **Steam 账户风险**：区域黑名单 / 等级过低 / 账号私密 → 永ban | `region.ts` | — | `players.region_allow` / `actions` / `flags.region_ban_count` |
 | 3.56 | **白名单回溯解封**：`steamWhitelist` 里被封过的自动解封 | `region.ts` `steamWhitelistUnban` | — | `actions`（`regionban` → `reverted`） |
 | 3.6 | **暖服奖励**：人数从冷爬到暖跨越 [20,30) → 当天首次给前 20 人发免排卡（**节假日/周末 1 日、工作日含调休 2 日**）+ 只对拿卡者公告 + 每天抽奖一次 | `reserved.ts` | — | `flags.reserved_grant_day` / `reserved_prev_count` / `reserved_daily_grants` / `reserved_draw_day` |
-| 3.7 | **卡车规则播报**：每 10 分钟全服广播一次 | `notice.ts` | — | `flags.truck_notice_at`（**原子抢锁**） |
-| 3.8 | **管理员下线提醒**：监测 `adminLeaveWatch` 名单的 `leave` 事件 → 全服播报 | `leave.ts` | — | `flags.leave_cursor`（逐条抢锁） |
+| 3.7 | **卡车规则播报**：每 `truckNoticeIntervalMinutes`(15) 分钟全服广播一次 | `notice.ts` | — | `flags.truck_notice_at`（**原子抢锁**） |
+| 3.75 | **饭点提醒**：北京时间 11:30 / 17:30 各广播一次（每天每点一次，含宽限补发） | `notice.ts` `mealNotice` | — | `flags.meal_notice_last`（**原子抢锁**） |
+| 3.8 | **管理员下线提醒**：监测 `adminLeaveWatch` 名单的 `leave` 事件 → 全服播报（**当前默认关闭** `adminLeaveEnabled:false`） | `leave.ts` | — | `flags.leave_cursor`（逐条抢锁） |
 | 4 | **改名检测**：满人时把在线玩家名与 `players` 比对，换名记入 `name_changes` | `db.syncOnlineNames` | ✅ | `players.name` / `name_changes` |
 
 > 有个例外的异步路径：**hook Worker 也会调 `welcomeOnNewMatch`**（`matchId` 变化时欢迎在线赞助商），所以欢迎广播在两个 Worker 里都可能出现调用点。
@@ -77,6 +78,8 @@ npx wrangler tail --config wrangler.cron.jsonc     # 实时日志
 | `reserved_grant` | `'0'` | 关闭暖服免排卡赠送/抽奖 |
 | `warmup_tip` | `'0'` | 关闭暖服提示悄悄话 |
 | `truck_notice` | `'0'` | 关闭卡车规则定时播报 |
+| `meal_notice` | `'0'` | 关闭饭点提醒 |
+| `admin_leave` | `'0'` | 关闭管理员下线提醒 |
 
 ```powershell
 # 临时关闭某功能
@@ -86,7 +89,7 @@ npx wrangler d1 execute wardogs-anticheat --remote --command="INSERT INTO flags(
 npx wrangler d1 execute wardogs-anticheat --remote --command="UPDATE flags SET value='1', updated_at=datetime('now') WHERE key='region_check'"
 ```
 
-> 编译期总开关在 `src/shared/config.ts`（`autoBalanceEnabled` / `regionCheckEnabled` / `reservedGrantEnabled` / `warmupTipEnabled` / `truckNoticeEnabled`），改它要发版；D1 flag 是**运行时**的紧急开关，优先用它。
+> 编译期总开关在 `src/shared/config.ts`（`autoBalanceEnabled` / `regionCheckEnabled` / `reservedGrantEnabled` / `warmupTipEnabled` / `truckNoticeEnabled` / `mealNoticeEnabled` / `adminLeaveEnabled`），改它要发版；D1 flag 是**运行时**的紧急开关，优先用它。
 
 ## 排错
 

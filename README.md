@@ -17,7 +17,7 @@
 | Worker | 入口 / 配置 | 职责 | 触发 | 文档 |
 | --- | --- | --- | --- | --- |
 | `wardogs-anticheat`（hook） | `src/hook/index.ts` / `wrangler.jsonc` | **接收 Nightwatch 击杀转发**：归一化 → 落库 → 业力判定 → 封禁/公告；另有 GET 后台查询接口 | NW 主动 POST 到 `https://wardogs.ksroido.art` | [docs/hook/](docs/hook/README.md) |
-| `wardogs-anticheat-cron` | `src/cron/cron.ts` / `wrangler.cron.jsonc` | **每分钟轮询**：改名检测 / 进服私聊 / 赞助商广播 / 自动平衡 / 区域检查 / 暖服奖励 / 卡车播报 | cron `*/1 * * * *` | [docs/cron/](docs/cron/README.md) |
+| `wardogs-anticheat-cron` | `src/cron/cron.ts` / `wrangler.cron.jsonc` | **每分钟轮询**：改名检测 / 进服私聊 / 赞助商广播 / 自动平衡 / Steam 风险检查 / 暖服奖励 / 卡车播报 / 饭点提醒 | cron `*/1 * * * *` | [docs/cron/](docs/cron/README.md) |
 
 **为什么拆开**：转发必须「来一条立刻处理、绝不能丢」，不能被耗时的定时任务拖慢；而定时任务满人时子请求多（几百次），混在一个 Worker 里会互相抢配额导致双双超时。详见 [docs/cron/README.md](docs/cron/README.md#为什么拆成两个-worker)。
 
@@ -101,7 +101,7 @@ docs/           全部文档 → docs/README.md
 每分钟 cron 调 NW `/status` 拿人数写 D1 `flags.server_full`。**人数 ≥ 90（`serverFullThreshold`，含等于）才开启**：
 
 - **开启时**：击杀事件的业力判定、改名检测、自动平衡。
-- **始终执行**（与满人无关）：地雷硬规则、Steam 账户风险（含白名单回溯解封）、暖服奖励、卡车播报、进服私聊。
+- **始终执行**（与满人无关）：地雷硬规则、Steam 账户风险（含白名单回溯解封）、暖服奖励、卡车播报、饭点提醒、进服私聊。
 
 ## HTTP 接口（hook Worker，`https://wardogs.ksroido.art/`）
 

@@ -1,5 +1,7 @@
 // 管理员下线提醒：监测指定 steamId 的「下线(leave)」事件，检测到就全服播报。
 //
+// ⚠️ 当前**默认关闭**（`CONFIG.adminLeaveEnabled=false`）；运行时还可用 D1 flag `admin_leave=0` 强制关闭。
+//
 // 去重三层（和 join.ts 的 pick(team) 事件同源，保证「一个 leave 只播一次」）：
 //   ① 游标 flags.leave_cursor **逐条原子推进** + 事件 id 精确去重 —— 同一事件绝不重复处理，
 //      日志不刷新也不会重播；
@@ -96,6 +98,10 @@ function cursorTime(c: Cursor): number {
 
 /** 每分钟调用（cron）：把**新的** leave 事件里属于 adminLeaveWatch 的玩家转成全服播报。 */
 export async function leavePoll(env: Env): Promise<void> {
+  // 开关（编译期 adminLeaveEnabled 默认关；运行时 flag `admin_leave=0` 再强制关）
+  if (!CONFIG.adminLeaveEnabled) return;
+  if ((await db.getFlag(env.DB, "admin_leave")) === "0") return;
+
   const watch = CONFIG.adminLeaveWatch;
   const msg = CONFIG.adminLeaveAnnounce.trim();
   if (watch.length === 0 || !msg) return;

@@ -55,6 +55,7 @@ npx wrangler d1 execute wardogs-anticheat --remote --command="SELECT key, value,
 | `balance_last_done` | cron | 上次平衡完成时间（冷却用） | 可（临时解除冷却） |
 | `region_ban_count` | cron | 区域封禁成功计数（`regionAnnounceEvery` 节流发消息用）。**先抢锁再加**，失败再退回 | 可（改小=下一批就播） |
 | `truck_notice_at` | cron | 上次**成功**播报时间戳（毫秒） | ❌ 每轮抢锁 |
+| `meal_notice_last` | cron | 上次**成功**饭点播报的 `YYYY-MM-DD HH:MM`（每天每点去重） | 可（删掉/改旧=让这个饭点再播一次） |
 | `reserved_prev_count` | cron | **上一轮**在线人数（判断是否「跨越 20 人」触发暖服奖励）。判定成立后先抢锁写成本轮，发卡失败再退回 | ❌ |
 | `reserved_grant_day` | cron | 当天已发过暖服卡的日期（每天只发一次）。删掉=今天可再发一次 | 可 |
 | `reserved_daily_grants` | cron | 当天已拿到免排卡的人（每人每天一次） | 可（删掉某人=让他再拿一次） |
@@ -64,6 +65,8 @@ npx wrangler d1 execute wardogs-anticheat --remote --command="SELECT key, value,
 | `reserved_grant` | 人 | `'0'` = 关闭暖服免排卡赠送/抽奖 | ✅ **开关** |
 | `warmup_tip` | 人 | `'0'` = 关闭暖服提示悄悄话 | ✅ **开关** |
 | `truck_notice` | 人 | `'0'` = 关闭卡车规则定时播报 | ✅ **开关** |
+| `meal_notice` | 人 | `'0'` = 关闭饭点提醒 | ✅ **开关** |
+| `admin_leave` | 人 | `'0'` = 关闭管理员下线提醒 | ✅ **开关** |
 
 > `welcome_flagged` 已废弃，残留行可删。
 
@@ -83,7 +86,7 @@ npx wrangler d1 execute wardogs-anticheat --remote --command="INSERT INTO flags(
 ```
 
 > 开关只对 **cron Worker 的定时任务**生效（`region_check` / `auto_balance` / `truck_notice` /
-> `reserved_grant` / `warmup_tip`）。地雷硬规则、业力判定在 **hook Worker** 里，**没有运行时开关** ——
+> `meal_notice` / `admin_leave` / `reserved_grant` / `warmup_tip`）。地雷硬规则、业力判定在 **hook Worker** 里，**没有运行时开关** ——
 > 要停只能改 `config.ts` 发版（如 `mineBanEnabled: false`）。
 
 ## 模拟新阈值的命中人数
@@ -140,7 +143,7 @@ npx wrangler tail --config wrangler.cron.jsonc     # cron
 | **cron 完全不干活** | cron 日志 | 有 `[cron] 未配置 NIGHTWATCH_USERNAME/NIGHTWATCH_PASSWORD，跳过本轮` → 补密钥 |
 | `flags.server_full` 不刷新 | cron 日志 / `worker_errors` | cron 没部署 / 密钥缺失 / NW 登录失败 / D1 迁移没跑 |
 | **进服私聊发了两遍** | `config.ts` `joinEventKinds` | 必须是 `["team"]`。历史 bug：含 `switch` 时一次加载产生两条事件 → 已修 |
-| 卡车播报同一窗口发两遍 | `[notice] truck broadcast ok` 行数 | 一个 10 分钟窗口只能出现 1 行；出现多行说明抢锁被改坏了（必须用 `db.claimFlag`） |
+| 卡车播报同一窗口发两遍 | `[notice] truck broadcast ok` 行数 | 一个 15 分钟窗口只能出现 1 行；出现多行说明抢锁被改坏了（必须用 `db.claimFlag`） |
 | 玩家没被踢但业力到 0 | `actions` 表 | `status='pending'` 且 `executed_at` 为空 → NW 登录/封禁调用失败，看 `worker_errors` |
 | **区域误封** | `players.region_allow` | 加 `config.ts` 的 `steamWhitelist` 并发版 → cron **自动回溯解封**（`steamWhitelistUnban`，每分钟，幂等）；也可手动 `DELETE /bans/{steamId}` |
 | **等级/私密误封** | `config.ts` | 调 `steamLevelBanMax` / `steamBanPrivateProfile`，或把人加进 `steamWhitelist` 后发版（**自动回溯解封**） |
@@ -209,7 +212,7 @@ Actions → Fix ban reasons → Run workflow
 
 ```powershell
 # 1) 关掉所有跟玩家互动多的定时任务（地雷/业力判定在 hook 里，关不掉）
-#    → auto_balance=0, region_check=0, truck_notice=0, reserved_grant=0, warmup_tip=0
+#    → auto_balance=0, region_check=0, truck_notice=0, meal_notice=0, admin_leave=0, reserved_grant=0, warmup_tip=0
 # 2) 进服私聊只有编译期开关：config.ts 的 joinMessageEnabled: false → commit + push
 # 3) 地雷硬规则：config.ts 的 mineBanEnabled: false → commit + push
 ```

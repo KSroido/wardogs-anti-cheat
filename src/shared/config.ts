@@ -133,6 +133,8 @@ export const CONFIG = {
 
   // ---------- 管理员下线提醒 ----------
 
+  /** 管理员下线提醒开关（编译期）；当前**关闭**。运行时可用 D1 flag `admin_leave=0` 再强制关闭 */
+  adminLeaveEnabled: false,
   /** 监测这些 steamId 的「下线(leave)」事件，检测到就全服播报 `adminLeaveAnnounce` */
   adminLeaveWatch: ["76561198322901040"],
   /** 管理员下线时的全服播报文案 */
@@ -152,6 +154,20 @@ export const CONFIG = {
     "本服禁止攻击卡车+禁地雷, 卡车仅可用于运输,司机只要别载客+别下车别撞人,遇到任何问题管理都会支持你, 卡车司机禁止任何侦察/攻击/堵门/拆包裹/救人/反复上下车/撞人等行为 卡车故意钻空子则永ban司机和车上所有人",
   /** 播报间隔（分钟） */
   truckNoticeIntervalMinutes: 15,
+
+  // ---------- 饭点提醒 ----------
+
+  /** 饭点提醒总开关（编译期）；运行时可用 D1 flag `meal_notice=0` 强制关闭 */
+  mealNoticeEnabled: true,
+  /** 饭点时间点（**北京时间** `HH:MM`）：到点全服广播 `mealNotice`，每天每个点只发一次 */
+  mealNoticeTimes: ["11:30", "17:30"],
+  /** 饭点提醒文案 */
+  mealNotice: "饭点啦~ 笨猫记得吃饭哦~",
+  /**
+   * 到点后的宽限分钟数：cron 可能延迟几分钟才跑，在 [点, 点+宽限) 内且当天这个点还没发过就补发。
+   * 设为 1 = 只认那一分钟。
+   */
+  mealNoticeGraceMinutes: 5,
 
   // ---------- 地雷硬规则 ----------
 

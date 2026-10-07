@@ -1,4 +1,6 @@
-﻿// 定时全服播报（卡车规则等）：由每分钟 cron 调用，按间隔（默认每 10 分钟）全服广播一次。
+﻿// 定时全服播报：由每分钟 cron 调用。
+//   - 卡车规则：按间隔（默认每 15 分钟）全服广播一次；
+//   - 饭点提醒：北京时间 11:30 / 17:30 各广播一次（每天每点只发一次）。
 //
 // 间隔判定用 D1 flag `truck_notice_at` 记录「上次成功播报时间」：
 // - 只有广播成功才更新时间戳；失败不更新，下一分钟 cron 自动重试。
@@ -43,5 +45,65 @@ export async function truckNotice(env: Env): Promise<void> {
     await db.logError(env.DB, "notice", `truck broadcast failed: ${r.status}`);
     // 条件回滚（只有 flag 还是我刚写的值时才还原），下一分钟自动重试
     await db.claimFlag(env.DB, LAST_KEY, stamp, raw ?? "0");
+  }
+}
+
+// ---------- 饭点提醒 ----------
+
+const MEAL_LAST_KEY = "meal_notice_last";
+
+/** 北京时间（UTC+8）的日期 `YYYY-MM-DD` 与当日分钟数（0..1439） */
+function beijingDayMinutes(now: number): { day: string; minutes: number } {
+  const d = new Date(now + 8 * 3600_000);
+  return {
+    day: d.toISOString().slice(0, 10),
+    minutes: d.getUTCHours() * 60 + d.getUTCMinutes()
+  };
+}
+
+/**
+ * 饭点提醒：北京时间到 `mealNoticeTimes` 里的点（含 `mealNoticeGraceMinutes` 宽限）全服广播一次。
+ * 每天每个点只发一次（flag `meal_notice_last` 存 `YYYY-MM-DD HH:MM`）。
+ * 抢锁 + 失败回滚与 truckNotice 同款：重叠轮次只播一次，播失败下分钟在宽限内重试。
+ */
+export async function mealNotice(env: Env): Promise<void> {
+  if (!CONFIG.mealNoticeEnabled) return;
+  if ((await db.getFlag(env.DB, "meal_notice")) === "0") return;
+
+  const msg = CONFIG.mealNotice.trim();
+  if (!msg) return;
+
+  const { day, minutes } = beijingDayMinutes(Date.now());
+  const grace = Math.max(1, Math.floor(CONFIG.mealNoticeGraceMinutes));
+
+  // 找到当前命中的饭点（cron 可能延迟几分钟，用宽限窗口兜底）
+  let slot: string | null = null;
+  for (const t of CONFIG.mealNoticeTimes) {
+    const m = /^(\d{1,2}):(\d{2})$/.exec(t.trim());
+    if (!m) continue;
+    const hh = Number(m[1]);
+    const mm = Number(m[2]);
+    if (hh > 23 || mm > 59) continue;
+    const target = hh * 60 + mm;
+    if (minutes >= target && minutes < target + grace) {
+      slot = `${day} ${String(hh).padStart(2, "0")}:${m[2]}`;
+      break;
+    }
+  }
+  if (!slot) return;
+
+  const raw = await db.getFlag(env.DB, MEAL_LAST_KEY);
+  if (raw === slot) return; // 这个点今天已经发过
+
+  const claimed = await db.claimOrInit(env.DB, MEAL_LAST_KEY, raw, slot);
+  if (!claimed) return;
+
+  const r = await broadcast(env, msg);
+  if (r.ok) {
+    console.log(`[notice] meal broadcast ok slot=${slot}`);
+  } else {
+    await db.logError(env.DB, "notice", `meal broadcast failed: ${r.status}`);
+    // 条件回滚，宽限窗口内下分钟重试
+    await db.claimFlag(env.DB, MEAL_LAST_KEY, slot, raw ?? "0");
   }
 }

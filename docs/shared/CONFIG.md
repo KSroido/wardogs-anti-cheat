@@ -82,6 +82,7 @@
 
 | 配置项 | 当前值 | 含义 |
 | --- | --- | --- |
+| `adminLeaveEnabled` | **`false`** | **总开关（编译期，当前关闭）**。运行时还可用 D1 flag `admin_leave='0'` 强制关闭 |
 | `adminLeaveWatch` | `["76561198322901040"]` | 监测这些 steamId 的 `leave`（下线）事件 |
 | `adminLeaveAnnounce` | `管理已下线, 反作弊插件持续运行中 有问题请加群597583175发截图和录屏 公屏禁止鉴挂!` | 检测到名单里的人下线时，全服播报这句 |
 | `adminLeaveRepeatGuardMinutes` | `5` | 同一玩家两次下线播报的最小间隔；一次下线产生多条 leave 事件时合并成只播一次。`0`=不限制 |
@@ -99,13 +100,24 @@
 
 > VIP（`vipList`）不发；`staff` 事件不发；**不占用** `joinMessageCooldownMinutes` / `joinMessageMaxPerRun`，两者互不影响。
 
-## 6. 定时全服播报（卡车规则，`notice.ts`）
+## 6. 定时全服播报（卡车规则 + 饭点，`notice.ts`）
+
+### 6.1 卡车规则
 
 | 配置项 | 当前值 | 含义 | 运行时开关 |
 | --- | --- | --- | --- |
 | `truckNoticeEnabled` | `true` | 播报总开关 | `truck_notice='0'` |
 | `truckNotice` | 卡车规则长文案（128 字，单条广播发完） | 播报内容 | — |
-| `truckNoticeIntervalMinutes` | `10` | 距上次**成功**播报的最小间隔（分钟） | — |
+| `truckNoticeIntervalMinutes` | `15` | 距上次**成功**播报的最小间隔（分钟） | — |
+
+### 6.2 饭点提醒
+
+| 配置项 | 当前值 | 含义 | 运行时开关 |
+| --- | --- | --- | --- |
+| `mealNoticeEnabled` | `true` | 播报总开关 | `meal_notice='0'` |
+| `mealNoticeTimes` | `["11:30", "17:30"]` | 饭点时间点（**北京时间** `HH:MM`） | — |
+| `mealNotice` | `饭点啦~ 笨猫记得吃饭哦~` | 播报文案 | — |
+| `mealNoticeGraceMinutes` | `5` | 到点后的宽限分钟数：cron 延迟几分钟也能补发；当天这个点只发一次（flag `meal_notice_last` 存 `YYYY-MM-DD HH:MM`） | — |
 
 > ⚠️ **必须用 `db.claimFlag` 原子抢锁**，原因与实现见 [MECHANISMS.md](MECHANISMS.md#定时播报抢锁)。
 

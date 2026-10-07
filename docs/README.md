@@ -25,7 +25,7 @@ docs/
 | `wardogs-anticheat-cron`（cron） | `src/cron/cron.ts` / `wrangler.cron.jsonc` | [cron/README.md](cron/README.md) | `npm run deploy:cron` |
 
 - **hook**：Nightwatch 主动 POST 击杀事件进来 → 落库 → 判定业力 → 封禁/公告。**来一条立刻处理，绝不能丢**。
-- **cron**：Cloudflare 每分钟触发一次 → 改名检测 / 进服私聊 / 赞助商广播 / 自动平衡 / 区域检查 / 暖服奖励 / 卡车播报。**耗时、子请求多**。
+- **cron**：Cloudflare 每分钟触发一次 → 改名检测 / 进服私聊 / 赞助商广播 / 自动平衡 / Steam 风险检查 / 暖服奖励 / 卡车播报 / 饭点提醒。**耗时、子请求多**。
 - 两者**共用**同一套业务模块（`config/db/rcon/rules/...`）和**同一个 D1 库**。
 - 日常开发改动几乎都会**同时影响两个 Worker**，CI 会两个都部署。
 

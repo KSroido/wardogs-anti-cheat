@@ -60,7 +60,8 @@ karma（回到 `initialKarmaFor()`）、`player_stats`、`fired_rules`，并欢�
 
 ## 定时播报抢锁
 
-**背景**：卡车规则播报每 `truckNoticeIntervalMinutes`（10）分钟一次，间隔判定存在 D1 flag `truck_notice_at`。
+**背景**：卡车规则播报每 `truckNoticeIntervalMinutes`（15）分钟一次，间隔判定存在 D1 flag `truck_notice_at`；
+饭点提醒（`mealNotice`）同理，用 flag `meal_notice_last`（`YYYY-MM-DD HH:MM`）保证**每天每个饭点只播一次**。
 
 **原来的写法（有 bug）**：
 
@@ -69,7 +70,7 @@ karma（回到 `initialKarmaFor()`）、`player_stats`、`fired_rules`，并欢�
 ```
 
 Cloudflare cron **不会等上一轮跑完才触发下一轮** —— 满人时一轮几十秒，两轮会重叠。
-重叠的两轮读到**同一个旧值**、都觉得「该播了」→ **同一个 10 分钟窗口播两遍**。
+重叠的两轮读到**同一个旧值**、都觉得「该播了」→ **同一个窗口播两遍**。
 
 **现在的写法**（`notice.ts` + `db.ts`）：
 
@@ -95,13 +96,14 @@ else {
 - **播失败条件回滚**（只在值还是自己刚写的时候还原）→ 下一分钟自动重试，不丢播报。
 
 > ⚠️ **不要改回「先判断后写」**。新增任何「按时间/次数触发」的任务都要照抄这个抢锁模式。
-> 自检：`wrangler tail --config wrangler.cron.jsonc | grep 'truck broadcast ok'`，一个 10 分钟窗口只应出现 1 行。
+> 自检：`wrangler tail --config wrangler.cron.jsonc | grep 'truck broadcast ok'`，一个 15 分钟窗口只应出现 1 行。
 
 ### 已经用上这个模式的地方（别新增漏网的）
 
 | 位置 | flag | 抢锁时机 |
 | --- | --- | --- |
 | `notice.ts` 卡车播报 | `truck_notice_at` | 播之前，失败回滚 |
+| `notice.ts` 饭点提醒 | `meal_notice_last` | 播之前，失败回滚（按「日期+饭点」去重） |
 | `join.ts` 进服游标 | `join_cursor` | 每条事件处理之前（逐条） |
 | `welcome.ts` 赞助商欢迎 | `welcome_sent` | 播之前（跨两个 Worker / 两个入口） |
 | `service.ts` 每局重置 | `current_match` | `resetMatch()` 之前 —— 否则并发转发会重置两遍，**把对方刚写的本局统计清空** |
