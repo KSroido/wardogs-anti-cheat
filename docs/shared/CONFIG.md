@@ -205,9 +205,9 @@
 | `regionCacheTtlMs` | `21600000`（6h） | `GetPlayerSummaries`（区域/可见性）+ `GetSteamLevel` 的进程内缓存 |
 | `friendCacheTtlMs` | `86400000`（24h） | `GetFriendList` 好友列表的进程内缓存（好友关系变化慢） |
 
-## 12. 好友排查（`GET /friends`，hook Worker）
+## 12. 好友排查（`GET /friends`，独立 friends Worker）
 
-`src/hook/friends.ts`：**HTML 页面**（不是 JSON）。入口 `https://wardogs.ksroido.art/friends`，输入部队 tag（如 `PORN` / `[PORN]`）。
+`src/friends/page.ts`：**HTML 页面**（不是 JSON）。入口 `https://wardogs.ksroido.art/friends`（Route → 独立 Worker `wardogs-anticheat-friends`），输入部队 tag（如 `PORN` / `[PORN]`）。见 [friends/README.md](../friends/README.md)。
 
 | 配置项 | 当前值 | 含义 |
 | --- | --- | --- |
@@ -219,7 +219,7 @@
 
 > - tag 匹配支持 `[TAG]` / `【TAG】` / `(TAG)` / `（TAG）` / `<TAG>`，忽略大小写。
 > - 好友列表**私密**的成员查不到（页面会显示「私密/查不到」人数）。
-> - 鉴权：走 hook Worker 的 `ADMIN_TOKEN`；浏览器可用 `?token=<ADMIN_TOKEN>` 访问（表单会带上）。
+> - 鉴权：`ADMIN_TOKEN`；浏览器可用 `?token=<ADMIN_TOKEN>` 访问（表单会带上）。
 
 ## 13. 常用改动示例
 

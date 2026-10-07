@@ -6,7 +6,7 @@
 npx tsc --noEmit  →  git commit  →  git pull --rebase  →  git push
 ```
 
-**推上 GitHub 后 Actions 自动部署两个 Worker**，不需要手动 `wrangler deploy`。
+**推上 GitHub 后 Actions 自动部署三个 Worker**，不需要手动 `wrangler deploy`。
 **不允许只改本地不推 GitHub，也不允许部署了不推 GitHub。**
 
 ```powershell
@@ -30,13 +30,15 @@ git push
 
 | # | Job | 内容 | 失败后果 |
 | --- | --- | --- | --- |
-| 1 | **Typecheck** | `npm ci` + `npm run typecheck` | **唯一的总闸**：失败则后面全部不跑，两个 Worker 都保持旧版 |
+| 1 | **Typecheck** | `npm ci` + `npm run typecheck` | **唯一的总闸**：失败则后面全部不跑，三个 Worker 都保持旧版 |
 | 2 | **D1 migrate** | `wrangler d1 migrations list/apply --remote`（幂等，没待执行迁移就是 no-op） | 不部署（避免「代码写了新列但库上没这列」） |
-| 3 | **Deploy hook** | `npx wrangler deploy` → `wardogs-anticheat` | cron 照常部署 |
-| 4 | **Deploy cron** | `npx wrangler deploy --config wrangler.cron.jsonc` → `wardogs-anticheat-cron` | hook 已上线，cron 是旧版 |
-| 5 | **Sync cron secrets** | 把 GitHub Secrets 里的 `NIGHTWATCH_USERNAME` / `NIGHTWATCH_PASSWORD` / `STEAM_API_KEY` 写进 **cron Worker**（没配的跳过，**不会用空值覆盖线上**） | cron 可能因缺密钥整轮跳过 |
-| 5b | **Sync hook secrets** | 同样把这三个密钥写进 **hook Worker**（cron 与 hook 的 secret 不共享） | hook 的 VAC 规则 / Steam 等级·区域 / `/friends` 失效 |
-| 6 | **Verify hook / Verify cron** | hook 健康检查；cron 心跳（`flags.server_full` 必须 3 分钟内刷新）+ 双方最近 15 分钟 `worker_errors` 必须为空 | 部署已生效，但 Action 标红 ⚠️ **需要人工确认**（见「部署后验证」） |
+| 3a | **Deploy hook** | `npx wrangler deploy` → `wardogs-anticheat` | friends / cron 照常部署 |
+| 3b | **Deploy cron** | `npx wrangler deploy --config wrangler.cron.jsonc` → `wardogs-anticheat-cron` | 另外两个照常部署 |
+| 3c | **Deploy friends** | `npx wrangler deploy --config wrangler.friends.jsonc` → `wardogs-anticheat-friends` | 另外两个照常部署 |
+| 4a | **Sync cron secrets** | 把 GitHub Secrets 里的 `NIGHTWATCH_USERNAME` / `NIGHTWATCH_PASSWORD` / `STEAM_API_KEY` 写进 **cron Worker**（没配的跳过，**不会用空值覆盖线上**） | cron 可能因缺密钥整轮跳过 |
+| 4b | **Sync hook secrets** | 同样把这三个密钥写进 **hook Worker** | hook 的 VAC 规则 / Steam 等级·区域 失效 |
+| 4c | **Sync friends secrets** | 同样三个 + `ADMIN_TOKEN` 写进 **friends Worker** | `/friends` 页面报错 / 无鉴权 |
+| 5 | **Verify hook / Verify cron / Verify friends** | hook 健康检查；cron 心跳（`flags.server_full` 必须 3 分钟内刷新）；friends 的 `/friends` 可达（200/401）；最近 15 分钟 `worker_errors` 必须为空 | 部署已生效，但 Action 标红 ⚠️ **需要人工确认**（见「部署后验证」） |
 
 其他设计点：
 
@@ -49,7 +51,7 @@ git push
 
 | 输入 | 取值 | 说明 |
 | --- | --- | --- |
-| `target` | `both`（默认）/ `hook` / `cron` | 只部署其中一个 Worker。单独部署 hook 时**不会**同步 cron 密钥、也不会验 cron 心跳；单独部署 cron 时不会同步 hook 密钥 |
+| `target` | `both`（默认）/ `hook` / `cron` / `friends` | 只部署其中一个 Worker（单独部署 hook 时不会同步 cron 密钥、也不会验 cron 心跳；其余同理） |
 | `verify` | `true`（默认）/ `false` | 是否跑部署后验证 |
 
 ```powershell
@@ -110,7 +112,7 @@ npx wrangler deploy --config wrangler.cron.jsonc      # cron
 | --- | --- |
 | 库名 | `wardogs-anticheat` |
 | database_id | `331c182d-9de0-46c0-9c23-72d08e2e0413` |
-| 绑定名 | `DB`（两个 Worker 都叫 `DB`） |
+| 绑定名 | `DB`（三个 Worker 都叫 `DB`） |
 
 ### 建表 / 迁移
 
@@ -157,16 +159,16 @@ $gh = "C:\Program Files\GitHub CLI\gh.exe"
 
 ### 2) Worker 运行时密钥（`wrangler secret put`，**不跨 Worker 继承**）
 
-⚠️ **Cloudflare 的 secret 是每个 Worker 独立的。** hook 和 cron 必须**各设一遍**。
+⚠️ **Cloudflare 的 secret 是每个 Worker 独立的。** hook / cron / friends 必须**各设一遍**。
 
-| 名称 | hook Worker | cron Worker | 作用 |
-| --- | --- | --- | --- |
-| `FORWARD_TOKEN` | ✅ 手动设一次 | — | 校验 Nightwatch 转发（`Authorization: Bearer`） |
-| `NIGHTWATCH_USERNAME` | ✅ **CI 自动同步** | ✅ **CI 自动同步** | Nightwatch 工作台登录（封禁/公告/换队/预留位/拉在线名单） |
-| `NIGHTWATCH_PASSWORD` | ✅ **CI 自动同步** | ✅ **CI 自动同步** | 同上 |
-| `STEAM_API_KEY` | ✅ **CI 自动同步** | ✅ **CI 自动同步** | Steam 查询：VAC（hook）+ 区域/等级/好友列表 + `/friends`（hook） |
-| `ADMIN_TOKEN` | 可选 | — | 后台查询接口 / `/friends` 鉴权（不配则开放） |
-| `NOTIFY_WEBHOOK` | 可选 | — | 封禁通知 webhook |
+| 名称 | hook | cron | friends | 作用 |
+| --- | --- | --- | --- | --- |
+| `FORWARD_TOKEN` | ✅ 手动设一次 | — | — | 校验 Nightwatch 转发（`Authorization: Bearer`） |
+| `NIGHTWATCH_USERNAME` | ✅ **CI 自动同步** | ✅ **CI 自动同步** | ✅ **CI 自动同步** | Nightwatch 工作台登录（封禁/公告/换队/预留位/拉在线名单） |
+| `NIGHTWATCH_PASSWORD` | ✅ **CI 自动同步** | ✅ **CI 自动同步** | ✅ **CI 自动同步** | 同上 |
+| `STEAM_API_KEY` | ✅ **CI 自动同步** | ✅ **CI 自动同步** | ✅ **CI 自动同步** | Steam 查询：VAC（hook）+ 区域/等级（hook+cron）+ 好友列表（friends） |
+| `ADMIN_TOKEN` | 可选 | — | 可选（**CI 同步**） | 后台查询接口 / `/friends` 鉴权（不配则开放） |
+| `NOTIFY_WEBHOOK` | 可选 | — | — | 封禁通知 webhook |
 
 ```bash
 # hook Worker（加 --config wrangler.cron.jsonc 就是在 cron Worker 上设）

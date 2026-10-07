@@ -1,4 +1,4 @@
-// GET /friends —— 部队好友排查（抓窥屏/串通）
+// 部队好友排查（抓窥屏/串通）—— 独立 Worker 3（`wardogs-anticheat-friends`）的页面逻辑
 //
 // 输入一个部队 tag（如 PORN / [PORN]），页面会：
 //   1) 从当前在线玩家列表里找出所有名字带该 tag 的「本队成员」；
@@ -6,9 +6,8 @@
 //   3) 找出「当前也在本局、但名字里没有该 tag」的好友，按**被多少个本队成员加为好友**（共同好友数）排序。
 // 共同好友越多 = 越可疑（很可能是窥屏/报点/小号串通）。
 //
-// 入口：https://wardogs.ksroido.art/friends
-// 鉴权：走 hook Worker 的 GET 鉴权约定（ADMIN_TOKEN）；为方便浏览器访问，支持 ?token=<ADMIN_TOKEN>。
-//       未配置 ADMIN_TOKEN 时不鉴权（仅开发期），线上建议配置。
+// 入口：https://wardogs.ksroido.art/friends（Route → 本 Worker，见 wrangler.friends.jsonc）
+// 路由/鉴权在 `src/friends/index.ts`；这里只负责渲染。
 
 import { CONFIG } from "../shared/config";
 import { getPlayers } from "../shared/rcon";

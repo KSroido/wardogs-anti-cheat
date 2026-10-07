@@ -1,0 +1,31 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // 第三个 Worker：**部队好友排查**（`GET /friends`，HTML 页面）。
+  // 独立于 hook（转发）/ cron（定时）：慢查询、子请求多，不能拖累转发。
+  // 与另外两个 Worker 共用同一个 D1 库（NW token 缓存 / serverId 缓存 / 错误日志）。
+  "name": "wardogs-anticheat-friends",
+  "main": "src/friends/index.ts",
+  "compatibility_date": "2026-01-01",
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "wardogs-anticheat",
+      "database_id": "331c182d-9de0-46c0-9c23-72d08e2e0413"
+    }
+  ],
+  // 只接管 /friends*：比 hook Worker 的 Custom Domain（整个 wardogs.ksroido.art）
+  // 更具体，Cloudflare 按「更具体的 Route 优先」命中本 Worker，其余路径仍走 hook。
+  "routes": [
+    {
+      "pattern": "wardogs.ksroido.art/friends*",
+      "zone_name": "ksroido.art"
+    }
+  ]
+
+  // ⚠️ 首次部署后要给**这个 Worker**单独设置密钥（Cloudflare 的 secret 不会跨 Worker 继承）；
+  //    CI（deploy.yml 的 Sync friends secrets）会自动同步前三个：
+  //     wrangler secret put NIGHTWATCH_USERNAME --config wrangler.friends.jsonc
+  //     wrangler secret put NIGHTWATCH_PASSWORD --config wrangler.friends.jsonc
+  //     wrangler secret put STEAM_API_KEY    --config wrangler.friends.jsonc
+  //     wrangler secret put ADMIN_TOKEN      --config wrangler.friends.jsonc   # 可选：页面鉴权（?token=）
+}
