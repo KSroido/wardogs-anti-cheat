@@ -128,7 +128,8 @@
 | --- | --- | --- | --- |
 | `regionCheckEnabled` | `true` | 开关（覆盖全部三类判定） | `region_check='0'` |
 | `steamBlockedCodes` | `["TH","KH","IN","MM","PH","ID","RU"]` | **区域黑名单**：泰国/柬埔寨/印度/缅甸/菲律宾/印尼/俄罗斯。其它国家（含中国大陆、港澳台、日韩、欧美、东南亚其余国家）**一律放过** | — |
-| `steamWhitelist` | 5 个 steamId | Steam 风险**专用**白名单：区域/等级/私密**全部豁免**（不查 Steam、不封禁，并把 `region_allow` 复位为 1）。与业力白名单 `whitelist` 相互独立。⚠️ **不回溯解封** | — |
+| `steamWhitelist` | 5 个 steamId | Steam 风险**专用**白名单：区域/等级/私密**全部豁免**（不查 Steam、不封禁，并把 `region_allow` 复位为 1）。与业力白名单 `whitelist` 相互独立。命中者若**此前已被封**会被自动回溯解封（见下行） | — |
+| `steamWhitelistUnbanEnabled` | `true` | 白名单**回溯解封**：cron 每分钟把 `steamWhitelist` 里已被 `regionban` 封过的自动 `DELETE /bans/{steamId}`（幂等，标记 `reverted` 后不再重复） | — |
 | `steamLevelBanMax` | `1` | Steam 等级 `<= 1`（0 级/1 级新号）→ 永ban。**查不到等级（`-1`）不封**；设为负数关闭等级判定 | — |
 | `steamBanPrivateProfile` | `true` | `communityvisibilitystate === 1`（整个账号私密、资料不可见）→ 永ban | — |
 | `regionBanReason` | `检测到steam账户风险 为了局内其他玩家体验已自动踢出` | 三类风险统一的封禁理由。**末尾「申诉请加群」由 `banPlayer` 自动追加，不要在这里重复写** | — |

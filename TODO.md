@@ -50,7 +50,7 @@
 
 - [ ] 用真实数据校准各规则阈值（改前先跑模拟命中人数，见 `docs/shared/OPERATIONS.md`）
 - [ ] 用 `eventId` 去重，防 Nightwatch 重发导致重复扣分
-- [ ] 区域封禁的 23 名受害者是否解封（加 `steamWhitelist` **不会**回溯解封）
+- [ ] 区域封禁的 23 名受害者是否解封（加 `steamWhitelist` 现会**自动回溯解封**；不在白名单里的仍需手动 `DELETE /bans/{steamId}`）
 - [ ] `.env` 里补写 `STEAM_API_KEY`（当前可能缺，只影响本地开发）
 
 ### 已知局限

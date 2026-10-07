@@ -142,8 +142,8 @@ npx wrangler tail --config wrangler.cron.jsonc     # cron
 | **进服私聊发了两遍** | `config.ts` `joinEventKinds` | 必须是 `["team"]`。历史 bug：含 `switch` 时一次加载产生两条事件 → 已修 |
 | 卡车播报同一窗口发两遍 | `[notice] truck broadcast ok` 行数 | 一个 10 分钟窗口只能出现 1 行；出现多行说明抢锁被改坏了（必须用 `db.claimFlag`） |
 | 玩家没被踢但业力到 0 | `actions` 表 | `status='pending'` 且 `executed_at` 为空 → NW 登录/封禁调用失败，看 `worker_errors` |
-| **区域误封** | `players.region_allow` | 加 `config.ts` 的 `steamWhitelist` 并发版；⚠️ 白名单**不回溯解封**，需另走 `DELETE /bans/{steamId}` |
-| **等级/私密误封** | `config.ts` | 调 `steamLevelBanMax` / `steamBanPrivateProfile`，或把人加进 `steamWhitelist` 后发版；⚠️ 不回溯解封 |
+| **区域误封** | `players.region_allow` | 加 `config.ts` 的 `steamWhitelist` 并发版 → cron **自动回溯解封**（`steamWhitelistUnban`，每分钟，幂等）；也可手动 `DELETE /bans/{steamId}` |
+| **等级/私密误封** | `config.ts` | 调 `steamLevelBanMax` / `steamBanPrivateProfile`，或把人加进 `steamWhitelist` 后发版（**自动回溯解封**） |
 | 有人绕过区域限制 | Steam 个人资料 | `loccountrycode` 是**自填可选字段**，留空就不处理（已知局限）；但等级/私密判定仍生效 |
 | 暖服奖励没发 | `flags.reserved_grant_day`、`reserved_prev_count`、`reserved_daily_grants`、`reserved_draw_day` | 必须**当天还没发过** 且 **跨越** [20,30)（上一轮 <20 且这轮 ∈[20,30)）；时段 `[10,23)` 北京时间 |
 | 免排卡天数被缩短 | NW 预留位列表 | `POST /reserved-slots` 是覆盖语义 → 必须先 GET 剩余到期再写 `剩余+N`（代码已处理，人工操作要当心） |

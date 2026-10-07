@@ -28,7 +28,8 @@
 | 2 | 拉在线玩家列表 | `rcon.getPlayers` | — | — |
 | 3 | **进服处理**：`team`(Picked) 事件 → 私聊须知（5 条，间隔 15s）、赞助商全服欢迎、暖服期一次性悄悄话 | `join.ts` | — | `flags.join_cursor`（逐条抢锁）/ `join_last_sent` / `warmup_tip_sent` / `welcome_sent` |
 | 3.5 | **自动平衡**：`[clan tag]` 归队 + 超编再平衡 | `balance.ts` | ✅ | `flags.balance_plan` / `balance_last_done` |
-| 3.55 | **Steam 区域限制**：黑名单国家 → 永ban | `region.ts` | — | `players.region_allow` / `actions` / `flags.region_ban_count` |
+| 3.55 | **Steam 账户风险**：区域黑名单 / 等级过低 / 账号私密 → 永ban | `region.ts` | — | `players.region_allow` / `actions` / `flags.region_ban_count` |
+| 3.56 | **白名单回溯解封**：`steamWhitelist` 里被封过的自动解封 | `region.ts` `steamWhitelistUnban` | — | `actions`（`regionban` → `reverted`） |
 | 3.6 | **暖服奖励**：人数从冷爬到暖跨越 [20,30) → 当天首次给前 20 人发免排卡（**节假日/周末 1 日、工作日含调休 2 日**）+ 只对拿卡者公告 + 每天抽奖一次 | `reserved.ts` | — | `flags.reserved_grant_day` / `reserved_prev_count` / `reserved_daily_grants` / `reserved_draw_day` |
 | 3.7 | **卡车规则播报**：每 10 分钟全服广播一次 | `notice.ts` | — | `flags.truck_notice_at`（**原子抢锁**） |
 | 3.8 | **管理员下线提醒**：监测 `adminLeaveWatch` 名单的 `leave` 事件 → 全服播报 | `leave.ts` | — | `flags.leave_cursor`（逐条抢锁） |
@@ -99,8 +100,9 @@ npx wrangler d1 execute wardogs-anticheat --remote --command="UPDATE flags SET v
 | 暖服奖励发卡两次 / 公告两遍 | `flags.reserved_prev_count` 判定跨越后要先抢锁；确认 [../../src/cron/reserved.ts](../../src/cron/reserved.ts) 抢锁写在发卡之前 |
 | 卡车播报同一窗口发两遍 | 必须走 `db.claimFlag` 抢锁；确认 [../../src/cron/notice.ts](../../src/cron/notice.ts) 没被改成「先判断后写」 |
 | 暖服奖励没发 | 看时段是否在 `[10, 23)`（北京时间，23:00 整点停）+ 今天是否已发过（`flags.reserved_grant_day`）+ 是否**跨越** [20,30)（`flags.reserved_prev_count` 是上一轮人数）；`flags.reserved_daily_grants` 记录当天已发名单 |
-| 区域误封 | `players.region_allow`；加白名单要同时改 `config.ts` 的 `steamWhitelist` 并**发版**（不回溯解封） |
-| 等级/私密误封 | `config.ts` 的 `steamLevelBanMax` / `steamBanPrivateProfile`；加白名单同上改 `steamWhitelist` |
+| 区域误封 | `players.region_allow`；加白名单要同时改 `config.ts` 的 `steamWhitelist` 并**发版** → cron 自动回溯解封（`steamWhitelistUnban`），也可手动 `DELETE /bans/{steamId}` |
+| 等级/私密误封 | `config.ts` 的 `steamLevelBanMax` / `steamBanPrivateProfile`；加白名单同上改 `steamWhitelist`（自动回溯解封） |
+| 白名单已加但没解封 | `worker_errors` 里有没有 `whitelist unban … failed`；NW 登录/serverId 是否正常；`actions` 表该 steamId 的 `regionban` 是否仍为 `executed` |
 | 一轮 cron 超时 | 满人时子请求多，看是否有任务没做批量/去重；可临时关掉部分功能（上面的 flag） |
 
 更多排错见 [../shared/OPERATIONS.md](../shared/OPERATIONS.md)。

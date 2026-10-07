@@ -11,7 +11,7 @@
 | [定时播报抢锁](#定时播报抢锁) | `notice.ts` / `db.ts` `claimFlag` |
 | [新对局欢迎](#新对局欢迎只信可信名单) | `welcome.ts` |
 | [地雷硬规则](#地雷硬规则) | `service.ts` `enforceMineBan` |
-| [区域限制](#区域限制黑名单) | `region.ts` |
+| [Steam 账户风险](#steam-账户风险区域--等级--私密) | `region.ts` |
 | [暖服奖励](#暖服奖励免排卡) | `reserved.ts` |
 | [自动平衡](#自动平衡按-clan-tag-归队) | `balance.ts` |
 | [封禁 + 公告](#封禁--公告) | `service.ts` `enforceBan` / `rcon.ts` |
@@ -23,7 +23,7 @@
 - **≥ `CONFIG.serverFullThreshold`（90，含等于）才置 `1`**。
 - 置 `1` 时才做：改名检测（`syncOnlineNames`）、自动平衡。
 - **击杀事件的业力判定也只在 `server_full = 1` 时执行**（非满人只记录数据、不扣业力不封禁）。
-- 与满人**无关**的：地雷硬规则、区域限制、暖服奖励、卡车播报、进服私聊。
+- 与满人**无关**的：地雷硬规则、Steam 账户风险、暖服奖励、卡车播报、进服私聊。
 
 > 非满人不判定是**防误伤**：暖服 / 换图瞬间玩家集中进服，统计会失真。
 
@@ -157,13 +157,18 @@ else {
 - **账号整个私密**（`communityvisibilitystate === 1`，`steamBanPrivateProfile`）→ 永ban；
 - **查不到即放过**：没挂区域 / 等级查不到（`-1`）/ 可见性未知（`0`）→ 一律按无风险处理，保持默认 `region_allow=1`；
 - `steamWhitelist` 里的 steamid **豁免全部三类**：不查 Steam、不封，并复位 `region_allow=1`；
-- **不受满人限制**；三类共用 `queueActionOnce('regionban', persistent=true)` 去重（**任意状态**去重，封一次后不再重复，避免每分钟对同一在线玩家反复封禁；封禁失败删记录下轮重试）；
+- **白名单回溯解封**：`steamWhitelistUnban()` **不依赖在线列表**（被封的玩家根本不在线），从 D1 `actions`
+  反查 `regionban` 的 `executed` 记录，命中白名单就 `DELETE /bans/{steamId}` 解封并标记 `reverted`
+  （幂等，不会每分钟重复解封）。独立于 `region_check` flag，区域检查关掉也照常解封。
+- **不受满人限制**；三类共用 `queueActionOnce('regionban', persistent=true)` 去重（**任意状态**去重，封一次后不再重复，避免每分钟对同一在线玩家反复封禁；`reverted` 例外不挡，移出白名单后能再封；封禁失败删记录下轮重试）；
 - 封禁本身**静默**，每 `regionAnnounceEvery` 个才广播一次 `regionAnnounceTemplate`（只带一个人名）。
   计数存 `flags.region_ban_count`，**广播失败不计数**（下一个人再试）。
 - 运行时可用 flag `region_check='0'` 关闭。
 
 > ⚠️ **已知局限**：`loccountrycode` 是玩家在 Steam 个人资料里**自填**的可选字段 —— **留空即可绕过区域判定**（但等级/私密判定仍生效）。
-> ⚠️ 白名单**不回溯解封**：此前已被封的需另走 `unban`（`DELETE /bans/{steamId}`）。
+> ⚠️ 回溯解封**依赖 NW 面板 `DELETE /bans/{steamId}` 能真正解掉游戏服那边的封禁**：`banWatchEnabled`
+> 等 ban-sync 开关为 `false` 时，面板解封与游戏服 `DefaultBannedPlayerIds` 可能不同步，必要时在面板
+> 用「Unban everywhere」或走游戏服 RCON 再解一次。
 
 ## 暖服奖励（免排卡）
 
@@ -252,15 +257,15 @@ else {
   - 一次性违规（地雷）：`persistent=false`，只看 pending。成功封禁转 executed 后不挡，
     解封后再违规**能再封**。
   - 持续条件（区域，每分钟重判）：`persistent=true`，看任意状态。封一次后不再重复入队，
-    避免每分钟反复封禁；解封后也不会被自动再封。
+    避免每分钟反复封禁；解封后也不会被自动再封（但 `reverted` 例外，见白名单回溯解封）。
 - **封禁失败**：删掉 pending 记录 + 写 `worker_errors`，下一轮/下次事件自动重试。
 
 **理由后缀**：`banPlayer()` 内部统一 `withAppealNote()` 拼成 `<理由> | 申诉请加群`。
 超长时截断规则明细并加 `...`，**保证后缀一定完整保留**（`banReasonMaxLength = 160`）。
 → 所以配置里写理由（如 `regionBanReason` / `mineBanReason`）**不要自己再写「申诉请加群」**。
 
-**解封**：`DELETE /api/servers/{id}/bans/{steamId}`（面板操作）。因为有上面的复位机制，
-解封后玩家是干净的，不会被自动再次封禁。
+**解封**：`DELETE /api/servers/{id}/bans/{steamId}`（面板操作 / `rcon.unban()`）。因为有上面的复位机制，
+解封后玩家是干净的，不会被自动再次封禁。`steamWhitelist` 里的人由 cron 自动回溯解封（见上）。
 
 ## 错误日志
 

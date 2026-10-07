@@ -5,11 +5,12 @@
 // 查不到区域/等级/可见性一律按「无风险」放过（不误封）。
 // 消息策略：默认静默；每 regionAnnounceEvery 个封禁才广播一次 regionAnnounceTemplate
 
-// steamWhitelist 里的 steamid 豁免：不查 Steam、不封禁，并复位 region_allow
+// steamWhitelist 里的 steamid 豁免：不查 Steam、不封禁，并复位 region_allow；
+// steamWhitelistUnban() 另外把**此前已被本检查封过**的白名单玩家回溯解封（从 actions 表反查，不依赖在线列表）
 
 import { CONFIG } from "../shared/config";
 import * as db from "../shared/db";
-import { banPlayer, banAlreadyBanned, broadcast } from "../shared/rcon";
+import { banPlayer, banAlreadyBanned, broadcast, unban } from "../shared/rcon";
 import { getSteamProfiles } from "../shared/steam";
 import type { Env } from "../shared/types";
 import type { PlayerInfo } from "../shared/util";
@@ -45,6 +46,33 @@ async function maybeAnnounce(env: Env, name: string): Promise<void> {
     // 广播失败不计数：把计数退回去（抢不回来就算了，只是下一次公告会早一点）
     await db.claimFlag(env.DB, ANNOUNCE_COUNT_KEY, String(n), String(base));
     return;
+  }
+}
+
+/**
+ * 白名单**回溯解封**：`steamWhitelist` 里的玩家若此前已被本检查（action=`regionban`）封过，
+ * 直接 `DELETE /api/servers/{id}/bans/{steamId}` 解封，并把记录标记 `reverted`（幂等，不再重复解封）。
+ *
+ * - 独立于 regionCheck：不查 Steam、不受 `region_check` flag 影响（即使区域检查关了也要能解封）。
+ * - 需要在**线玩家列表**之外驱动：被封的玩家根本不在线，所以这里从 D1 `actions` 表反查。
+ * - 解封成功（或对方已不在封禁列表 = 404）即标记 reverted；失败写 worker_errors，下轮重试。
+ */
+export async function steamWhitelistUnban(env: Env): Promise<void> {
+  if (!CONFIG.steamWhitelistUnbanEnabled) return;
+  const wl = new Set(CONFIG.steamWhitelist);
+  if (wl.size === 0) return;
+
+  const rows = await db.listExecutedActions(env.DB, "regionban");
+  for (const row of rows) {
+    if (!wl.has(row.steamId)) continue;
+    const r = await unban(env, row.steamId);
+    // 404 = 本来就不在封禁列表里（可能已被人工解封），同样视为完成，避免每分钟空转
+    if (r.ok || r.status === 404) {
+      await db.markActionReverted(env.DB, row.steamId, "regionban");
+      console.log(`[region] whitelist unban ${row.name} (${row.steamId}) -> ${r.status}`);
+    } else {
+      await db.logError(env.DB, "region", `whitelist unban ${row.steamId} failed: ${r.status}`);
+    }
   }
 }
 

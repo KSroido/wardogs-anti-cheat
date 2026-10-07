@@ -54,7 +54,7 @@ src/
   jobs.ts       每分钟 cron 编排
   join.ts       进服处理（私聊须知 + 赞助商广播 + 暖服提示）
   balance.ts    自动平衡（[clan tag] 归队 + 超编再平衡）
-  region.ts     Steam 账户区域限制（黑名单永ban）
+  region.ts     Steam 账户风险（区域/等级/私密 永ban + 白名单回溯解封）
   reserved.ts   暖服奖励（免排卡 + 每日抽奖）
   notice.ts     定时全服播报（卡车规则，原子抢锁）
   welcome.ts    新对局欢迎在线赞助商
@@ -101,7 +101,7 @@ docs/           全部文档 → docs/README.md
 每分钟 cron 调 NW `/status` 拿人数写 D1 `flags.server_full`。**人数 ≥ 90（`serverFullThreshold`，含等于）才开启**：
 
 - **开启时**：击杀事件的业力判定、改名检测、自动平衡。
-- **始终执行**（与满人无关）：地雷硬规则、区域限制、暖服奖励、卡车播报、进服私聊。
+- **始终执行**（与满人无关）：地雷硬规则、Steam 账户风险（含白名单回溯解封）、暖服奖励、卡车播报、进服私聊。
 
 ## HTTP 接口（hook Worker，`https://wardogs.ksroido.art/`）
 

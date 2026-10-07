@@ -9,7 +9,7 @@ import { balancePoll } from "./balance";
 import { joinPoll } from "./join";
 import { leavePoll } from "./leave";
 import { truckNotice } from "./notice";
-import { regionCheck } from "./region";
+import { regionCheck, steamWhitelistUnban } from "./region";
 import { dailyReservedSlots } from "./reserved";
 
 export async function runMinuteJob(env: Env, ctx?: ExecutionContext): Promise<void> {
@@ -42,6 +42,9 @@ export async function runMinuteJob(env: Env, ctx?: ExecutionContext): Promise<vo
 
   // 3.55) Steam 账户区域限制——依赖 list，拿不到就跳过（下一轮重试）
   if (list) await regionCheck(env, list);
+
+  // 3.56) 白名单回溯解封（steamWhitelist 里被封过的自动解封）——不依赖 list，照常
+  await steamWhitelistUnban(env);
 
   // 3.6) 暖服奖励：人数跨越阈值判定 + 更新「上一轮人数」游标——依赖 list，拿不到就跳过
   if (list) await dailyReservedSlots(env, list);

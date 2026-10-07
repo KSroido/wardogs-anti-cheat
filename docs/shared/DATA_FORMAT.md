@@ -170,7 +170,7 @@ Nightwatch 的标签名是 **`TooFar`** 和 **`LongShot`**（同等权重，各�
 
 > `vac_ban_count` = Steam `NumberOfVACBans`，`game_ban_count` = Steam `NumberOfGameBans`（游戏封禁数）。
 > 两者相加就是 `vac_history` 规则的「封禁记录条数」（每条扣 `CONFIG.vacBanUnitAmount`），见 [RULES.md](RULES.md)。
-> `region_allow`：`1` = 区域合规（默认），`0` = 曾被区域限制标记（见 [MECHANISMS.md](MECHANISMS.md#区域限制黑名单)）。
+> `region_allow`：`1` = 区域合规（默认），`0` = 曾被区域限制标记（见 [MECHANISMS.md](MECHANISMS.md#steam-账户风险区域--等级--私密)）。
 
 ### 7.4 player_stats（聚合统计）
 

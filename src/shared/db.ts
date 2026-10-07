@@ -288,6 +288,7 @@ export async function queueKick(
  *   封禁成功后记录转 executed，不再挡；玩家下次再违规能重新入队封禁。
  * - `persistent=true`（用于「持续条件」如区域黑名单，每分钟重判）：查**任意状态**去重。
  *   封禁一次后不再重复入队，避免每分钟反复封禁/刷屏；管理员手动解封后也不会被自动再封。
+ *   例外：`status='reverted'`（白名单回溯解封掉的）**不挡**，这样把玩家移出白名单后仍能再次封禁。
  *
  * 用单条 `INSERT ... SELECT ... WHERE NOT EXISTS` 保证原子（旧的 SELECT-then-INSERT 有并发竞态）。
  */
@@ -300,7 +301,7 @@ export async function queueActionOnce(
   persistent = false
 ): Promise<boolean> {
   const guard = persistent
-    ? `steam_id = ? AND action = ?`
+    ? `steam_id = ? AND action = ? AND status <> 'reverted'`
     : `steam_id = ? AND action = ? AND status = 'pending'`;
   const r = await d1
     .prepare(
@@ -491,6 +492,46 @@ export async function listActions(d1: D1Database, limit = 100): Promise<unknown[
     .bind(limit)
     .all();
   return r.results ?? [];
+}
+
+/**
+ * 取「某 action 已成功执行」的记录（distinct steamId），用于**白名单回溯解封**。
+ * 只认 `status='executed'` —— `reverted`（已回溯解封）不再返回，保证幂等。
+ */
+export async function listExecutedActions(
+  d1: D1Database,
+  action: string
+): Promise<{ steamId: string; name: string; reason: string; at: string }[]> {
+  const r = await d1
+    .prepare(
+      `SELECT steam_id, name, reason, executed_at FROM actions
+       WHERE action = ? AND status = 'executed' AND steam_id IS NOT NULL
+       ORDER BY id DESC`
+    )
+    .bind(action)
+    .all();
+  const seen = new Set<string>();
+  const out: { steamId: string; name: string; reason: string; at: string }[] = [];
+  for (const row of r.results ?? []) {
+    const o = row as Record<string, unknown>;
+    const id = String(o.steam_id ?? "");
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    out.push({ steamId: id, name: String(o.name ?? ""), reason: String(o.reason ?? ""), at: String(o.executed_at ?? "") });
+  }
+  return out;
+}
+
+/**
+ * 白名单回溯解封成功后标记：`executed` → `reverted`。
+ * 保留审计（名字/理由/原 executed_at 都在），同时让 listExecutedActions 不再返回它，
+ * 避免每分钟重复调用解封接口。
+ */
+export async function markActionReverted(d1: D1Database, steamId: string, action: string): Promise<void> {
+  await d1
+    .prepare(`UPDATE actions SET status = 'reverted' WHERE steam_id = ? AND action = ? AND status = 'executed'`)
+    .bind(steamId, action)
+    .run();
 }
 
 /** 诊断用：本 Worker **已成功执行**的封禁（distinct steamId + 理由），用来跟 NW 面板 bans 列表对账 */

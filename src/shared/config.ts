@@ -176,6 +176,11 @@ export const CONFIG = {
   /** Steam 风险专用白名单：这些 steamid 豁免全部风险判定（区域/等级/私密）（与业力白名单 whitelist 无关） */
   steamWhitelist: ["76561199712405026", "76561199549990732", "76561198381807484","76561198322901040","76561199026665218"],
   /**
+   * 白名单**回溯解封**：`steamWhitelist` 里的玩家若此前已被本检查（`regionban`）封过，
+   * cron 每分钟自动 `DELETE /bans/{steamId}` 解封一次（幂等，已解封的标记 `reverted` 不再重复）。
+   */
+  steamWhitelistUnbanEnabled: true,
+  /**
    * Steam 等级封禁上限：`level <= steamLevelBanMax` 直接永ban。
    * 0 级/1 级新号（含查不到等级=跳过，不封）。设为负数即关闭等级判定。
    */
