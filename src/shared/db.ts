@@ -445,6 +445,8 @@ export async function syncWhitelistKarma(d1: D1Database): Promise<void> {
  * - karma 恢复到初始值（白名单 150 / 普通 100）—— 否则残留 0 业力会让玩家一有击杀就被再封
  * - 清空本局已扣规则、本局统计、改名记录 —— 否则残留的击杀/K-D/爆头率/改名次数会立刻再次命中规则、再次封禁
  * 这样解封后玩家是「干净」的：不再违规就不会再被封；若重新作弊会从零开始重新判定。
+ *
+ * 两处调用：① 每个封禁入口封禁成功后；② 解封路径（`steamWhitelistUnban`）成功解封后 —— 双向都保证干净。
  */
 export async function resetPlayerAfterBan(d1: D1Database, steamId: string): Promise<void> {
   await d1

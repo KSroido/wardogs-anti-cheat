@@ -55,7 +55,8 @@ async function maybeAnnounce(env: Env, name: string): Promise<void> {
  *
  * - 独立于 regionCheck：不查 Steam、不受 `region_check` flag 影响（即使区域检查关了也要能解封）。
  * - 需要在**线玩家列表**之外驱动：被封的玩家根本不在线，所以这里从 D1 `actions` 表反查。
- * - 解封成功（或对方已不在封禁列表 = 404）即标记 reverted；失败写 worker_errors，下轮重试。
+ * - 解封成功（或对方已不在封禁列表 = 404）即标记 reverted，并**复位玩家数据**
+ *   （`resetPlayerAfterBan` + `region_allow=1`）；失败写 worker_errors，下轮重试。
  */
 export async function steamWhitelistUnban(env: Env): Promise<void> {
   if (!CONFIG.steamWhitelistUnbanEnabled) return;
@@ -69,6 +70,10 @@ export async function steamWhitelistUnban(env: Env): Promise<void> {
     // 404 = 本来就不在封禁列表里（可能已被人工解封），同样视为完成，避免每分钟空转
     if (r.ok || r.status === 404) {
       await db.markActionReverted(env.DB, row.steamId, "regionban");
+      // 解封后复位玩家数据（业力回初始值、清 fired_rules/本局统计/改名记录、region_allow 复位），
+      // 保证解封后是「干净」的，不会因残留的 karma=0/旧统计再次命中规则被自动二次封禁。
+      await db.resetPlayerAfterBan(env.DB, row.steamId);
+      await db.setRegionAllow(env.DB, row.steamId, true);
       console.log(`[region] whitelist unban ${row.name} (${row.steamId}) -> ${r.status}`);
     } else {
       await db.logError(env.DB, "region", `whitelist unban ${row.steamId} failed: ${r.status}`);
