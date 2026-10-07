@@ -1,6 +1,6 @@
 name: Deploy
 
-# push 到 main → 自动：类型检查 → D1 迁移 → 依次部署两个 Worker → 同步 cron 密钥 → 部署后验证
+# push 到 main → 自动：类型检查 → D1 迁移 → 依次部署两个 Worker → 同步两个 Worker 的密钥 → 部署后验证
 #
 #   wardogs-anticheat      (src/hook/index.ts  → wrangler.jsonc)      接收 Nightwatch 击杀转发
 #   wardogs-anticheat-cron (src/cron/cron.ts   → wrangler.cron.jsonc) 每分钟 cron
@@ -171,11 +171,58 @@ jobs:
           NW_PASS: ${{ secrets.NIGHTWATCH_PASSWORD }}
           STEAM_KEY: ${{ secrets.STEAM_API_KEY }}
 
+  # ---------- 4b. 同步 hook Worker 的密钥 ----------
+  # 同上：secret 不跨 Worker 继承。hook 也要 NIGHTWATCH_*（封禁/公告/拉名单）、STEAM_API_KEY
+  # （VAC 规则 + Steam 等级/区域 + /friends 好友列表）。GitHub Secrets 没配的跳过（不覆盖线上）。
+  sync-hook-secrets:
+    name: Sync hook secrets
+    needs: deploy-hook
+    if: github.event_name != 'workflow_dispatch' || inputs.target != 'cron'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: Sync NIGHTWATCH_USERNAME / NIGHTWATCH_PASSWORD / STEAM_API_KEY (hook)
+        run: |
+          set +e
+          fail=0
+          sync() {
+            name="$1"; value="$2"
+            if [ -z "$value" ]; then
+              echo "::notice title=secret skipped::GitHub Secret '$name' 未配置，跳过（不会覆盖线上值）"
+              return 0
+            fi
+            printf '%s' "$value" | npx wrangler secret put "$name"
+            if [ $? -ne 0 ]; then
+              echo "::error title=secret failed::写入 hook Worker 的 $name 失败"
+              fail=1
+            else
+              echo "::notice title=secret ok::已写入 hook Worker 的 $name"
+            fi
+          }
+          sync NIGHTWATCH_USERNAME "$NW_USER"
+          sync NIGHTWATCH_PASSWORD "$NW_PASS"
+          sync STEAM_API_KEY      "$STEAM_KEY"
+          exit $fail
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          NW_USER: ${{ secrets.NIGHTWATCH_USERNAME }}
+          NW_PASS: ${{ secrets.NIGHTWATCH_PASSWORD }}
+          STEAM_KEY: ${{ secrets.STEAM_API_KEY }}
+
   # ---------- 5. 部署后验证 ----------
   # hook：健康检查 + 最近错误
   verify-hook:
     name: Verify hook
-    needs: deploy-hook
+    needs: [deploy-hook, sync-hook-secrets]
     if: github.event_name != 'workflow_dispatch' || inputs.verify
     runs-on: ubuntu-latest
     timeout-minutes: 15

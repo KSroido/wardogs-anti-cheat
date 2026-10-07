@@ -35,6 +35,7 @@ git push
 | 3 | **Deploy hook** | `npx wrangler deploy` → `wardogs-anticheat` | cron 照常部署 |
 | 4 | **Deploy cron** | `npx wrangler deploy --config wrangler.cron.jsonc` → `wardogs-anticheat-cron` | hook 已上线，cron 是旧版 |
 | 5 | **Sync cron secrets** | 把 GitHub Secrets 里的 `NIGHTWATCH_USERNAME` / `NIGHTWATCH_PASSWORD` / `STEAM_API_KEY` 写进 **cron Worker**（没配的跳过，**不会用空值覆盖线上**） | cron 可能因缺密钥整轮跳过 |
+| 5b | **Sync hook secrets** | 同样把这三个密钥写进 **hook Worker**（cron 与 hook 的 secret 不共享） | hook 的 VAC 规则 / Steam 等级·区域 / `/friends` 失效 |
 | 6 | **Verify hook / Verify cron** | hook 健康检查；cron 心跳（`flags.server_full` 必须 3 分钟内刷新）+ 双方最近 15 分钟 `worker_errors` 必须为空 | 部署已生效，但 Action 标红 ⚠️ **需要人工确认**（见「部署后验证」） |
 
 其他设计点：
@@ -48,7 +49,7 @@ git push
 
 | 输入 | 取值 | 说明 |
 | --- | --- | --- |
-| `target` | `both`（默认）/ `hook` / `cron` | 只部署其中一个 Worker。单独部署 hook 时**不会**同步 cron 密钥、也不会验 cron 心跳 |
+| `target` | `both`（默认）/ `hook` / `cron` | 只部署其中一个 Worker。单独部署 hook 时**不会**同步 cron 密钥、也不会验 cron 心跳；单独部署 cron 时不会同步 hook 密钥 |
 | `verify` | `true`（默认）/ `false` | 是否跑部署后验证 |
 
 ```powershell
@@ -161,10 +162,10 @@ $gh = "C:\Program Files\GitHub CLI\gh.exe"
 | 名称 | hook Worker | cron Worker | 作用 |
 | --- | --- | --- | --- |
 | `FORWARD_TOKEN` | ✅ 手动设一次 | — | 校验 Nightwatch 转发（`Authorization: Bearer`） |
-| `NIGHTWATCH_USERNAME` | ✅ 手动设一次 | ✅ **CI 自动同步** | Nightwatch 工作台登录（封禁/公告/换队/预留位） |
-| `NIGHTWATCH_PASSWORD` | ✅ 手动设一次 | ✅ **CI 自动同步** | 同上 |
-| `STEAM_API_KEY` | ✅ 手动设一次 | ✅ **CI 自动同步** | Steam VAC 查询（hook）+ 区域查询（cron） |
-| `ADMIN_TOKEN` | 可选 | — | 后台查询接口鉴权（不配则查询接口开放） |
+| `NIGHTWATCH_USERNAME` | ✅ **CI 自动同步** | ✅ **CI 自动同步** | Nightwatch 工作台登录（封禁/公告/换队/预留位/拉在线名单） |
+| `NIGHTWATCH_PASSWORD` | ✅ **CI 自动同步** | ✅ **CI 自动同步** | 同上 |
+| `STEAM_API_KEY` | ✅ **CI 自动同步** | ✅ **CI 自动同步** | Steam 查询：VAC（hook）+ 区域/等级/好友列表 + `/friends`（hook） |
+| `ADMIN_TOKEN` | 可选 | — | 后台查询接口 / `/friends` 鉴权（不配则开放） |
 | `NOTIFY_WEBHOOK` | 可选 | — | 封禁通知 webhook |
 
 ```bash

@@ -135,7 +135,7 @@ docs/           全部文档 → docs/README.md
 
 ## 部署
 
-推 `main` 即自动部署（GitHub Actions）：类型检查 → D1 迁移 → 部署两个 Worker → 同步 cron 密钥 → 部署后验证。
+推 `main` 即自动部署（GitHub Actions）：类型检查 → D1 迁移 → 部署两个 Worker → 同步两个 Worker 的密钥 → 部署后验证。
 纯文档改动不触发部署。
 
 ```powershell

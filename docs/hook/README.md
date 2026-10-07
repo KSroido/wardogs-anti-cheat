@@ -58,7 +58,7 @@ npx wrangler secret put NIGHTWATCH_PASSWORD
 npx wrangler secret put STEAM_API_KEY
 ```
 
-> CI（`deploy.yml`）的「同步密钥」步骤**只会写 cron Worker**，hook Worker 的密钥靠上面手动设置一次即可（`wrangler deploy` 不会删除已存在的 secret）。
+> CI（`deploy.yml`）的「Sync hook secrets」步骤会把 `NIGHTWATCH_USERNAME` / `NIGHTWATCH_PASSWORD` / `STEAM_API_KEY` 自动写进 hook Worker（GitHub Secrets 没配的跳过）；**`FORWARD_TOKEN` / `ADMIN_TOKEN` 仍需手动 `wrangler secret put` 一次**（`wrangler deploy` 不会删除已存在的 secret）。
 
 ## 排错
 

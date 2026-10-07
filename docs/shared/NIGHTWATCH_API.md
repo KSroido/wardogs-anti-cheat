@@ -153,7 +153,7 @@ NW 可能直接返回成功而不新建记录。所以判断「封禁到底存�
 | `NIGHTWATCH_PASSWORD` | Nightwatch 工作台密码 |
 
 两者存在 Cloudflare Worker secret 里（`wrangler secret put`，**两个 Worker 都要设**，
-cron Worker 由 CI 自动同步 —— 见 [DEPLOY.md](DEPLOY.md#2-worker-运行时密钥wrangler-secret-put不跨-worker-继承)）。
+两个 Worker 现均由 CI 自动同步 —— 见 [DEPLOY.md](DEPLOY.md#2-worker-运行时密钥wrangler-secret-put不跨-worker-继承)）。
 
 | 名称 | 说明 |
 | --- | --- |
