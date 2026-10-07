@@ -553,6 +553,10 @@ jobs:
           curl -s -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
             "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/wardogs-anticheat-cron/schedules" | head -c 1200
           echo
+          echo "=== CF API: switch secrets（只列名字）==="
+          curl -s -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/wardogs-anticheat-switch/secrets" | head -c 1200
+          echo
       - name: 心跳（switch_heartbeat 必须 3 分钟内刷新）
         run: |
           set +e

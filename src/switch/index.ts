@@ -14,8 +14,18 @@ import * as db from "../shared/db";
 import type { Env } from "../shared/types";
 import { switchGuard } from "./guard";
 
+/** 心跳 flag：每轮（无论功能开关/密钥是否就绪）都写，CI 的 Verify switch 用它确认这个 Worker 在跑 */
+const HEARTBEAT_KEY = "switch_heartbeat";
+
 export default {
   async scheduled(_event: ScheduledController, env: Env, _ctx: ExecutionContext): Promise<void> {
+    // 心跳放最前面：证明「cron 确实触发了」，与 NW 密钥是否配好无关
+    try {
+      await db.setFlag(env.DB, HEARTBEAT_KEY, String(Date.now()));
+    } catch (e) {
+      console.log(`[switch] heartbeat failed: ${String((e as Error).message ?? e)}`);
+    }
+
     // 密钥未配置 → 明确提示并跳过本轮（不每分钟刷失败请求）
     if (!env.NIGHTWATCH_USERNAME || !env.NIGHTWATCH_PASSWORD) {
       console.log(
