@@ -10,6 +10,7 @@
     "deploy": "wrangler deploy",
     "deploy:cron": "wrangler deploy --config wrangler.cron.jsonc",
     "deploy:friends": "wrangler deploy --config wrangler.friends.jsonc",
+    "deploy:switch": "wrangler deploy --config wrangler.switch.jsonc",
     "typecheck": "tsc --noEmit",
     "db:create": "wrangler d1 create wardogs-anticheat",
     "db:init": "wrangler d1 execute wardogs-anticheat --remote --file=./schema.sql",

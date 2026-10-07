@@ -15,6 +15,7 @@
 | [暖服奖励](#暖服奖励免排卡) | `reserved.ts` |
 | [自动平衡](#自动平衡按-clan-tag-归队) | `balance.ts` |
 | [封禁 + 公告](#封禁--公告) | `service.ts` `enforceBan` / `rcon.ts` |
+| [换边守卫](#换边守卫自动换回) | `switch/guard.ts` |
 
 ## 满人开关（`server_full`）
 
@@ -277,3 +278,20 @@ else {
 ⚠️ `at` 列存的是 `nowIso()` 的 ISO 串（`2026-10-05T08:01:28.961Z`，中间是字母 `T`）。
 按时间过滤**必须两边都过 `datetime()`**（`WHERE datetime(at) >= datetime('now','-1 hour')`），
 只归一化右边的话是纯字符串比较，`'T' > ' '` 会把所有历史错误都当成刚发生的。
+
+## 换边守卫（自动换回）
+
+独立 Worker 4（`src/switch/`）每分钟拉 `GET /api/server-log?kind=switch&take=100`，把**玩家自己换的边**换回原队。
+
+**怎么区分「玩家自己换的」和「管理员/自动平衡换的」**（实测 2026-10-08）：
+玩家自己换边 → `cause:null, actor:null`；管理员手动换队 / 自动平衡 → `cause:"staff"` 且带 `actor`（如 `nar`/`KATIO`/`ksroido`）。
+→ 所以规则是 **`cause=staff` 或 `actor` 有值就跳过**。
+
+- **为什么连 `actor` 一起判**：我们自己调用的 `changeFaction` 也会在日志里产生一条 `switch` 事件。
+  如果这条事件被判成「玩家自己换的」，就会「我换回 A → 日志说我换成 A → 我再换回 B → …」**无限拉锯**。
+  靠 `staff`/`actor` 排除掉自己的换回是主防线；`switchGuardRevertCooldownSeconds`（120s 同人冷却）是**安全网**。
+- **游标 `switch_cursor` 逐条原子推进**（同 `join.ts`/`leave.ts`）：重叠的两轮 cron 只有一个能处理同一批事件；
+  **首次运行只落游标、不回补历史**（避免上线瞬间把历史换边全刷一遍）。
+- **豁免**：`whitelist`(Kinja) / `steamWhitelist` / `vipList` 不换回。
+- **单轮上限** `switchGuardMaxPerRun`：超出的**不推进游标**，留到下一分钟继续（不丢）。
+- **粒度**：Cloudflare cron 最小 1 分钟 → 换边后最多约 60 秒才被换回。

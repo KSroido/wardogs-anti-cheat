@@ -1,0 +1,214 @@
+// 换边守卫：监测 server-log 的 `switch` 事件（**玩家自己**换边），自动调用 changeFaction 换回 previousFaction，
+// 并私聊对方 `switchGuardNotice`（默认「禁止换边」）。
+//
+// 跳过：
+//   - `cause=staff` 或带 `actor` 的（管理员手动换队 / 自动平衡 / **我们自己的换回**）——避免和自动平衡打架、也避免自己换回自己造成死循环；
+//   - 白名单（Kinja `whitelist`）/ Steam 风险白名单（`steamWhitelist`）/ VIP（`vipList`）；
+//   - 没有 `previousFaction`、或 `previousFaction === faction` 的。
+//
+// 去重/并发（与 join.ts / leave.ts 同款）：游标 flags.switch_cursor **逐条原子推进** + 事件 id 精确去重，
+// 首次运行只落游标、不回补历史；重叠的两轮 cron 只有一个能处理同一批事件。
+//
+// ⚠️ cron 最小粒度 1 分钟 → 玩家换边后最多约 60 秒才被换回。
+
+import { CONFIG } from "../shared/config";
+import * as db from "../shared/db";
+import { changeFaction, getServerLog, whisper } from "../shared/rcon";
+import type { Env } from "../shared/types";
+
+interface SwitchEvent {
+  id: string;
+  at: string;
+  steamId: string;
+  playerName: string;
+  /** 换边后的队 */
+  faction: string;
+  /** 换边前的队（= 要换回的队） */
+  previousFaction: string;
+  /** 事件原因：`staff` = 管理员/自动平衡（含我们自己的换回）发起 */
+  cause: string;
+  /** 发起人：管理员/自动平衡换队时有值（如 ksroido），玩家自己换边为空 */
+  actor: string;
+}
+
+interface Cursor {
+  id: string;
+  at: string;
+}
+
+const CURSOR_KEY = "switch_cursor";
+/** 心跳：每轮都写，CI 用它确认这个 Worker 活着（即使功能被关也写） */
+const HEARTBEAT_KEY = "switch_heartbeat";
+/** 每个 steamId 上次「换回」时间（毫秒），安全网冷却用 */
+const LAST_REVERT_KEY = "switch_last_revert";
+
+function str(v: unknown): string {
+  if (typeof v === "string") return v;
+  return v == null ? "" : String(v);
+}
+
+/** 解析 server-log 里 kind=switch 的事件（按时间升序、同 id 去重）。返回 null = 响应不可信。 */
+function extractSwitchEvents(data: unknown): SwitchEvent[] | null {
+  if (data == null || typeof data !== "object") return null;
+  const o = data as Record<string, unknown>;
+  const items = o.items ?? o.Items;
+  if (!Array.isArray(items)) return null;
+
+  const out: SwitchEvent[] = [];
+  const seen = new Set<string>();
+  for (const raw of items) {
+    if (raw == null || typeof raw !== "object") continue;
+    const it = raw as Record<string, unknown>;
+    if (str(it.kind ?? it.Kind).toLowerCase() !== "switch") continue;
+    const steamId = str(it.steamId ?? it.SteamId);
+    const at = str(it.at ?? it.At);
+    if (!steamId || !at) continue;
+    const id = str(it.id ?? it.Id);
+    if (id) {
+      if (seen.has(id)) continue;
+      seen.add(id);
+    }
+    out.push({
+      id,
+      at,
+      steamId,
+      playerName: str(it.playerName ?? it.PlayerName),
+      faction: str(it.faction ?? it.Faction),
+      previousFaction: str(it.previousFaction ?? it.PreviousFaction),
+      cause: str(it.cause ?? it.Cause),
+      actor: str(it.actor ?? it.Actor)
+    });
+  }
+  out.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+  return out;
+}
+
+/** 兼容旧格式：cursor 可能是纯 at 字符串或 {id,at} JSON。 */
+function parseCursor(raw: string | null): Cursor | null {
+  if (!raw) return null;
+  if (raw.trim().startsWith("{")) {
+    try {
+      const o = JSON.parse(raw) as Record<string, unknown>;
+      const at = str(o.at);
+      if (!at) return null;
+      return { id: str(o.id), at };
+    } catch {
+      return null;
+    }
+  }
+  return { id: "", at: raw };
+}
+
+/** 解析冷却表 { steamId: 毫秒 } */
+function parseSent(raw: string | null): Record<string, number> {
+  if (!raw) return {};
+  try {
+    const v = JSON.parse(raw) as unknown;
+    return v && typeof v === "object" ? (v as Record<string, number>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function cursorTime(c: Cursor): number {
+  const t = Date.parse(c.at);
+  return Number.isFinite(t) ? t : 0;
+}
+
+/** 白名单（Kinja）/ Steam 风险白名单 / VIP：不换回 */
+function exempt(steamId: string): boolean {
+  return (
+    CONFIG.whitelist.includes(steamId) ||
+    CONFIG.steamWhitelist.includes(steamId) ||
+    CONFIG.vipList.includes(steamId)
+  );
+}
+
+/** 每分钟调用：把**新的**玩家自己换边事件换回 previousFaction。 */
+export async function switchGuard(env: Env): Promise<void> {
+  // 心跳：即使功能被关也写，CI 用它确认 Worker 在跑
+  await db.setFlag(env.DB, HEARTBEAT_KEY, String(Date.now()));
+
+  if (!CONFIG.switchGuardEnabled) return;
+  if ((await db.getFlag(env.DB, "switch_guard")) === "0") return;
+
+  const res = await getServerLog(env, { kind: "switch", take: 100 });
+  if (!res.ok) return; // 响应不可信 → 不动游标，下轮重试
+  const events = extractSwitchEvents(res.data);
+  if (!events) return;
+  if (events.length === 0) return;
+
+  const newest = events[events.length - 1];
+  const cursorRaw = await db.getFlag(env.DB, CURSOR_KEY);
+  const cursor = parseCursor(cursorRaw);
+  if (!cursorRaw || !cursor) {
+    // 首次运行：只落游标、不回补历史（避免上线瞬间把历史换边全刷一遍）
+    const seed = JSON.stringify({ id: newest.id, at: newest.at });
+    // initFlag 只在行不存在时写入；老版脏数据解析不出时退回无条件写
+    if (!(await db.initFlag(env.DB, CURSOR_KEY, seed))) await db.setFlag(env.DB, CURSOR_KEY, seed);
+    return;
+  }
+
+  const newestT = Date.parse(newest.at);
+  const cursorT = cursorTime(cursor);
+  // ① 事件 id 精确去重：最新事件就是上轮处理过的那条 → 无新事件
+  if (newest.id && cursor.id && newest.id === cursor.id) return;
+  // ② 时间兜底
+  if (Number.isFinite(newestT) && newestT <= cursorT) return;
+
+  // 找出「比游标更新」的起点：优先用 id 定位，找不到再按时间挑
+  let start: number;
+  const cursorIdx = cursor.id ? events.findIndex((e) => e.id === cursor.id) : -1;
+  if (cursorIdx >= 0) {
+    start = cursorIdx + 1;
+  } else {
+    const idx = events.findIndex((e) => Date.parse(e.at) > cursorT);
+    start = idx >= 0 ? idx : events.length;
+  }
+
+  const now = Date.now();
+  const cooldownMs = Math.max(0, CONFIG.switchGuardRevertCooldownSeconds) * 1000;
+  const cap = Math.max(0, Math.floor(CONFIG.switchGuardMaxPerRun));
+  const msg = CONFIG.switchGuardNotice.trim();
+  const last = parseSent(await db.getFlag(env.DB, LAST_REVERT_KEY));
+  let dirty = false;
+  let moved = 0;
+
+  // 游标**逐条原子推进**：处理一条之前先把 flag 从「本轮读到的值」改成「这条事件」，抢到才处理。
+  let owned: string = cursorRaw;
+  for (let i = start; i < events.length; i++) {
+    const e = events[i];
+    if (cap > 0 && moved >= cap) break; // 超单轮上限：本轮到此，剩余下轮继续（不推进游标）
+
+    const value = JSON.stringify({ id: e.id, at: e.at });
+    if (!(await db.claimOrInit(env.DB, CURSOR_KEY, owned, value))) break; // 丢锁 → 另一轮在处理同一批
+    owned = value;
+
+    // 管理员 / 自动平衡 / **我们自己的换回**：不处理（否则死循环）
+    if (e.cause.toLowerCase() === "staff" || e.actor) continue;
+    // 白名单 / VIP：不处理
+    if (exempt(e.steamId)) continue;
+    // 没有可换回的队，或本来就等于当前队
+    if (!e.previousFaction || e.previousFaction === e.faction) continue;
+    // 安全网冷却：同一玩家短时间内不重复换回
+    if (cooldownMs > 0 && now - (last[e.steamId] ?? 0) < cooldownMs) continue;
+
+    const r = await changeFaction(env, e.steamId, e.previousFaction);
+    if (r.ok) {
+      moved++;
+      last[e.steamId] = now;
+      dirty = true;
+      console.log(`[switch] revert ${e.playerName} (${e.steamId}) ${e.faction}->${e.previousFaction}`);
+      if (msg) {
+        const w = await whisper(env, e.steamId, msg);
+        // 私聊只是提醒，失败仅记日志（不写 worker_errors：玩家可能已下线，这属于常态）
+        if (!w.ok) console.log(`[switch] notice ${e.steamId} failed: ${w.status}`);
+      }
+    } else {
+      await db.logError(env.DB, "switch", `revert ${e.steamId} -> ${e.previousFaction} failed: ${r.status}`);
+    }
+  }
+
+  if (dirty) await db.setFlag(env.DB, LAST_REVERT_KEY, JSON.stringify(last));
+  if (moved > 0) console.log(`[switch] reverted ${moved} player(s)`);
+}

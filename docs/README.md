@@ -1,6 +1,6 @@
 ﻿# 文档索引
 
-本项目有**三个独立的 Cloudflare Worker**，文档按「哪个 Worker」和「共用的东西」分文件夹。
+本项目有**四个独立的 Cloudflare Worker**，文档按「哪个 Worker」和「共用的东西」分文件夹。
 
 ```
 docs/
@@ -8,6 +8,7 @@ docs/
   hook/README.md          ← 【Worker 1】转发 Worker：接收 Nightwatch 击杀事件
   cron/README.md          ← 【Worker 2】定时 Worker：每分钟轮询任务
   friends/README.md       ← 【Worker 3】好友排查 Worker：/friends 页面
+  switch/README.md        ← 【Worker 4】换边守卫 Worker：检测换边并换回
   shared/
     CONFIG.md             ← config.ts 全量配置表（改阈值/文案/名单看这里）
     RULES.md              ← 判定规则系统（业力模型、新增规则）
@@ -18,18 +19,20 @@ docs/
     NIGHTWATCH_API.md     ← Nightwatch 工作台 API（封禁/公告/玩家/日志）
 ```
 
-## 三个 Worker 一览
+## 四个 Worker 一览
 
 | Worker | 入口 / 配置 | 文档 | 部署命令 |
 | --- | --- | --- | --- |
 | `wardogs-anticheat`（hook） | `src/hook/index.ts` / `wrangler.jsonc` | [hook/README.md](hook/README.md) | `npm run deploy` |
 | `wardogs-anticheat-cron`（cron） | `src/cron/cron.ts` / `wrangler.cron.jsonc` | [cron/README.md](cron/README.md) | `npm run deploy:cron` |
 | `wardogs-anticheat-friends`（friends） | `src/friends/index.ts` / `wrangler.friends.jsonc` | [friends/README.md](friends/README.md) | `npm run deploy:friends` |
+| `wardogs-anticheat-switch`（switch） | `src/switch/index.ts` / `wrangler.switch.jsonc` | [switch/README.md](switch/README.md) | `npm run deploy:switch` |
 
 - **hook**：Nightwatch 主动 POST 击杀事件进来 → 落库 → 判定业力 → 封禁/公告。**来一条立刻处理，绝不能丢**。
 - **cron**：Cloudflare 每分钟触发一次 → 改名检测 / 进服私聊 / 赞助商广播 / 自动平衡 / Steam 风险检查 / 暖服奖励 / 卡车播报 / 饭点提醒。**耗时、子请求多**。
 - **friends**：`GET /friends`（Route `wardogs.ksroido.art/friends*`）→ 部队好友排查 HTML 页。**慢查询、子请求多**，所以也和 hook 分开。
-- 三者**共用**同一套业务模块（`config/db/rcon/rules/...`）和**同一个 D1 库**。
+- **switch**：每分钟检测玩家自己换边 → 自动换回 + 私聊「禁止换边」。职责单一，独立跑不被主 cron 拖慢。
+- 四者**共用**同一套业务模块（`config/db/rcon/rules/...`）和**同一个 D1 库**。
 - 日常开发改动几乎都会**同时影响多个 Worker**，CI 会全部部署。
 
 > 拆分理由与踩坑：见 [cron/README.md](cron/README.md) 的「为什么拆成两个」。
@@ -51,6 +54,9 @@ docs/
         ┌───────────────────────────────────────────────┐
         │  wardogs-anticheat-cron     每分钟：状态/改名/进服/平衡/区域/暖服/播报
         │  cron `*/1 * * * *`        （无公开路由，只跑 scheduled 事件）
+        ├───────────────────────────────────────────────┤
+        │  wardogs-anticheat-switch   每分钟：玩家自己换边 → 换回 + 私聊
+        │  cron `*/1 * * * *`        （无公开路由）
         └───────────────────────────────────────────────┘
 ```
 
@@ -77,5 +83,5 @@ docs/
 本地 npx tsc --noEmit  →  git commit  →  git pull --rebase  →  git push
 ```
 
-推上 GitHub 后 **GitHub Actions 自动部署三个 Worker**，不需要手动 `wrangler deploy`。
+推上 GitHub 后 **GitHub Actions 自动部署四个 Worker**，不需要手动 `wrangler deploy`。
 **不允许只改本地不推 GitHub。** 完整清单见 [shared/DEPLOY.md](shared/DEPLOY.md)。

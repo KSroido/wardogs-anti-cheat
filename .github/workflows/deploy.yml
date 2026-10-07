@@ -1,12 +1,13 @@
 name: Deploy
 
-# push 到 main → 自动：类型检查 → D1 迁移 → 依次部署三个 Worker → 同步各 Worker 的密钥 → 部署后验证
+# push 到 main → 自动：类型检查 → D1 迁移 → 依次部署四个 Worker → 同步各 Worker 的密钥 → 部署后验证
 #
 #   wardogs-anticheat         (src/hook/index.ts    → wrangler.jsonc)         接收 Nightwatch 击杀转发
-#   wardogs-anticheat-cron    (src/cron/cron.ts     → wrangler.cron.jsonc)    每分钟 cron
+#   wardogs-anticheat-cron    (src/cron/cron.ts     → wrangler.cron.jsonc)    每分钟 cron（改名/进服/平衡/风险检查/暖服/播报）
 #   wardogs-anticheat-friends (src/friends/index.ts → wrangler.friends.jsonc) /friends 好友排查（Route）
+#   wardogs-anticheat-switch  (src/switch/index.ts  → wrangler.switch.jsonc)  每分钟检测玩家自己换边并自动换回
 #
-# 三个 Worker 共用同一个 D1。部署/文档详见 docs/shared/DEPLOY.md。
+# 四个 Worker 共用同一个 D1。部署/文档详见 docs/shared/DEPLOY.md。
 on:
   push:
     branches: [main]
@@ -20,7 +21,7 @@ on:
       target:
         description: "部署哪个 Worker"
         type: choice
-        options: [both, hook, cron, friends]
+        options: [both, hook, cron, friends, switch]
         default: both
       verify:
         description: "部署后跑健康验证（hook 健康检查 + cron 心跳 + 错误日志）"
@@ -85,7 +86,7 @@ jobs:
   deploy-hook:
     name: Deploy hook (wardogs-anticheat)
     needs: migrate
-    if: github.event_name != 'workflow_dispatch' || (inputs.target != 'cron' && inputs.target != 'friends')
+    if: github.event_name != 'workflow_dispatch' || (inputs.target != 'cron' && inputs.target != 'friends' && inputs.target != 'switch')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -107,7 +108,7 @@ jobs:
   deploy-cron:
     name: Deploy cron (wardogs-anticheat-cron)
     needs: migrate
-    if: github.event_name != 'workflow_dispatch' || (inputs.target != 'hook' && inputs.target != 'friends')
+    if: github.event_name != 'workflow_dispatch' || (inputs.target != 'hook' && inputs.target != 'friends' && inputs.target != 'switch')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -130,7 +131,7 @@ jobs:
   deploy-friends:
     name: Deploy friends (wardogs-anticheat-friends)
     needs: migrate
-    if: github.event_name != 'workflow_dispatch' || (inputs.target != 'hook' && inputs.target != 'cron')
+    if: github.event_name != 'workflow_dispatch' || (inputs.target != 'hook' && inputs.target != 'cron' && inputs.target != 'switch')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -148,13 +149,36 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
+  # ---------- 3d. 部署 switch Worker ----------
+  # 独立第四个 Worker：每分钟检测玩家自己换边并自动换回（无公开路由）。
+  deploy-switch:
+    name: Deploy switch (wardogs-anticheat-switch)
+    needs: migrate
+    if: github.event_name != 'workflow_dispatch' || (inputs.target != 'hook' && inputs.target != 'cron' && inputs.target != 'friends')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: wrangler deploy
+        run: npx wrangler deploy --config wrangler.switch.jsonc
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
   # ---------- 4. 同步 cron Worker 的密钥 ----------
   # Cloudflare 的 secret **不跨 Worker 继承**。cron Worker 是独立部署的，三个密钥要单独写一遍。
   # GitHub Secrets 里没配的会跳过（不会用空值覆盖线上）。
   sync-secrets:
     name: Sync cron secrets
     needs: deploy-cron
-    if: github.event_name != 'workflow_dispatch' || (inputs.target != 'hook' && inputs.target != 'friends')
+    if: github.event_name != 'workflow_dispatch' || (inputs.target != 'hook' && inputs.target != 'friends' && inputs.target != 'switch')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -201,7 +225,7 @@ jobs:
   sync-hook-secrets:
     name: Sync hook secrets
     needs: deploy-hook
-    if: github.event_name != 'workflow_dispatch' || (inputs.target != 'cron' && inputs.target != 'friends')
+    if: github.event_name != 'workflow_dispatch' || (inputs.target != 'cron' && inputs.target != 'friends' && inputs.target != 'switch')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -247,7 +271,7 @@ jobs:
   sync-friends-secrets:
     name: Sync friends secrets
     needs: deploy-friends
-    if: github.event_name != 'workflow_dispatch' || (inputs.target != 'hook' && inputs.target != 'cron')
+    if: github.event_name != 'workflow_dispatch' || (inputs.target != 'hook' && inputs.target != 'cron' && inputs.target != 'switch')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -289,6 +313,50 @@ jobs:
           NW_PASS: ${{ secrets.NIGHTWATCH_PASSWORD }}
           STEAM_KEY: ${{ secrets.STEAM_API_KEY }}
           ADMIN_TOKEN: ${{ secrets.ADMIN_TOKEN }}
+
+  # ---------- 4d. 同步 switch Worker 的密钥 ----------
+  # 换边守卫只需要 Nightwatch 登录（拉 server-log + 改阵营）。
+  sync-switch-secrets:
+    name: Sync switch secrets
+    needs: deploy-switch
+    if: github.event_name != 'workflow_dispatch' || (inputs.target != 'hook' && inputs.target != 'cron' && inputs.target != 'friends')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: Sync NIGHTWATCH_USERNAME / NIGHTWATCH_PASSWORD (switch)
+        run: |
+          set +e
+          fail=0
+          sync() {
+            name="$1"; value="$2"
+            if [ -z "$value" ]; then
+              echo "::notice title=secret skipped::GitHub Secret '$name' 未配置，跳过（不会覆盖线上值）"
+              return 0
+            fi
+            printf '%s' "$value" | npx wrangler secret put "$name" --config wrangler.switch.jsonc
+            if [ $? -ne 0 ]; then
+              echo "::error title=secret failed::写入 switch Worker 的 $name 失败"
+              fail=1
+            else
+              echo "::notice title=secret ok::已写入 switch Worker 的 $name"
+            fi
+          }
+          sync NIGHTWATCH_USERNAME "$NW_USER"
+          sync NIGHTWATCH_PASSWORD "$NW_PASS"
+          exit $fail
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          NW_USER: ${{ secrets.NIGHTWATCH_USERNAME }}
+          NW_PASS: ${{ secrets.NIGHTWATCH_PASSWORD }}
 
   # ---------- 5. 部署后验证 ----------
   # hook：健康检查 + 最近错误
@@ -448,9 +516,45 @@ jobs:
           fi
           echo "friends 路由正常 ✓"
 
+  # switch：心跳（flags.switch_heartbeat 必须 3 分钟内刷新）
+  verify-switch:
+    name: Verify switch
+    needs: [deploy-switch, sync-switch-secrets]
+    if: github.event_name != 'workflow_dispatch' || inputs.verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: 心跳（switch_heartbeat 必须 3 分钟内刷新）
+        run: |
+          set +e
+          for i in $(seq 1 10); do
+            age="$(npx wrangler d1 execute wardogs-anticheat --remote --json \
+                   --command="SELECT CAST((julianday('now') - julianday(updated_at)) * 86400 AS INTEGER) AS age FROM flags WHERE key='switch_heartbeat'" \
+                   2>/dev/null | sed -n '/^\[/,$p' | jq -r '.[0].results[0].age // empty')"
+            echo "尝试 $i：switch_heartbeat 距今 ${age:-?} 秒"
+            if [ -n "$age" ] && [ "$age" -ge 0 ] && [ "$age" -lt 180 ]; then
+              echo "switch 心跳正常（${age}s）✓"
+              exit 0
+            fi
+            sleep 15
+          done
+          echo "::error title=switch 心跳超时::flags.switch_heartbeat 超过 3 分钟没刷新，switch Worker 可能没在跑（看 [switch] 未配置…跳过本轮 / worker_errors）"
+          exit 1
+
   summary:
     name: Summary
-    needs: [verify-hook, verify-cron, verify-friends]
+    needs: [verify-hook, verify-cron, verify-friends, verify-switch]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -464,6 +568,7 @@ jobs:
             echo "- hook: https://wardogs.ksroido.art"
             echo "- cron: \`*/1 * * * *\`（无公开路由，心跳看 \`flags.server_full\`）"
             echo "- friends: https://wardogs.ksroido.art/friends"
+            echo "- switch: cron \`*/1 * * * *\`（无公开路由，心跳看 \`flags.switch_heartbeat\`）"
             echo
-            echo "验证：${{ needs.verify-hook.result || 'skipped' }} / ${{ needs.verify-cron.result || 'skipped' }} / ${{ needs.verify-friends.result || 'skipped' }}"
+            echo "验证：${{ needs.verify-hook.result || 'skipped' }} / ${{ needs.verify-cron.result || 'skipped' }} / ${{ needs.verify-friends.result || 'skipped' }} / ${{ needs.verify-switch.result || 'skipped' }}"
           } >> "$GITHUB_STEP_SUMMARY"

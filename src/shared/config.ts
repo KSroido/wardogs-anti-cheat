@@ -341,7 +341,24 @@ export const CONFIG = {
   /** 平衡计划最长存活（分钟）：worker 停机过久则丢弃过期计划，避免用旧名单乱动 */
   balancePlanMaxAgeMinutes: 10,
   /** 一次平衡结束后的冷却秒数（防止 /players 未刷新导致立刻重复触发） */
-  balanceCooldownSeconds: 120
+  balanceCooldownSeconds: 120,
+
+  // ---------- 换边守卫（独立第 4 个 Worker：wardogs-anticheat-switch）----------
+
+  /** 换边守卫总开关（编译期默认）；运行时可用 D1 flag `switch_guard=0` 强制关闭 */
+  switchGuardEnabled: true,
+  /**
+   * 检测到玩家**自己换边**（`cause≠staff`）并把他换回 `previousFaction` 时，私聊给这个玩家的提示。
+   * 留空 = 不私聊。见 docs/switch/README.md。
+   */
+  switchGuardNotice: "禁止换边",
+  /**
+   * 同一玩家两次「换回」的最小间隔（秒），防止任何意外情况下的来回拉锯（0 = 不限制）。
+   * 正常情况下我们自己调用的换队会记成 `cause=staff` 被跳过，这个冷却只是安全网。
+   */
+  switchGuardRevertCooldownSeconds: 120,
+  /** 单轮最多换回多少人次（0 = 不限）。超出的留到下一分钟继续（不丢）。 */
+  switchGuardMaxPerRun: 50
 };
 
 /** 取玩家的初始/重置业力：白名单内用 whitelistKarma，其他人用 initialKarma */

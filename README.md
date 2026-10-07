@@ -10,17 +10,18 @@
 > 📖 **完整文档在 [`docs/`](docs/README.md)** —— 按「hook Worker / cron Worker / 共用」分文件夹。
 > 本文只放最常用的速查。
 
-## 三 Worker 架构
+## 四 Worker 架构
 
-项目由**三个独立部署的 Cloudflare Worker**组成，共用同一套业务模块和**同一个 D1 库**：
+项目由**四个独立部署的 Cloudflare Worker**组成，共用同一套业务模块和**同一个 D1 库**：
 
 | Worker | 入口 / 配置 | 职责 | 触发 | 文档 |
 | --- | --- | --- | --- | --- |
 | `wardogs-anticheat`（hook） | `src/hook/index.ts` / `wrangler.jsonc` | **接收 Nightwatch 击杀转发**：归一化 → 落库 → 业力判定 → 封禁/公告；另有 GET 后台查询接口 | NW 主动 POST 到 `https://wardogs.ksroido.art` | [docs/hook/](docs/hook/README.md) |
 | `wardogs-anticheat-cron` | `src/cron/cron.ts` / `wrangler.cron.jsonc` | **每分钟轮询**：改名检测 / 进服私聊 / 赞助商广播 / 自动平衡 / Steam 风险检查 / 暖服奖励 / 卡车播报 / 饭点提醒 | cron `*/1 * * * *` | [docs/cron/](docs/cron/README.md) |
 | `wardogs-anticheat-friends` | `src/friends/index.ts` / `wrangler.friends.jsonc` | **部队好友排查页**（`/friends`，HTML）：查部队成员好友里「在局但非本队 tag」的玩家 | Route `wardogs.ksroido.art/friends*` | [docs/friends/](docs/friends/README.md) |
+| `wardogs-anticheat-switch` | `src/switch/index.ts` / `wrangler.switch.jsonc` | **换边守卫**：每分钟检测玩家自己换边 → 自动换回并私聊「禁止换边」 | cron `*/1 * * * *` | [docs/switch/](docs/switch/README.md) |
 
-**为什么拆开**：转发必须「来一条立刻处理、绝不能丢」，不能被耗时的定时任务或慢查询拖慢；而定时任务满人时子请求多（几百次）、`/friends` 一次要逐个查几十个 Steam 好友列表，混在一个 Worker 里会互相抢配额导致双双超时。详见 [docs/cron/README.md](docs/cron/README.md#为什么拆成两个-worker)。
+**为什么拆开**：转发必须「来一条立刻处理、绝不能丢」，不能被耗时的定时任务或慢查询拖慢；而定时任务满人时子请求多（几百次）、`/friends` 一次要逐个查几十个 Steam 好友列表、换边守卫要保证每分钟稳定跑——混在一个 Worker 里会互相抢配额、被拖慢。详见 [docs/cron/README.md](docs/cron/README.md#为什么拆成两个-worker)。
 
 ## 架构图
 
@@ -40,6 +41,8 @@
         │  cron `*/1 * * * *`  （无公开路由）
         ├──────────────────────────────────────────────────┤
         │  friends Worker  GET /friends（Route，HTML 排查页）
+        ├──────────────────────────────────────────────────┤
+        │  switch Worker   每分钟：玩家自己换边 → 换回 + 私聊
         └──────────────────────────────────────────────────┘
 ```
 
@@ -138,7 +141,7 @@ docs/           全部文档 → docs/README.md
 
 ## 部署
 
-推 `main` 即自动部署（GitHub Actions）：类型检查 → D1 迁移 → 部署三个 Worker → 同步各 Worker 的密钥 → 部署后验证。
+推 `main` 即自动部署（GitHub Actions）：类型检查 → D1 迁移 → 部署四个 Worker → 同步各 Worker 的密钥 → 部署后验证。
 纯文档改动不触发部署。
 
 ```powershell

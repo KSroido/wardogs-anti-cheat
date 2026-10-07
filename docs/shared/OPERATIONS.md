@@ -56,6 +56,9 @@ npx wrangler d1 execute wardogs-anticheat --remote --command="SELECT key, value,
 | `region_ban_count` | cron | 区域封禁成功计数（`regionAnnounceEvery` 节流发消息用）。**先抢锁再加**，失败再退回 | 可（改小=下一批就播） |
 | `truck_notice_at` | cron | 上次**成功**播报时间戳（毫秒） | ❌ 每轮抢锁 |
 | `meal_notice_last` | cron | 上次**成功**饭点播报的 `YYYY-MM-DD HH:MM`（每天每点去重） | 可（删掉/改旧=让这个饭点再播一次） |
+| `switch_cursor` | switch | 换边日志游标（`{id,at}`），逐条原子推进 | ❌ 改了会漏处理/重复处理 |
+| `switch_heartbeat` | switch | 换边守卫每轮写的时间戳；CI `Verify switch` 用它确认活着 | ❌ |
+| `switch_last_revert` | switch | 每个 steamId 上次被换回的时间（冷却用） | 可 |
 | `reserved_prev_count` | cron | **上一轮**在线人数（判断是否「跨越 20 人」触发暖服奖励）。判定成立后先抢锁写成本轮，发卡失败再退回 | ❌ |
 | `reserved_grant_day` | cron | 当天已发过暖服卡的日期（每天只发一次）。删掉=今天可再发一次 | 可 |
 | `reserved_daily_grants` | cron | 当天已拿到免排卡的人（每人每天一次） | 可（删掉某人=让他再拿一次） |
@@ -67,6 +70,7 @@ npx wrangler d1 execute wardogs-anticheat --remote --command="SELECT key, value,
 | `truck_notice` | 人 | `'0'` = 关闭卡车规则定时播报 | ✅ **开关** |
 | `meal_notice` | 人 | `'0'` = 关闭饭点提醒 | ✅ **开关** |
 | `admin_leave` | 人 | `'0'` = 关闭管理员下线提醒 | ✅ **开关** |
+| `switch_guard` | 人 | `'0'` = 关闭换边守卫（不再自动换回） | ✅ **开关** |
 
 > `welcome_flagged` 已废弃，残留行可删。
 
@@ -86,7 +90,7 @@ npx wrangler d1 execute wardogs-anticheat --remote --command="INSERT INTO flags(
 ```
 
 > 开关只对 **cron Worker 的定时任务**生效（`region_check` / `auto_balance` / `truck_notice` /
-> `meal_notice` / `admin_leave` / `reserved_grant` / `warmup_tip`）。地雷硬规则、业力判定在 **hook Worker** 里，**没有运行时开关** ——
+> `meal_notice` / `admin_leave` / `switch_guard` / `reserved_grant` / `warmup_tip`）。地雷硬规则、业力判定在 **hook Worker** 里，**没有运行时开关** ——
 > 要停只能改 `config.ts` 发版（如 `mineBanEnabled: false`）。
 
 ## 模拟新阈值的命中人数
@@ -212,7 +216,7 @@ Actions → Fix ban reasons → Run workflow
 
 ```powershell
 # 1) 关掉所有跟玩家互动多的定时任务（地雷/业力判定在 hook 里，关不掉）
-#    → auto_balance=0, region_check=0, truck_notice=0, meal_notice=0, admin_leave=0, reserved_grant=0, warmup_tip=0
+#    → auto_balance=0, region_check=0, truck_notice=0, meal_notice=0, admin_leave=0, switch_guard=0, reserved_grant=0, warmup_tip=0
 # 2) 进服私聊只有编译期开关：config.ts 的 joinMessageEnabled: false → commit + push
 # 3) 地雷硬规则：config.ts 的 mineBanEnabled: false → commit + push
 ```

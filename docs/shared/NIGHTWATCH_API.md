@@ -7,7 +7,7 @@
 > Base：`https://nightwatch.wardogshub.net`
 > serverId：`01a0ec3f-43b2-7ddc-9068-a164c8018c8a`（也缓存于 D1 `flags.nw_server_id`）
 >
-> **三个 Worker（hook / cron / friends）都会调这些接口**，所以每个都要配 `NIGHTWATCH_USERNAME/PASSWORD`。
+> **四个 Worker（hook / cron / friends / switch）都会调这些接口**，所以每个都要配 `NIGHTWATCH_USERNAME/PASSWORD`。
 
 ## 鉴权（登录拿 JWT）
 
@@ -152,8 +152,8 @@ NW 可能直接返回成功而不新建记录。所以判断「封禁到底存�
 | `NIGHTWATCH_USERNAME` | Nightwatch 工作台用户名 |
 | `NIGHTWATCH_PASSWORD` | Nightwatch 工作台密码 |
 
-两者存在 Cloudflare Worker secret 里（`wrangler secret put`，**三个 Worker 都要设**，
-三个 Worker 现均由 CI 自动同步 —— 见 [DEPLOY.md](DEPLOY.md#2-worker-运行时密钥wrangler-secret-put不跨-worker-继承)）。
+两者存在 Cloudflare Worker secret 里（`wrangler secret put`，**四个 Worker 都要设**，
+四个 Worker 现均由 CI 自动同步 —— 见 [DEPLOY.md](DEPLOY.md#2-worker-运行时密钥wrangler-secret-put不跨-worker-继承)）。
 
 | 名称 | 说明 |
 | --- | --- |

@@ -1,0 +1,25 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // 第四个 Worker：**换边守卫** —— 每分钟检测玩家自己换边并自动换回。
+  // 独立于 hook（转发）/ cron（定时）/ friends（好友排查）：职责单一、不和主 cron 抢配额。
+  // 与另外三个 Worker 共用同一个 D1 库（游标 / 心跳 / NW token 缓存 / 错误日志）。
+  "name": "wardogs-anticheat-switch",
+  "main": "src/switch/index.ts",
+  "compatibility_date": "2026-01-01",
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "wardogs-anticheat",
+      "database_id": "331c182d-9de0-46c0-9c23-72d08e2e0413"
+    }
+  ],
+  "triggers": {
+    "crons": ["*/1 * * * *"]
+  }
+
+  // ⚠️ 首次部署后要给**这个 Worker**单独设置密钥（Cloudflare 的 secret 不会跨 Worker 继承）；
+  //    CI（deploy.yml 的 Sync switch secrets）会自动同步：
+  //     wrangler secret put NIGHTWATCH_USERNAME --config wrangler.switch.jsonc
+  //     wrangler secret put NIGHTWATCH_PASSWORD --config wrangler.switch.jsonc
+  //   没配时 src/switch/index.ts 会 fail-safe 直接跳过（不会每分钟刷失败请求）。
+}

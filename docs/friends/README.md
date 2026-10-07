@@ -8,7 +8,7 @@
 | 配置 | [`wrangler.friends.jsonc`](../../wrangler.friends.jsonc) |
 | 路由 | Route `wardogs.ksroido.art/friends*` → 只接管 `/friends`，其余路径仍走 hook Worker |
 | 触发方式 | **只有 HTTP GET**，没有 cron |
-| D1 | `wardogs-anticheat`（三个 Worker 共用） |
+| D1 | `wardogs-anticheat`（四个 Worker 共用） |
 | 部署 | `npm run deploy:friends` → `wrangler deploy --config wrangler.friends.jsonc`（CI 自动） |
 
 ## 为什么单独一个 Worker

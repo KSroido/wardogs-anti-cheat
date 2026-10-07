@@ -221,7 +221,21 @@
 > - 好友列表**私密**的成员查不到（页面会显示「私密/查不到」人数）。
 > - 鉴权：`ADMIN_TOKEN`；浏览器可用 `?token=<ADMIN_TOKEN>` 访问（表单会带上）。
 
-## 13. 常用改动示例
+## 13. 换边守卫（独立 switch Worker，`guard.ts`）
+
+每分钟拉 `server-log` 的 `switch` 事件，**玩家自己换边**（`cause≠staff` 且 `actor` 空）→ 自动 `changeFaction` 换回 `previousFaction`，并私聊提示。见 [switch/README.md](../switch/README.md)。
+
+| 配置项 | 当前值 | 含义 | 运行时开关 |
+| --- | --- | --- | --- |
+| `switchGuardEnabled` | `true` | 总开关（编译期） | `switch_guard='0'` |
+| `switchGuardNotice` | `禁止换边` | 换回时私聊玩家的提示；留空 = 不私聊 | — |
+| `switchGuardRevertCooldownSeconds` | `120` | 同一玩家两次换回的最小间隔（秒），防来回拉锯；`0` = 不限 | — |
+| `switchGuardMaxPerRun` | `50` | 单轮最多换回人次；超出的留到下一分钟 | — |
+
+> 跳过：`cause=staff`/带 `actor`（管理员/自动平衡/我们自己的换回）、`whitelist`/`steamWhitelist`/`vipList`、无 `previousFaction`。
+> ⚠️ cron 最小 1 分钟 → 换边后最多约 60 秒才被换回。
+
+## 14. 常用改动示例
 
 **爆头率阈值 60% → 70%**
 ```ts
