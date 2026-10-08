@@ -262,7 +262,7 @@ export async function joinPoll(env: Env, ctx?: ExecutionContext, onlineCount = 0
     if (maxAgeMs > 0 && now - t > maxAgeMs) continue; // 太旧不补发
 
     // 暖服提示：只在 picked(team) 时发一次（每人每天一次），与规则私聊的冷却/单轮上限互不影响
-    if (tipOn && j.kind === "team" && !CONFIG.vipList.includes(j.steamId) && !tipSent.has(j.steamId)) {
+    if (tipOn && j.kind === "team" && !db.getList("vipList").includes(j.steamId) && !tipSent.has(j.steamId)) {
       const t0 = await whisper(env, j.steamId, tipText);
       if (t0.ok) {
         tipSent.add(j.steamId);
@@ -274,7 +274,7 @@ export async function joinPoll(env: Env, ctx?: ExecutionContext, onlineCount = 0
     if (cooldownMs > 0 && now - (sent[j.steamId] ?? 0) < cooldownMs) continue; // 冷却窗口内跳过
 
     // 永久赞助商（VIP）：不发私聊规则，只发全服欢迎
-    const isVip = CONFIG.vipList.includes(j.steamId);
+    const isVip = db.getList("vipList").includes(j.steamId);
 
     if (!isVip) {
       // 普通玩家：私聊进服须知（分条，条间按 joinMessageGapSeconds 间隔）
@@ -283,7 +283,7 @@ export async function joinPoll(env: Env, ctx?: ExecutionContext, onlineCount = 0
     }
 
     // 赞助商全服广播欢迎：只在「进服/加载选队」(team) 时播；换边(switch)不重播欢迎
-    const isSponsor = isVip || CONFIG.welcomeList.includes(j.steamId);
+    const isSponsor = isVip || db.getList("welcomeList").includes(j.steamId);
     if (CONFIG.welcomeEnabled && isSponsor && j.kind === "team") {
       const text = isVip ? vipWelcomeText(j.playerName || j.steamId) : welcomeText(j.playerName || j.steamId);
       // claimWelcome：换局时 welcomeOnNewMatch 也会播一遍，两个入口共用这张去重表

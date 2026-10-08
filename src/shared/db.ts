@@ -1,8 +1,88 @@
 // D1 数据访问层（所有 SQL 集中在这里）
 
-import { CONFIG, initialKarmaFor } from "./config";
+import { CONFIG } from "./config";
 import type { KillEvent, PlayerRow, RuleHit, StatsRow } from "./types";
 import { nowIso } from "./util";
+
+// ---------- 运行期设置（白名单等，存 D1 `settings` 表，后台面板可增删改）----------
+
+/** 名单 key（与旧 config 字段同名），value 是 JSON 数组字符串 */
+export type SettingKey =
+  | "whitelist"
+  | "vacWhitelist"
+  | "steamWhitelist"
+  | "vipList"
+  | "welcomeList"
+  | "adminLeaveWatch"
+  | "steamBlockedCodes";
+
+export const SETTING_KEYS: SettingKey[] = [
+  "whitelist",
+  "vacWhitelist",
+  "steamWhitelist",
+  "vipList",
+  "welcomeList",
+  "adminLeaveWatch",
+  "steamBlockedCodes"
+];
+
+function parseList(raw: string | null | undefined): string[] {
+  if (!raw) return [];
+  try {
+    const v = JSON.parse(raw);
+    return Array.isArray(v) ? v.map((x) => String(x)).filter(Boolean) : [];
+  } catch {
+    return [];
+  }
+}
+
+/** 进程内缓存：每个 Worker 在「每次请求 / 每轮 cron」开头 `refreshSettings` 一次，之后同步读 */
+let _settings: Record<SettingKey, string[]> | null = null;
+
+/** 读整个 settings 表并刷新进程内缓存。 */
+export async function refreshSettings(d1: D1Database): Promise<void> {
+  const r = await d1.prepare(`SELECT key, value FROM settings`).all();
+  const map: Record<string, string[]> = {};
+  for (const row of r.results ?? []) {
+    const o = row as Record<string, unknown>;
+    map[String(o.key ?? "")] = parseList(String(o.value ?? ""));
+  }
+  const s = {} as Record<SettingKey, string[]>;
+  for (const k of SETTING_KEYS) s[k] = map[k] ?? [];
+  _settings = s;
+}
+
+/** 同步读缓存名单（refreshSettings 之后调用；没刷新过则空数组） */
+export function getList(key: SettingKey): string[] {
+  return _settings ? _settings[key] ?? [] : [];
+}
+
+/** 读单个 key 的原始字符串（面板读用） */
+export async function getSetting(d1: D1Database, key: string): Promise<string | null> {
+  const row = await d1.prepare(`SELECT value FROM settings WHERE key = ?`).bind(key).first();
+  return row ? String((row as Record<string, unknown>).value ?? "") : null;
+}
+
+/** 写单个 key（面板写用）；写后顺手刷新缓存 */
+export async function setSetting(d1: D1Database, key: string, value: string): Promise<void> {
+  await d1
+    .prepare(
+      `INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
+    )
+    .bind(key, value, nowIso())
+    .run();
+  if (_settings && (SETTING_KEYS as string[]).includes(key)) {
+    const next = { ..._settings };
+    (next as Record<string, string[]>)[key] = parseList(value);
+    _settings = next;
+  }
+}
+
+/** 取玩家的初始/重置业力：白名单内用 whitelistKarma，其他人用 initialKarma */
+export function initialKarmaFor(steamId: string): number {
+  return getList("whitelist").includes(steamId) ? CONFIG.whitelistKarma : CONFIG.initialKarma;
+}
 
 export async function insertRawEvent(
   d1: D1Database,
@@ -416,11 +496,12 @@ export async function resetMatch(d1: D1Database): Promise<void> {
     .bind(CONFIG.initialKarma)
     .run();
   // 白名单玩家单独抬到 whitelistKarma（规则照常判定，只是缓冲更厚）
-  if (CONFIG.whitelist.length > 0) {
-    const placeholders = CONFIG.whitelist.map(() => "?").join(",");
+  const wl = getList("whitelist");
+  if (wl.length > 0) {
+    const placeholders = wl.map(() => "?").join(",");
     await d1
       .prepare(`UPDATE players SET karma = ? WHERE steam_id IN (${placeholders})`)
-      .bind(CONFIG.whitelistKarma, ...CONFIG.whitelist)
+      .bind(CONFIG.whitelistKarma, ...wl)
       .run();
   }
   await d1.prepare(`DELETE FROM player_stats`).run();
@@ -432,11 +513,12 @@ export async function resetMatch(d1: D1Database): Promise<void> {
  * cron 每分钟调一次，兜底纠正任何被误改/误扣的白名单业力——高手组应该始终 >= 150。
  */
 export async function syncWhitelistKarma(d1: D1Database): Promise<void> {
-  if (CONFIG.whitelist.length === 0) return;
-  const placeholders = CONFIG.whitelist.map(() => "?").join(",");
+  const wl = getList("whitelist");
+  if (wl.length === 0) return;
+  const placeholders = wl.map(() => "?").join(",");
   await d1
     .prepare(`UPDATE players SET karma = MAX(karma, ?), updated_at = ? WHERE steam_id IN (${placeholders})`)
-    .bind(CONFIG.whitelistKarma, nowIso(), ...CONFIG.whitelist)
+    .bind(CONFIG.whitelistKarma, nowIso(), ...wl)
     .run();
 }
 

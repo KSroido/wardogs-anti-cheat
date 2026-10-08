@@ -119,6 +119,13 @@ CREATE TABLE IF NOT EXISTS flags (
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+-- 8.5) 运行期设置（白名单等，后台面板 /dashboard 可改）
+CREATE TABLE IF NOT EXISTS settings (
+  key        TEXT PRIMARY KEY,
+  value      TEXT NOT NULL,
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 -- 9) Worker 运行时错误日志（诊断用）
 CREATE TABLE IF NOT EXISTS worker_errors (
   id      INTEGER PRIMARY KEY AUTOINCREMENT,

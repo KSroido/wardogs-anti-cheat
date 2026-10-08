@@ -27,13 +27,7 @@ export const CONFIG = {
   // 一条 = 1 个 VAC 封禁（NumberOfVACBans）或 1 个游戏封禁（NumberOfGameBans，如 CS Overwatch）
   // 例：4 个游戏封禁 + 1 个 VAC 封禁 = 5 条 × 50 = -250
   vacBanUnitAmount: 50,
-  /**
-   * **VAC 规则白名单**：名单内的人**不因 Steam 封禁记录（VAC / 游戏封禁）扣业力**（只豁免 `vac_history` 这一条规则，
-   * 其它规则照常判定）。
-   * 与业力白名单 `whitelist`（Kinja，只抬高初始业力、规则照常）、Steam 风险白名单 `steamWhitelist`（区域/等级/私密）
-   * 都相互独立。
-   */
-  vacWhitelist: ["76561198344154559", "76561198149304395"],
+  // VAC 规则白名单存 D1 `settings.vacWhitelist`（名单内不因 Steam 封禁记录扣业力，只豁免 vac_history 规则）
   // 过远击杀（TooFar / LongShot）扣分
   tooFarKillAmount: 50,
   // 爆头率：>= headshotPercentThreshold 且击杀 >= headshotMinKills → 扣 headshotAmount
@@ -73,9 +67,7 @@ export const CONFIG = {
    */
   serverFullThreshold: 90,
 
-  /** 高手白名单：名单内的 steamId 初始业力用 whitelistKarma（更高），但**规则照常判定** */
-  whitelist: ["76561198074392042","76561198858771757","76561199225056872","76561199492325533","76561199007788806", "76561199840538193","76561198015994151","76561198344154559","76561198111405374","76561198848096648","76561198166721464","76561198344154559","76561198872070656"], // Kinja
-  /** 白名单玩家的初始/每局重置业力（比普通玩家多 whitelistKarma - initialKarma 的缓冲） */
+  /** 白名单玩家的初始/每局重置业力（比普通玩家多 whitelistKarma - initialKarma 的缓冲）。名单存 D1 `settings` 表（后台面板可改） */
   whitelistKarma: 150,
 
   /** 封禁理由（ban reason）末尾统一追加的申诉提示；留空则不追加 */
@@ -96,12 +88,6 @@ export const CONFIG = {
    * 取值要 >「换图到两个入口都跑完」的时间（实测 1 分钟内），留 6 分钟余量。
    */
   welcomeRepeatGuardMinutes: 6,
-
-  /** 欢迎播报列表（赞助商名单）：这些人进入对局/新局时播报「欢迎赞助商 xxx 进入游戏~」 */
-  welcomeList: ["76561198242579804", "76561198144091246", "76561198995860944", "76561198438733793", "76561198277726099","76561198395039591"],
-
-  /** 永久赞助商（大老板）名单：进服/新局时播报更高规格的专属标语，优先于 welcomeList（同一个人只播 VIP 那句）；VIP **不发私聊规则**，只发全服欢迎 */
-  vipList: ["76561198962361295"],
 
   /** 进服私聊开关：false=暂停，true=开启 */
   joinMessageEnabled: true,
@@ -142,9 +128,7 @@ export const CONFIG = {
 
   /** 管理员下线提醒开关（编译期）；当前**关闭**。运行时可用 D1 flag `admin_leave=0` 再强制关闭 */
   adminLeaveEnabled: false,
-  /** 监测这些 steamId 的「下线(leave)」事件，检测到就全服播报 `adminLeaveAnnounce` */
-  adminLeaveWatch: ["76561198322901040"],
-  /** 管理员下线时的全服播报文案 */
+  /** 管理员下线时的全服播报文案（监测名单存 D1 `settings.adminLeaveWatch`，后台面板可改） */
   adminLeaveAnnounce: "管理已下线, 反作弊插件持续运行中 有问题请加群597583175发截图和录屏 公屏禁止鉴挂!",
   /**
    * 同一玩家两次「下线播报」的最小间隔（分钟）。0 = 不限制。
@@ -192,15 +176,9 @@ export const CONFIG = {
   /** Steam 风险检查开关（编译期）；运行时可用 D1 flag `region_check=0` 关闭 */
   regionCheckEnabled: true,
   /**
-   * **封禁**的 Steam 账户区域（loccountrycode）—— 只有这里列出的国家会被永ban，其它国家一律放过。
-   * 泰国 TH / 柬埔寨 KH / 印度 IN / 缅甸 MM / 菲律宾 PH / 印尼 ID / 俄罗斯 RU
-   */
-  steamBlockedCodes: ["TH", "KH", "IN", "MM", "PH", "ID","RU"],
-  /** Steam 风险专用白名单：这些 steamid 豁免全部风险判定（区域/等级/私密）（与业力白名单 whitelist 无关） */
-  steamWhitelist: ["76561199712405026", "76561199549990732", "76561198381807484","76561198322901040","76561199026665218","76561198015994151","76561198166721464","76561199881143822","76561198329745668","76561198848096648","76561198872070656"],
-  /**
-   * 白名单**回溯解封**：`steamWhitelist` 里的玩家若此前已被本检查（`regionban`）封过，
+   * 白名单**回溯解封**：`settings.steamWhitelist` 里的玩家若此前已被本检查（`regionban`）封过，
    * cron 每分钟自动 `DELETE /bans/{steamId}` 解封一次（幂等，已解封的标记 `reverted` 不再重复）。
+   * （区域黑名单 `settings.steamBlockedCodes` 与风险白名单 `settings.steamWhitelist` 都存 D1，后台面板可改。）
    */
   steamWhitelistUnbanEnabled: true,
   /**
@@ -380,8 +358,3 @@ export const CONFIG = {
   /** 单轮最多换回多少人次（0 = 不限）。超出的留到下一分钟继续（不丢）。 */
   switchGuardMaxPerRun: 50
 };
-
-/** 取玩家的初始/重置业力：白名单内用 whitelistKarma，其他人用 initialKarma */
-export function initialKarmaFor(steamId: string): number {
-  return CONFIG.whitelist.includes(steamId) ? CONFIG.whitelistKarma : CONFIG.initialKarma;
-}

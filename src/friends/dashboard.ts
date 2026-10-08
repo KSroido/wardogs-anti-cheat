@@ -1,0 +1,146 @@
+// 后台面板（/dashboard）：白名单增删改查 + 功能开关，全部存 D1（settings 表 / flags 表）。
+//
+// 路由（由 index.ts 分发，都需 ADMIN_TOKEN）：
+//   GET  /dashboard               → HTML 页面
+//   GET  /dashboard/api           → { lists, switches }
+//   POST /dashboard/api/lists/<key>   body { values: string[] }
+//   POST /dashboard/api/switches/<key> body { value: "0"|"1" }
+
+import * as db from "../shared/db";
+import type { Env } from "../shared/types";
+import { json } from "../shared/util";
+
+export const LIST_META: { key: db.SettingKey; label: string; hint: string }[] = [
+  { key: "whitelist", label: "业力白名单（Kinja）", hint: "初始业力 150 + 自动平衡跳过；规则照常判定" },
+  { key: "vacWhitelist", label: "VAC 白名单", hint: "不因 Steam 封禁记录扣业力（只豁免 vac_history）" },
+  { key: "steamWhitelist", label: "Steam 风险白名单", hint: "豁免区域/等级/私密检查 + 自动回溯解封" },
+  { key: "vipList", label: "VIP", hint: "不发进服私聊规则，只发全服欢迎广播" },
+  { key: "welcomeList", label: "赞助商（欢迎广播）", hint: "进服/新局时全服欢迎" },
+  { key: "adminLeaveWatch", label: "管理下线监测名单", hint: "这些人的 leave 事件会全服播报" },
+  { key: "steamBlockedCodes", label: "区域黑名单", hint: "这些国家会被永ban（如 TH KH IN MM PH ID RU）" }
+];
+
+export const SWITCH_FLAGS: { key: string; label: string }[] = [
+  { key: "region_check", label: "Steam 账户风险检查（区域/等级/私密）" },
+  { key: "auto_balance", label: "自动平衡" },
+  { key: "reserved_grant", label: "暖服免排卡赠送/抽奖" },
+  { key: "warmup_tip", label: "暖服提示悄悄话" },
+  { key: "truck_notice", label: "卡车规则定时播报" },
+  { key: "meal_notice", label: "饭点提醒" },
+  { key: "admin_leave", label: "管理员下线提醒" },
+  { key: "switch_guard", label: "换边守卫" }
+];
+
+const STYLE = [
+  "body{font:14px/1.5 system-ui,-apple-system,'Segoe UI',Roboto,'Noto Sans SC',sans-serif;margin:0;background:#0f1115;color:#e6e8eb}",
+  "main{max-width:900px;margin:0 auto;padding:24px}",
+  "h1{font-size:20px;margin:0 0 4px}",
+  ".sub{color:#9aa4b2;margin:0 0 18px}",
+  "a.top{color:#3b82f6;text-decoration:none}",
+  "section{background:#161a21;border:1px solid #2a2f3a;border-radius:10px;padding:14px 16px;margin:0 0 16px}",
+  "section h2{font-size:15px;margin:0 0 2px}",
+  ".hint{color:#9aa4b2;font-size:12px;margin:0 0 10px}",
+  "textarea{width:100%;box-sizing:border-box;min-height:72px;padding:8px 10px;border-radius:8px;border:1px solid #2a2f3a;background:#0b0e14;color:#e6e8eb;font:13px/1.6 ui-monospace,Menlo,Consolas,monospace;resize:vertical}",
+  ".row{display:flex;gap:8px;margin-top:8px;align-items:center}",
+  "button{padding:8px 14px;border-radius:8px;border:0;background:#3b82f6;color:#fff;font-size:13px;cursor:pointer}",
+  "button:hover{background:#2563eb}",
+  ".sw{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid #1f242e}",
+  ".sw:last-child{border-bottom:0}",
+  ".sw label{flex:1}",
+  ".switch{position:relative;width:44px;height:24px;flex:none}",
+  ".switch input{opacity:0;width:0;height:0}",
+  ".slider{position:absolute;cursor:pointer;inset:0;background:#353b48;border-radius:24px;transition:.2s}",
+  ".slider:before{content:'';position:absolute;height:18px;width:18px;left:3px;top:3px;background:#fff;border-radius:50%;transition:.2s}",
+  "input:checked + .slider{background:#22c55e}",
+  "input:checked + .slider:before{transform:translateX(20px)}",
+  ".msg{position:fixed;top:14px;right:14px;background:#161a21;border:1px solid #2a2f3a;border-radius:8px;padding:8px 12px;font-size:13px;opacity:0;transition:.3s}",
+  ".msg.show{opacity:1}"
+].join("");
+
+export function dashboardPage(token: string): Response {
+  const script = `
+window.__TOKEN__ = ${JSON.stringify(token || "")};
+const TOKEN = window.__TOKEN__ || "";
+const qs = TOKEN ? "?token=" + encodeURIComponent(TOKEN) : "";
+function flash(t){const m=document.getElementById("msg");m.textContent=t;m.classList.add("show");setTimeout(function(){m.classList.remove("show")},1800);}
+function esc(s){return String(s).replace(/[&<>]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;"}[c];});}
+async function api(path, opts){const r=await fetch("/dashboard/api"+path+qs, Object.assign({headers:{"content-type":"application/json"}}, opts||{})); return await r.json();}
+const LIST_META = ${JSON.stringify(LIST_META)};
+const SWITCH_FLAGS = ${JSON.stringify(SWITCH_FLAGS)};
+function renderSwitches(sw){
+  document.getElementById("switches").innerHTML = SWITCH_FLAGS.map(function(s){
+    return '<div class="sw"><label>'+esc(s.label)+'</label>' +
+      '<div class="switch"><input type="checkbox" data-key="'+s.key+'" '+(sw[s.key]?"checked":"")+' onchange="toggleSwitch(this)"><span class="slider"></span></div></div>';
+  }).join("");
+}
+function renderLists(lists){
+  document.getElementById("lists").innerHTML = LIST_META.map(function(m){
+    var vals=(lists[m.key]||[]).join("\\n");
+    return '<h2>'+esc(m.label)+'</h2><p class="hint">'+esc(m.hint)+'　<span id="cnt-'+m.key+'">'+(lists[m.key]||[]).length+'</span> 项</p>' +
+      '<textarea id="tx-'+m.key+'">'+esc(vals)+'</textarea>' +
+      '<div class="row"><button data-key="'+m.key+'" onclick="saveList(this)">保存</button></div>';
+  }).join("");
+}
+function saveList(el){
+  var key=el.getAttribute("data-key");
+  var raw=document.getElementById("tx-"+key).value;
+  var values=raw.split(/[\\s,，;；]+/).map(function(s){return s.trim();}).filter(Boolean);
+  api("/lists/"+key, {method:"POST", body:JSON.stringify({values:values})}).then(function(r){
+    if(r&&r.ok){flash("已保存 "+key+"（"+values.length+" 项）");var c=document.getElementById("cnt-"+key);if(c)c.textContent=values.length;}
+    else flash("保存失败："+JSON.stringify(r));
+  });
+}
+function toggleSwitch(el){
+  var key=el.getAttribute("data-key");
+  api("/switches/"+key, {method:"POST", body:JSON.stringify({value:el.checked?"1":"0"})}).then(function(r){
+    if(r&&r.ok)flash("已"+(el.checked?"开启":"关闭")+" "+key); else flash("失败："+JSON.stringify(r));
+  });
+}
+api("", {method:"GET"}).then(function(st){
+  if(!st||!st.lists){document.getElementById("switches").textContent="加载失败（检查 token）";document.getElementById("lists").textContent="";return;}
+  renderSwitches(st.switches); renderLists(st.lists);
+});
+`;
+  const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>后台面板</title><style>${STYLE}</style></head>
+<body><main>
+<h1>Wardogs 后台面板</h1>
+<p class="sub"><a class="top" href="/friends${token ? "?token=" + encodeURIComponent(token) : ""}">→ 部队好友排查</a>　·　改动写入 D1，约 1 分钟内对在跑的功能生效</p>
+<section><h2>功能开关</h2><div id="switches">加载中…</div></section>
+<section><h2>白名单 / 名单</h2><div id="lists">加载中…</div></section>
+<div class="msg" id="msg"></div>
+</main><script>${script}</script></body></html>`;
+  return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
+}
+
+export async function dashboardApi(env: Env, request: Request): Promise<Response> {
+  const url = new URL(request.url);
+  const path = url.pathname.replace(/\/+$/, "");
+
+  if (request.method === "GET" && (path === "/dashboard/api" || path === "/dashboard/api/")) {
+    await db.refreshSettings(env.DB);
+    const lists: Record<string, string[]> = {};
+    for (const m of LIST_META) lists[m.key] = db.getList(m.key);
+    const switches: Record<string, boolean> = {};
+    for (const s of SWITCH_FLAGS) switches[s.key] = (await db.getFlag(env.DB, s.key)) !== "0";
+    return json({ lists, switches });
+  }
+
+  if (request.method === "POST") {
+    const m = path.match(/^\/dashboard\/api\/(lists|switches)\/([A-Za-z_]+)$/);
+    if (!m) return json({ error: "bad path" }, 400);
+    const [, kind, key] = m;
+    const body = (await request.json().catch(() => null)) as { values?: unknown; value?: unknown } | null;
+    if (!body || typeof body !== "object") return json({ error: "bad body" }, 400);
+
+    if (kind === "lists") {
+      const values = Array.isArray(body.values) ? body.values.map((x) => String(x).trim()).filter(Boolean) : [];
+      await db.setSetting(env.DB, key, JSON.stringify(values));
+      return json({ ok: true, key, count: values.length });
+    }
+    const value = body.value === "0" ? "0" : "1";
+    await db.setFlag(env.DB, key, value);
+    return json({ ok: true, key, value });
+  }
+
+  return json({ error: "method not allowed" }, 405);
+}

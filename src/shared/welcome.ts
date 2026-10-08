@@ -97,21 +97,21 @@ export function vipWelcomeText(name: string): string {
  */
 export async function welcomeOnNewMatch(env: Env): Promise<void> {
   if (!CONFIG.welcomeEnabled) return;
-  if (CONFIG.welcomeList.length === 0 && CONFIG.vipList.length === 0) return;
+  if (db.getList("welcomeList").length === 0 && db.getList("vipList").length === 0) return;
 
   const online = await resolveOnline(env, await getPlayers(env));
   if (!online) return;
 
   const now = Date.now();
   const seen = new Set<string>();
-  for (const id of CONFIG.vipList) {
+  for (const id of db.getList("vipList")) {
     if (seen.has(id)) continue;
     seen.add(id);
     if (!online.has(id)) continue;
     if (!(await claimWelcome(env, id, now))) continue; // 本次部署窗口内已播过
     await broadcast(env, vipWelcomeText(online.get(id) || id));
   }
-  for (const id of CONFIG.welcomeList) {
+  for (const id of db.getList("welcomeList")) {
     if (seen.has(id)) continue;
     seen.add(id);
     if (!online.has(id)) continue;

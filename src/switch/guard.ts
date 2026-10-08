@@ -126,9 +126,9 @@ function cursorTime(c: Cursor): number {
 /** 白名单（Kinja）/ Steam 风险白名单 / VIP：不换回 */
 function exempt(steamId: string): boolean {
   return (
-    CONFIG.whitelist.includes(steamId) ||
-    CONFIG.steamWhitelist.includes(steamId) ||
-    CONFIG.vipList.includes(steamId)
+    db.getList("whitelist").includes(steamId) ||
+    db.getList("steamWhitelist").includes(steamId) ||
+    db.getList("vipList").includes(steamId)
   );
 }
 
@@ -144,6 +144,8 @@ function statusMatchSeconds(data: unknown): number | null {
 export async function switchGuard(env: Env): Promise<void> {
   // 心跳：每轮都写（cron 或 service binding 驱动都会走到这里），CI 用它确认链路活着
   await db.setFlag(env.DB, HEARTBEAT_KEY, String(Date.now()));
+  // 刷新 D1 设置（白名单等），供本轮的 exempt() 同步读取
+  await db.refreshSettings(env.DB);
 
   if (!CONFIG.switchGuardEnabled) return;
   if ((await db.getFlag(env.DB, "switch_guard")) === "0") return;

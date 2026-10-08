@@ -13,13 +13,11 @@
       "database_id": "331c182d-9de0-46c0-9c23-72d08e2e0413"
     }
   ],
-  // 只接管 /friends*：比 hook Worker 的 Custom Domain（整个 wardogs.ksroido.art）
+  // 只接管 /friends* 和 /dashboard*：比 hook Worker 的 Custom Domain（整个 wardogs.ksroido.art）
   // 更具体，Cloudflare 按「更具体的 Route 优先」命中本 Worker，其余路径仍走 hook。
   "routes": [
-    {
-      "pattern": "wardogs.ksroido.art/friends*",
-      "zone_name": "ksroido.art"
-    }
+    { "pattern": "wardogs.ksroido.art/friends*", "zone_name": "ksroido.art" },
+    { "pattern": "wardogs.ksroido.art/dashboard*", "zone_name": "ksroido.art" }
   ]
 
   // ⚠️ 首次部署后要给**这个 Worker**单独设置密钥（Cloudflare 的 secret 不会跨 Worker 继承）；

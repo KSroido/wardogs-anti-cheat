@@ -12,7 +12,7 @@
 //   4) 移动前给需要移动的人私聊 balanceNotice；等待 balanceWaitSeconds 秒（跨 cron）后 changeFaction。
 //   5) 换队后等 balanceAnnounceDelaySeconds 秒，全服公告 balanceAnnounce。
 //   6) 超编再平衡：平衡到「最多队 - 最少队 <= balanceTolerance」。
-//   7) 全程跳过白名单（CONFIG.whitelist）；有 tag 的玩家不参与再平衡的随机挑选。
+//   7) 全程跳过白名单（settings.whitelist）；有 tag 的玩家不参与再平衡的随机挑选。
 //
 // 多步延时（60s / 10s）：60s 用「每分钟 cron + D1 flag 状态机」实现（下一分钟执行），
 // 10s 用 ctx.waitUntil 后台延迟发送，不阻塞 cron。
@@ -53,7 +53,7 @@ function sleep(ms: number): Promise<void> {
 }
 
 function inWhitelist(steamId: string): boolean {
-  return CONFIG.whitelist.includes(steamId);
+  return db.getList("whitelist").includes(steamId);
 }
 
 /** 取名字开头的 `[tag]`（括号内内容原样，空则不认） */

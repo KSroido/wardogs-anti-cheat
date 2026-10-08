@@ -1,22 +1,32 @@
-// Worker 3：部队好友排查（`wardogs-anticheat-friends`）—— 独立于 hook / cron 的第三个 Worker。
+// Worker 3：后台工具（`wardogs-anticheat-friends`）—— 独立于 hook / cron 的第三个 Worker。
 //
-// 为什么要单独拆：
-//   - 这个页面每次查询要拉在线名单 + **逐个**查 Steam 好友列表（最多 friendLookupMaxMembers 次子请求），
-//     耗时、子请求多；
-//   - hook Worker 必须「来一条转发立刻处理、绝不能丢」，不能被这种慢查询拖累 / 抢配额；
-//   - 它也不需要 cron，职责单一。
+// 现在挂两个页面（同一个 Worker，两条更具体的 Route，见 wrangler.friends.jsonc）：
+//   - `/friends`  部队好友排查（抓窥屏/串通）—— 慢查询、子请求多，所以和 hook 分开
+//   - `/dashboard` 后台面板：白名单增删改查 + 功能开关（存 D1 settings/flags）
 //
-// 入口：`https://wardogs.ksroido.art/friends` —— 用 **Route** `wardogs.ksroido.art/friends*`
-// 挂到本 Worker；比 hook Worker 的 Custom Domain（整个 host）更具体，Cloudflare 路由优先命中本 Worker。
-// 见 `wrangler.friends.jsonc`。
-//
-// 鉴权：`ADMIN_TOKEN`；为方便浏览器直接打开，支持 `?token=<ADMIN_TOKEN>`（`Bearer` 头也行）。
-//       未配置 `ADMIN_TOKEN` 时不鉴权（仅开发期）——线上建议配置。
+// 鉴权：
+//   - `/friends`：`ADMIN_TOKEN`（可选）；未配则不鉴权（仅开发期）
+//   - `/dashboard`：**必须**配 `ADMIN_TOKEN` 且带对 token（能改 D1，强制锁）
 
 import * as db from "../shared/db";
 import type { Env } from "../shared/types";
 import { json } from "../shared/util";
+import { dashboardApi, dashboardPage } from "./dashboard";
 import { friendsPage } from "./page";
+
+function adminToken(request: Request, url: URL, env: Env): string | null {
+  const t = url.searchParams.get("token");
+  if (t) return t;
+  const h = request.headers.get("Authorization") || "";
+  return h.startsWith("Bearer ") ? h.slice(7) : null;
+}
+
+function unauthorized(): Response {
+  return new Response(
+    "<!doctype html><html><body style='font:14px sans-serif;padding:24px'><h1>401 unauthorized</h1><p>此页面需要带 <code>?token=&lt;ADMIN_TOKEN&gt;</code> 访问（ADMIN_TOKEN 未配置）。</p></body></html>",
+    { status: 401, headers: { "content-type": "text/html; charset=utf-8" } }
+  );
+}
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
@@ -24,22 +34,27 @@ export default {
       const url = new URL(request.url);
       const path = url.pathname.replace(/\/+$/, "") || "/";
 
+      // 后台面板 API（GET / POST，强制鉴权）
+      if (path === "/dashboard/api" || path.startsWith("/dashboard/api/")) {
+        if (!env.ADMIN_TOKEN || adminToken(request, url, env) !== env.ADMIN_TOKEN) return unauthorized();
+        return await dashboardApi(env, request);
+      }
+
       if (request.method !== "GET") return json({ error: "method not allowed" }, 405);
       if (path === "/") return json({ ok: true, service: "wardogs-anticheat-friends" });
 
+      // 部队好友排查（ADMIN_TOKEN 可选）
       if (path === "/friends") {
-        const token = url.searchParams.get("token");
-        const ok =
-          !env.ADMIN_TOKEN ||
-          token === env.ADMIN_TOKEN ||
-          request.headers.get("Authorization") === "Bearer " + env.ADMIN_TOKEN;
-        if (!ok) {
-          return new Response("<h1>401 unauthorized</h1>", {
-            status: 401,
-            headers: { "content-type": "text/html; charset=utf-8" }
-          });
-        }
+        const token = adminToken(request, url, env);
+        const ok = !env.ADMIN_TOKEN || token === env.ADMIN_TOKEN;
+        if (!ok) return unauthorized();
         return await friendsPage(env, url.searchParams.get("tag"), token);
+      }
+
+      // 后台面板页面（强制鉴权）
+      if (path === "/dashboard") {
+        if (!env.ADMIN_TOKEN || adminToken(request, url, env) !== env.ADMIN_TOKEN) return unauthorized();
+        return dashboardPage(adminToken(request, url, env) ?? "");
       }
 
       return json({ error: "not found" }, 404);

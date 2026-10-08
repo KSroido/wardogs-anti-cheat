@@ -81,6 +81,9 @@ function toKill(o: AnyObj): KillEvent {
 }
 
 export async function ingest(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+  // 先刷新 D1 设置（白名单等），本轮判定用到的名单都是同步读这份缓存
+  await db.refreshSettings(env.DB);
+
   const body = await request.text();
   let parsed: unknown = null;
   try {

@@ -102,7 +102,7 @@ export async function leavePoll(env: Env): Promise<void> {
   if (!CONFIG.adminLeaveEnabled) return;
   if ((await db.getFlag(env.DB, "admin_leave")) === "0") return;
 
-  const watch = CONFIG.adminLeaveWatch;
+  const watch = db.getList("adminLeaveWatch");
   const msg = CONFIG.adminLeaveAnnounce.trim();
   if (watch.length === 0 || !msg) return;
 

@@ -13,6 +13,9 @@ import { regionCheck, steamWhitelistUnban } from "./region";
 import { dailyReservedSlots } from "./reserved";
 
 export async function runMinuteJob(env: Env, ctx?: ExecutionContext): Promise<void> {
+  // 0) 先刷新 D1 设置（白名单等），本轮各任务用到的名单都同步读这份缓存
+  await db.refreshSettings(env.DB);
+
   // 0) 每次 cron 校准白名单业力：高手组应该始终 >= whitelistKarma(150)。
   //    不依赖玩家列表，即使下面拿不到玩家也要执行。
   await db.syncWhitelistKarma(env.DB);
