@@ -27,6 +27,13 @@ export const CONFIG = {
   // 一条 = 1 个 VAC 封禁（NumberOfVACBans）或 1 个游戏封禁（NumberOfGameBans，如 CS Overwatch）
   // 例：4 个游戏封禁 + 1 个 VAC 封禁 = 5 条 × 50 = -250
   vacBanUnitAmount: 50,
+  /**
+   * **VAC 规则白名单**：名单内的人**不因 Steam 封禁记录（VAC / 游戏封禁）扣业力**（只豁免 `vac_history` 这一条规则，
+   * 其它规则照常判定）。
+   * 与业力白名单 `whitelist`（Kinja，只抬高初始业力、规则照常）、Steam 风险白名单 `steamWhitelist`（区域/等级/私密）
+   * 都相互独立。
+   */
+  vacWhitelist: ["76561198344154559"],
   // 过远击杀（TooFar / LongShot）扣分
   tooFarKillAmount: 50,
   // 爆头率：>= headshotPercentThreshold 且击杀 >= headshotMinKills → 扣 headshotAmount

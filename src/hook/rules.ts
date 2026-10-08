@@ -34,6 +34,8 @@ export const RULES: Rule[] = [
     // CONFIG.vacBanUnitAmount 分。例：4 个游戏封禁 + 1 个 VAC 封禁 = 5 条 × 50 = -250。
     // 两个数字都来自 Steam Web API ISteamUser/GetPlayerBans（同一个接口的两个字段）。
     evaluate: (c) => {
+      // VAC 规则白名单（CONFIG.vacWhitelist）：名单内的人不因封禁记录扣分（**只豁免这一条规则**，其它规则照常）
+      if (CONFIG.vacWhitelist.includes(c.steamId)) return { hit: false, amount: 0, reason: "" };
       const total = c.vacBanCount + c.gameBanCount;
       if (total <= 0) return { hit: false, amount: 0, reason: "" };
       return {

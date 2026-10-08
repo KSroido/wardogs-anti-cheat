@@ -24,6 +24,7 @@
 | `renameCountThreshold` | `3` | 窗口内改名 ≥ 该值 → 扣 `renameAmount` |
 | `renameAmount` | `100` | 频繁改名扣分 |
 | `vacBanUnitAmount` | `50` | **Steam 封禁按条扣分**：每 1 条封禁记录扣这么多 |
+| `vacWhitelist` | `["76561198344154559"]` | **VAC 规则白名单**：名单内的人**不因封禁记录扣业力**（只豁免 `vac_history` 一条规则，其它规则照常）。与 `whitelist` / `steamWhitelist` 相互独立 |
 | `tooFarKillAmount` | `50` | 过远击杀扣分 |
 | `tooFarTagKeywords` | `["toofar","longshot"]` | 「过远击杀」标签关键字（Nightwatch 在 `contextTags` 里打标，忽略大小写） |
 | `headshotPercentThreshold` | `60` | 爆头率阈值 %（≥） |
