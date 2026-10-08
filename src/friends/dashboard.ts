@@ -33,27 +33,32 @@ export const SWITCH_FLAGS: { key: string; label: string }[] = [
 
 const STYLE = [
   "body{font:14px/1.5 system-ui,-apple-system,'Segoe UI',Roboto,'Noto Sans SC',sans-serif;margin:0;background:#0f1115;color:#e6e8eb}",
-  "main{max-width:900px;margin:0 auto;padding:24px}",
+  "main{max-width:860px;margin:0 auto;padding:24px 20px 60px}",
   "h1{font-size:20px;margin:0 0 4px}",
-  ".sub{color:#9aa4b2;margin:0 0 18px}",
+  ".sub{color:#9aa4b2;margin:0 0 20px}",
   "a.top{color:#3b82f6;text-decoration:none}",
-  "section{background:#161a21;border:1px solid #2a2f3a;border-radius:10px;padding:14px 16px;margin:0 0 16px}",
-  "section h2{font-size:15px;margin:0 0 2px}",
+  "section{background:#161a21;border:1px solid #2a2f3a;border-radius:10px;padding:16px 18px;margin:0 0 18px}",
+  "section > h2{font-size:15px;margin:0 0 12px}",
   ".hint{color:#9aa4b2;font-size:12px;margin:0 0 10px}",
-  "textarea{width:100%;box-sizing:border-box;min-height:72px;padding:8px 10px;border-radius:8px;border:1px solid #2a2f3a;background:#0b0e14;color:#e6e8eb;font:13px/1.6 ui-monospace,Menlo,Consolas,monospace;resize:vertical}",
-  ".row{display:flex;gap:8px;margin-top:8px;align-items:center}",
-  "button{padding:8px 14px;border-radius:8px;border:0;background:#3b82f6;color:#fff;font-size:13px;cursor:pointer}",
+  "textarea{display:block;width:100%;box-sizing:border-box;min-height:120px;padding:10px 12px;border-radius:8px;border:1px solid #2a2f3a;background:#0b0e14;color:#e6e8eb;font:13px/1.7 ui-monospace,Menlo,Consolas,monospace;resize:vertical}",
+  "textarea:focus{outline:none;border-color:#3b82f6}",
+  ".row{display:flex;gap:8px;margin-top:10px;align-items:center}",
+  "button{padding:8px 16px;border-radius:8px;border:0;background:#3b82f6;color:#fff;font-size:13px;cursor:pointer}",
   "button:hover{background:#2563eb}",
-  ".sw{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid #1f242e}",
-  ".sw:last-child{border-bottom:0}",
-  ".sw label{flex:1}",
-  ".switch{position:relative;width:44px;height:24px;flex:none}",
-  ".switch input{opacity:0;width:0;height:0}",
+  ".sw{display:flex;align-items:center;gap:14px;padding:11px 0;border-bottom:1px solid #1f242e}",
+  ".sw:first-child{padding-top:2px}",
+  ".sw:last-child{border-bottom:0;padding-bottom:2px}",
+  ".sw .name{flex:1;min-width:0}",
+  ".switch{position:relative;display:inline-block;width:44px;height:24px;flex:none}",
+  ".switch input{position:absolute;opacity:0;width:0;height:0;margin:0}",
   ".slider{position:absolute;cursor:pointer;inset:0;background:#353b48;border-radius:24px;transition:.2s}",
   ".slider:before{content:'';position:absolute;height:18px;width:18px;left:3px;top:3px;background:#fff;border-radius:50%;transition:.2s}",
-  "input:checked + .slider{background:#22c55e}",
-  "input:checked + .slider:before{transform:translateX(20px)}",
-  ".msg{position:fixed;top:14px;right:14px;background:#161a21;border:1px solid #2a2f3a;border-radius:8px;padding:8px 12px;font-size:13px;opacity:0;transition:.3s}",
+  ".switch input:checked + .slider{background:#22c55e}",
+  ".switch input:checked + .slider:before{transform:translateX(20px)}",
+  ".listblock{margin:0 0 22px}",
+  ".listblock:last-child{margin-bottom:0}",
+  ".listblock h2{font-size:14px;margin:0 0 3px}",
+  ".msg{position:fixed;top:14px;right:14px;z-index:10;background:#161a21;border:1px solid #2a2f3a;border-radius:8px;padding:8px 12px;font-size:13px;opacity:0;pointer-events:none;transition:.3s}",
   ".msg.show{opacity:1}"
 ].join("");
 
@@ -69,16 +74,16 @@ const LIST_META = ${JSON.stringify(LIST_META)};
 const SWITCH_FLAGS = ${JSON.stringify(SWITCH_FLAGS)};
 function renderSwitches(sw){
   document.getElementById("switches").innerHTML = SWITCH_FLAGS.map(function(s){
-    return '<div class="sw"><label>'+esc(s.label)+'</label>' +
+    return '<div class="sw"><label class="name">'+esc(s.label)+'</label>' +
       '<label class="switch"><input type="checkbox" data-key="'+s.key+'" '+(sw[s.key]?"checked":"")+' onchange="toggleSwitch(this)"><span class="slider"></span></label></div>';
   }).join("");
 }
 function renderLists(lists){
   document.getElementById("lists").innerHTML = LIST_META.map(function(m){
     var vals=(lists[m.key]||[]).join("\\n");
-    return '<h2>'+esc(m.label)+'</h2><p class="hint">'+esc(m.hint)+'　<span id="cnt-'+m.key+'">'+(lists[m.key]||[]).length+'</span> 项</p>' +
+    return '<div class="listblock"><h2>'+esc(m.label)+'</h2><p class="hint">'+esc(m.hint)+'　<span id="cnt-'+m.key+'">'+(lists[m.key]||[]).length+'</span> 项</p>' +
       '<textarea id="tx-'+m.key+'">'+esc(vals)+'</textarea>' +
-      '<div class="row"><button data-key="'+m.key+'" onclick="saveList(this)">保存</button></div>';
+      '<div class="row"><button data-key="'+m.key+'" onclick="saveList(this)">保存</button></div></div>';
   }).join("");
 }
 function saveList(el){
