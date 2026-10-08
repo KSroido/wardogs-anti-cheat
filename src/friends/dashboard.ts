@@ -70,7 +70,7 @@ const SWITCH_FLAGS = ${JSON.stringify(SWITCH_FLAGS)};
 function renderSwitches(sw){
   document.getElementById("switches").innerHTML = SWITCH_FLAGS.map(function(s){
     return '<div class="sw"><label>'+esc(s.label)+'</label>' +
-      '<div class="switch"><input type="checkbox" data-key="'+s.key+'" '+(sw[s.key]?"checked":"")+' onchange="toggleSwitch(this)"><span class="slider"></span></div></div>';
+      '<label class="switch"><input type="checkbox" data-key="'+s.key+'" '+(sw[s.key]?"checked":"")+' onchange="toggleSwitch(this)"><span class="slider"></span></label></div>';
   }).join("");
 }
 function renderLists(lists){
