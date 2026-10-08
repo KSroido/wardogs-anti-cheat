@@ -297,5 +297,6 @@ else {
 - **游标 `switch_cursor` 逐条原子推进**（同 `join.ts`/`leave.ts`）：重叠的两轮 cron 只有一个能处理同一批事件；
   **首次运行只落游标、不回补历史**（避免上线瞬间把历史换边全刷一遍）。
 - **豁免**：`whitelist`(Kinja) / `steamWhitelist` / `vipList` 不换回。
+- **开局保护**：`/status` 的 `matchSeconds < switchGuardGraceSeconds`（默认 600s=10 分钟）时**不换回**（开局随便换）；游标照常推进，之后不回溯。
 - **单轮上限** `switchGuardMaxPerRun`：超出的**不推进游标**，留到下一分钟继续（不丢）。
 - **粒度**：Cloudflare cron 最小 1 分钟 → 换边后最多约 60 秒才被换回。

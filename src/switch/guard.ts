@@ -13,7 +13,7 @@
 
 import { CONFIG } from "../shared/config";
 import * as db from "../shared/db";
-import { changeFaction, getServerLog, whisper } from "../shared/rcon";
+import { changeFaction, getServerLog, getStatus, whisper } from "../shared/rcon";
 import type { Env } from "../shared/types";
 
 interface SwitchEvent {
@@ -124,6 +124,14 @@ function exempt(steamId: string): boolean {
   );
 }
 
+/** 从 `/status` 响应里取 `matchSeconds`（对局已进行秒数）；没有/非法返回 null */
+function statusMatchSeconds(data: unknown): number | null {
+  if (data == null || typeof data !== "object") return null;
+  const o = data as Record<string, unknown>;
+  const n = Number(o.matchSeconds ?? o.MatchSeconds);
+  return Number.isFinite(n) ? n : null;
+}
+
 /** 每分钟调用：把**新的**玩家自己换边事件换回 previousFaction。 */
 export async function switchGuard(env: Env): Promise<void> {
   // 心跳：每轮都写（cron 或 service binding 驱动都会走到这里），CI 用它确认链路活着
@@ -174,6 +182,18 @@ export async function switchGuard(env: Env): Promise<void> {
   let dirty = false;
   let moved = 0;
 
+  // 开局保护：对局进行不满 switchGuardGraceSeconds 秒时允许自由换边。
+  // 注意：仍然逐条推进游标（只是不换回），所以开局这几分钟的换边之后不会补换。
+  let grace = false;
+  if (CONFIG.switchGuardGraceSeconds > 0) {
+    const st = await getStatus(env);
+    const ms = st.ok ? statusMatchSeconds(st.data) : null;
+    if (ms !== null && ms < CONFIG.switchGuardGraceSeconds) {
+      grace = true;
+      console.log(`[switch] 开局保护：matchSeconds=${Math.round(ms)} < ${CONFIG.switchGuardGraceSeconds}s，本轮不换回`);
+    }
+  }
+
   // 游标**逐条原子推进**：处理一条之前先把 flag 从「本轮读到的值」改成「这条事件」，抢到才处理。
   let owned: string = cursorRaw;
   for (let i = start; i < events.length; i++) {
@@ -183,6 +203,9 @@ export async function switchGuard(env: Env): Promise<void> {
     const value = JSON.stringify({ id: e.id, at: e.at });
     if (!(await db.claimOrInit(env.DB, CURSOR_KEY, owned, value))) break; // 丢锁 → 另一轮在处理同一批
     owned = value;
+
+    // 开局保护：游标已推进（不会补换），但本轮不换回
+    if (grace) continue;
 
     // 管理员 / 自动平衡 / **我们自己的换回**：不处理（否则死循环）
     if (e.cause.toLowerCase() === "staff" || e.actor) continue;

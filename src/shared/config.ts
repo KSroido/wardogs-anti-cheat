@@ -357,6 +357,12 @@ export const CONFIG = {
    * 正常情况下我们自己调用的换队会记成 `cause=staff` 被跳过，这个冷却只是安全网。
    */
   switchGuardRevertCooldownSeconds: 120,
+  /**
+   * **开局保护**：对局进行不满这么多秒时，允许自由换边（不换回）。
+   * 依据是 `GET /api/servers/{id}/status` 的 `matchSeconds`（对局已进行秒数）。
+   * 默认 600 = 开局 10 分钟内随便换；填 0 = 关闭开局保护（任何时刻都换回）。
+   */
+  switchGuardGraceSeconds: 600,
   /** 单轮最多换回多少人次（0 = 不限）。超出的留到下一分钟继续（不丢）。 */
   switchGuardMaxPerRun: 50
 };

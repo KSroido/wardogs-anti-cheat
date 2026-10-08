@@ -230,9 +230,10 @@
 | `switchGuardEnabled` | `true` | 总开关（编译期） | `switch_guard='0'` |
 | `switchGuardNotice` | `禁止换边` | 换回时私聊玩家的提示；留空 = 不私聊 | — |
 | `switchGuardRevertCooldownSeconds` | `120` | 同一玩家两次换回的最小间隔（秒），防来回拉锯；`0` = 不限 | — |
+| `switchGuardGraceSeconds` | `600` | **开局保护**：`/status` 的 `matchSeconds` 小于它就允许自由换边；`0` = 关闭 | — |
 | `switchGuardMaxPerRun` | `50` | 单轮最多换回人次；超出的留到下一分钟 | — |
 
-> 跳过：`cause=staff`/带 `actor`（管理员/自动平衡/我们自己的换回）、`whitelist`/`steamWhitelist`/`vipList`、无 `previousFaction`。
+> 跳过：`cause=staff`/带 `actor`（管理员/自动平衡/我们自己的换回）、`whitelist`/`steamWhitelist`/`vipList`、无 `previousFaction`、**开局 `switchGuardGraceSeconds` 秒内**。
 > ⚠️ cron 最小 1 分钟 → 换边后最多约 60 秒才被换回。
 
 ## 14. 常用改动示例

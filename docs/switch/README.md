@@ -45,6 +45,7 @@
 
 | 情况 | 原因 |
 | --- | --- |
+| **对局进行不满 `switchGuardGraceSeconds`（默认 600s = 开局 10 分钟）** | **开局保护**：开局随便换（依据 `GET /api/servers/{id}/status` 的 `matchSeconds`）；游标照常推进，之后**不回溯** |
 | `cause=staff` 或 `actor` 有值 | 管理员手动换队 / 自动平衡 / **我们自己的换回** —— 不碰，也避免自己换回自己造成死循环 |
 | `whitelist`（Kinja）/ `steamWhitelist` / `vipList` | 豁免名单 |
 | `previousFaction` 为空、或 `previousFaction === faction` | 没有可换回的队 |
@@ -80,6 +81,7 @@
 | `switchGuardEnabled` | `true` | 编译期总开关（运行时用 flag `switch_guard='0'`） |
 | `switchGuardNotice` | `禁止换边` | 换回时私聊玩家的提示；留空 = 不私聊 |
 | `switchGuardRevertCooldownSeconds` | `120` | 同一玩家两次换回的最小间隔（秒），`0` = 不限 |
+| `switchGuardGraceSeconds` | `600` | **开局保护**：对局进行不满这么多秒时允许自由换边（用 `/status` 的 `matchSeconds`）；`0` = 关闭 |
 | `switchGuardMaxPerRun` | `50` | 单轮最多换回多少人次；超出的留到下一分钟 |
 
 ## 排错
