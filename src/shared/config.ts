@@ -33,7 +33,7 @@ export const CONFIG = {
    * 与业力白名单 `whitelist`（Kinja，只抬高初始业力、规则照常）、Steam 风险白名单 `steamWhitelist`（区域/等级/私密）
    * 都相互独立。
    */
-  vacWhitelist: ["76561198344154559"],
+  vacWhitelist: ["76561198344154559", "76561198149304395"],
   // 过远击杀（TooFar / LongShot）扣分
   tooFarKillAmount: 50,
   // 爆头率：>= headshotPercentThreshold 且击杀 >= headshotMinKills → 扣 headshotAmount
