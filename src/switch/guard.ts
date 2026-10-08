@@ -6,6 +6,11 @@
 //   - 白名单（Kinja `whitelist`）/ Steam 风险白名单（`steamWhitelist`）/ VIP（`vipList`）；
 //   - 没有 `previousFaction`、或 `previousFaction === faction` 的。
 //
+// 两种「允许换边」的保护（都不换回，但都推进游标、之后不回溯）：
+//   - **开局保护**：`/status` 的 `matchSeconds < switchGuardGraceSeconds`（默认 600s = 开局 10 分钟）→ 静默放行；
+//   - **低人数保护**：`/status` 的 `players.current <= switchGuardLowPopMaxPlayers`（默认 50）→ 放行，但**私聊换边的人**
+//     `switchGuardLowPopNotice`（「人数大于50人后禁止换边」）。
+//
 // 去重/并发（与 join.ts / leave.ts 同款）：游标 flags.switch_cursor **逐条原子推进** + 事件 id 精确去重，
 // 首次运行只落游标、不回补历史；重叠的两轮 cron 只有一个能处理同一批事件。
 //
@@ -15,6 +20,7 @@ import { CONFIG } from "../shared/config";
 import * as db from "../shared/db";
 import { changeFaction, getServerLog, getStatus, whisper } from "../shared/rcon";
 import type { Env } from "../shared/types";
+import { extractPlayerCount } from "../shared/util";
 
 interface SwitchEvent {
   id: string;
@@ -41,6 +47,8 @@ const CURSOR_KEY = "switch_cursor";
 const HEARTBEAT_KEY = "switch_heartbeat";
 /** 每个 steamId 上次「换回」时间（毫秒），安全网冷却用 */
 const LAST_REVERT_KEY = "switch_last_revert";
+/** 每个 steamId 上次「低人数换边提示」时间（毫秒），提示节流用 */
+const LAST_NOTICE_KEY = "switch_last_notice";
 
 function str(v: unknown): string {
   if (typeof v === "string") return v;
@@ -178,20 +186,31 @@ export async function switchGuard(env: Env): Promise<void> {
   const cooldownMs = Math.max(0, CONFIG.switchGuardRevertCooldownSeconds) * 1000;
   const cap = Math.max(0, Math.floor(CONFIG.switchGuardMaxPerRun));
   const msg = CONFIG.switchGuardNotice.trim();
+  const lowPopMsg = CONFIG.switchGuardLowPopNotice.trim();
   const last = parseSent(await db.getFlag(env.DB, LAST_REVERT_KEY));
+  const lastNotice = parseSent(await db.getFlag(env.DB, LAST_NOTICE_KEY));
   let dirty = false;
+  let noticeDirty = false;
   let moved = 0;
 
-  // 开局保护：对局进行不满 switchGuardGraceSeconds 秒时允许自由换边。
-  // 注意：仍然逐条推进游标（只是不换回），所以开局这几分钟的换边之后不会补换。
+  // 开局保护 / 低人数保护：都允许自由换边（只是不换回），游标照常推进 → 之后不会补换。
+  // 一次 /status 同时拿 matchSeconds 和 players.current。
   let grace = false;
-  if (CONFIG.switchGuardGraceSeconds > 0) {
+  let lowPop = false;
+  if (CONFIG.switchGuardGraceSeconds > 0 || CONFIG.switchGuardLowPopMaxPlayers > 0) {
     const st = await getStatus(env);
-    const ms = st.ok ? statusMatchSeconds(st.data) : null;
-    if (ms !== null && ms < CONFIG.switchGuardGraceSeconds) {
-      grace = true;
-      console.log(`[switch] 开局保护：matchSeconds=${Math.round(ms)} < ${CONFIG.switchGuardGraceSeconds}s，本轮不换回`);
+    if (st.ok) {
+      if (CONFIG.switchGuardGraceSeconds > 0) {
+        const ms = statusMatchSeconds(st.data);
+        if (ms !== null && ms < CONFIG.switchGuardGraceSeconds) grace = true;
+      }
+      if (CONFIG.switchGuardLowPopMaxPlayers > 0) {
+        const n = extractPlayerCount(st.data);
+        if (n <= CONFIG.switchGuardLowPopMaxPlayers) lowPop = true;
+      }
     }
+    if (grace) console.log(`[switch] 开局保护：matchSeconds < ${CONFIG.switchGuardGraceSeconds}s，本轮不换回`);
+    if (lowPop) console.log(`[switch] 低人数保护：在线 <= ${CONFIG.switchGuardLowPopMaxPlayers}，本轮不换回（只提示）`);
   }
 
   // 游标**逐条原子推进**：处理一条之前先把 flag 从「本轮读到的值」改成「这条事件」，抢到才处理。
@@ -213,6 +232,22 @@ export async function switchGuard(env: Env): Promise<void> {
     if (exempt(e.steamId)) continue;
     // 没有可换回的队，或本来就等于当前队
     if (!e.previousFaction || e.previousFaction === e.faction) continue;
+
+    // 低人数保护：不换回，但**私聊换边的人**一条提示（同人按冷却节流，避免刷屏）
+    if (lowPop) {
+      if (lowPopMsg && (cooldownMs <= 0 || now - (lastNotice[e.steamId] ?? 0) >= cooldownMs)) {
+        const w = await whisper(env, e.steamId, lowPopMsg);
+        if (w.ok) {
+          lastNotice[e.steamId] = now;
+          noticeDirty = true;
+          console.log(`[switch] 低人数提示 ${e.playerName} (${e.steamId})`);
+        } else {
+          console.log(`[switch] lowpop notice ${e.steamId} failed: ${w.status}`);
+        }
+      }
+      continue;
+    }
+
     // 安全网冷却：同一玩家短时间内不重复换回
     if (cooldownMs > 0 && now - (last[e.steamId] ?? 0) < cooldownMs) continue;
 
@@ -233,5 +268,6 @@ export async function switchGuard(env: Env): Promise<void> {
   }
 
   if (dirty) await db.setFlag(env.DB, LAST_REVERT_KEY, JSON.stringify(last));
+  if (noticeDirty) await db.setFlag(env.DB, LAST_NOTICE_KEY, JSON.stringify(lastNotice));
   if (moved > 0) console.log(`[switch] reverted ${moved} player(s)`);
 }

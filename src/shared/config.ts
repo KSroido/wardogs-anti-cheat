@@ -363,6 +363,13 @@ export const CONFIG = {
    * 默认 600 = 开局 10 分钟内随便换；填 0 = 关闭开局保护（任何时刻都换回）。
    */
   switchGuardGraceSeconds: 600,
+  /**
+   * **低人数保护**：在线人数 **≤** 这个值时，不限制换边（不换回），但仍会私聊提示 `switchGuardLowPopNotice`。
+   * 依据是 `GET /api/servers/{id}/status` 的 `players.current`。默认 50；填 0 = 关闭。
+   */
+  switchGuardLowPopMaxPlayers: 50,
+  /** 低人数（≤ switchGuardLowPopMaxPlayers）期间玩家换边时的私聊提示；留空 = 不提示 */
+  switchGuardLowPopNotice: "人数大于50人后禁止换边",
   /** 单轮最多换回多少人次（0 = 不限）。超出的留到下一分钟继续（不丢）。 */
   switchGuardMaxPerRun: 50
 };

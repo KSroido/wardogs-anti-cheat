@@ -59,6 +59,7 @@ npx wrangler d1 execute wardogs-anticheat --remote --command="SELECT key, value,
 | `switch_cursor` | switch | 换边日志游标（`{id,at}`），逐条原子推进 | ❌ 改了会漏处理/重复处理 |
 | `switch_heartbeat` | switch | 换边守卫每轮写的时间戳；CI `Verify switch` 用它确认活着 | ❌ |
 | `switch_last_revert` | switch | 每个 steamId 上次被换回的时间（冷却用） | 可 |
+| `switch_last_notice` | switch | 每个 steamId 上次「低人数换边提示」的时间（节流用） | 可 |
 | `reserved_prev_count` | cron | **上一轮**在线人数（判断是否「跨越 20 人」触发暖服奖励）。判定成立后先抢锁写成本轮，发卡失败再退回 | ❌ |
 | `reserved_grant_day` | cron | 当天已发过暖服卡的日期（每天只发一次）。删掉=今天可再发一次 | 可 |
 | `reserved_daily_grants` | cron | 当天已拿到免排卡的人（每人每天一次） | 可（删掉某人=让他再拿一次） |

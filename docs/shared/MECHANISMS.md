@@ -298,5 +298,6 @@ else {
   **首次运行只落游标、不回补历史**（避免上线瞬间把历史换边全刷一遍）。
 - **豁免**：`whitelist`(Kinja) / `steamWhitelist` / `vipList` 不换回。
 - **开局保护**：`/status` 的 `matchSeconds < switchGuardGraceSeconds`（默认 600s=10 分钟）时**不换回**（开局随便换）；游标照常推进，之后不回溯。
+- **低人数保护**：`/status` 的 `players.current <= switchGuardLowPopMaxPlayers`（默认 50）时**不换回**，但会**私聊换边的人** `switchGuardLowPopNotice`（同人按冷却节流、避免刷屏）；游标照常推进，之后不回溯。
 - **单轮上限** `switchGuardMaxPerRun`：超出的**不推进游标**，留到下一分钟继续（不丢）。
 - **粒度**：Cloudflare cron 最小 1 分钟 → 换边后最多约 60 秒才被换回。
