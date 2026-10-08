@@ -104,8 +104,8 @@ npx wrangler d1 execute wardogs-anticheat --remote --command="UPDATE flags SET v
 | 暖服奖励发卡两次 / 公告两遍 | `flags.reserved_prev_count` 判定跨越后要先抢锁；确认 [../../src/cron/reserved.ts](../../src/cron/reserved.ts) 抢锁写在发卡之前 |
 | 卡车播报同一窗口发两遍 | 必须走 `db.claimFlag` 抢锁；确认 [../../src/cron/notice.ts](../../src/cron/notice.ts) 没被改成「先判断后写」 |
 | 暖服奖励没发 | 看时段是否在 `[10, 23)`（北京时间，23:00 整点停）+ 今天是否已发过（`flags.reserved_grant_day`）+ 是否**跨越** [20,30)（`flags.reserved_prev_count` 是上一轮人数）；`flags.reserved_daily_grants` 记录当天已发名单 |
-| 区域误封 | `players.region_allow`；加白名单要同时改 `config.ts` 的 `steamWhitelist` 并**发版** → cron 自动回溯解封（`steamWhitelistUnban`），也可手动 `DELETE /bans/{steamId}` |
-| 等级/私密误封 | `config.ts` 的 `steamLevelBanMax` / `steamBanPrivateProfile`；加白名单同上改 `steamWhitelist`（自动回溯解封） |
+| 区域误封 | `players.region_allow`；面板 `/dashboard` 把 `steamWhitelist` 加人 → cron 自动回溯解封（`steamWhitelistUnban`），也可手动 `DELETE /bans/{steamId}` |
+| 等级/私密误封 | `config.ts` 的 `steamLevelBanMax` / `steamBanPrivateProfile`；或面板把 `steamWhitelist` 加人（自动回溯解封） |
 | 白名单已加但没解封 | `worker_errors` 里有没有 `whitelist unban … failed`；NW 登录/serverId 是否正常；`actions` 表该 steamId 的 `regionban` 是否仍为 `executed` |
 | 一轮 cron 超时 | 满人时子请求多，看是否有任务没做批量/去重；可临时关掉部分功能（上面的 flag） |
 

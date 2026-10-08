@@ -30,7 +30,7 @@
 - `NumberOfGameBans` = Steam 的**游戏封禁**计数（游戏自己 / 反作弊系统封的，例如 CS Overwatch），和 VAC 封禁是两个独立字段。
 - 两个数字都来自**同一个** Steam Web API 接口 `ISteamUser/GetPlayerBans`，落库到 `players.vac_ban_count` / `players.game_ban_count`。
 - 例：`https://vaclist.net/account/76561198229874952` 这个号是 **4 个游戏封禁 + 1 个 VAC 封禁 = 5 条 × 50 = -250**。
-- **VAC 规则白名单**（`CONFIG.vacWhitelist`）：名单内的人**不因封禁记录扣分**（只豁免 `vac_history` 这一条规则，其它规则照常判定）。
+- **VAC 规则白名单**（D1 `settings.vacWhitelist`）：名单内的人**不因封禁记录扣分**（只豁免 `vac_history` 这一条规则，其它规则照常判定）。
 
 > 改造前是「只要有 VAC 就扣 50」（`vacHistoryAmount`），现改为按条计；配置项 `vacHistoryAmount` 已重命名为 `vacBanUnitAmount`。
 

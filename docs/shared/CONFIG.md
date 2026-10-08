@@ -24,7 +24,7 @@
 | `renameCountThreshold` | `3` | 窗口内改名 ≥ 该值 → 扣 `renameAmount` |
 | `renameAmount` | `100` | 频繁改名扣分 |
 | `vacBanUnitAmount` | `50` | **Steam 封禁按条扣分**：每 1 条封禁记录扣这么多 |
-| `vacWhitelist` | `["76561198344154559"]` | **VAC 规则白名单**：名单内的人**不因封禁记录扣业力**（只豁免 `vac_history` 一条规则，其它规则照常）。与 `whitelist` / `steamWhitelist` 相互独立 |
+| `vacWhitelist` | 存 D1 `settings` | **VAC 规则白名单**：名单内的人**不因封禁记录扣业力**（只豁免 `vac_history` 一条规则，其它规则照常）。与 `whitelist` / `steamWhitelist` 相互独立（后台面板改） |
 | `tooFarKillAmount` | `50` | 过远击杀扣分 |
 | `tooFarTagKeywords` | `["toofar","longshot"]` | 「过远击杀」标签关键字（Nightwatch 在 `contextTags` 里打标，忽略大小写） |
 | `headshotPercentThreshold` | `60` | 爆头率阈值 %（≥） |
@@ -50,11 +50,11 @@
 | 配置项 | 当前值 | 含义 | 运行时开关 |
 | --- | --- | --- | --- |
 | `serverFullThreshold` | `90` | **≥**（含等于）该人数才置 `server_full=1` 才开启击杀判定与改名检测 | — |
-| `whitelist` | `["76561198074392042"]` | 高手白名单：**规则照常判定**，只是初始/每局重置的业力用 `whitelistKarma`（多 50 分缓冲） | — |
+| `whitelist` | 存 D1 `settings` | 高手白名单：**规则照常判定**，只是初始/每局重置的业力用 `whitelistKarma`（多 50 分缓冲）。**后台面板 /dashboard 改，不用发版** | — |
 | `whitelistKarma` | `150` | 白名单玩家业力（普通玩家 100） | — |
 | `welcomeEnabled` | `true` | 赞助商欢迎播报总开关（进服广播 + 新对局广播） | — |
-| `welcomeList` | 6 个 steamId | 普通赞助商：进服/新局全服广播「欢迎赞助商 xxx 进入游戏喵~」 | — |
-| `vipList` | `["76561198962361295"]` | 永久赞助商（大老板）：播专属标语「蓬荜生辉 ★ 欢迎永久赞助商 xxx 大驾光临」，**优先于 `welcomeList`**；**VIP 不发私聊规则**，只发全服欢迎 | — |
+| `welcomeList` | 存 D1 `settings` | 普通赞助商：进服/新局全服广播「欢迎赞助商 xxx 进入游戏喵~」（后台面板改） | — |
+| `vipList` | 存 D1 `settings` | 永久赞助商（大老板）：播专属标语，**优先于 `welcomeList`**；**VIP 不发私聊规则**，只发全服欢迎（后台面板改） | — |
 | `welcomeRepeatGuardMinutes` | `6` | **同一赞助商两次欢迎广播的最小间隔**。欢迎有**两个入口**（换局的 `welcomeOnNewMatch` + 进服选队的 `joinPoll`），换图时全员重新选队 → 两个入口必然撞车，不去重就是全服播两遍。`0`=不限制（会重复播） | — |
 
 > 去重靠 `flags.welcome_sent`（`{steamId:毫秒}`）+ D1 条件更新抢锁，两个 Worker（hook / cron）共用同一张表。
@@ -84,7 +84,7 @@
 | 配置项 | 当前值 | 含义 |
 | --- | --- | --- |
 | `adminLeaveEnabled` | **`false`** | **总开关（编译期，当前关闭）**。运行时还可用 D1 flag `admin_leave='0'` 强制关闭 |
-| `adminLeaveWatch` | `["76561198322901040"]` | 监测这些 steamId 的 `leave`（下线）事件 |
+| `adminLeaveWatch` | 存 D1 `settings` | 监测这些 steamId 的 `leave`（下线）事件（后台面板改） |
 | `adminLeaveAnnounce` | `管理已下线, 反作弊插件持续运行中 有问题请加群597583175发截图和录屏 公屏禁止鉴挂!` | 检测到名单里的人下线时，全服播报这句 |
 | `adminLeaveRepeatGuardMinutes` | `5` | 同一玩家两次下线播报的最小间隔；一次下线产生多条 leave 事件时合并成只播一次。`0`=不限制 |
 
@@ -140,8 +140,8 @@
 | 配置项 | 当前值 | 含义 | 运行时开关 |
 | --- | --- | --- | --- |
 | `regionCheckEnabled` | `true` | 开关（覆盖全部三类判定） | `region_check='0'` |
-| `steamBlockedCodes` | `["TH","KH","IN","MM","PH","ID","RU"]` | **区域黑名单**：泰国/柬埔寨/印度/缅甸/菲律宾/印尼/俄罗斯。其它国家（含中国大陆、港澳台、日韩、欧美、东南亚其余国家）**一律放过** | — |
-| `steamWhitelist` | 5 个 steamId | Steam 风险**专用**白名单：区域/等级/私密**全部豁免**（不查 Steam、不封禁，并把 `region_allow` 复位为 1）。与业力白名单 `whitelist` 相互独立。命中者若**此前已被封**会被自动回溯解封（见下行） | — |
+| `steamBlockedCodes` | 存 D1 `settings` | **区域黑名单**：只有这些国家会被永ban，其它国家一律放过（后台面板改） | — |
+| `steamWhitelist` | 存 D1 `settings` | Steam 风险**专用**白名单：区域/等级/私密**全部豁免**（不查 Steam、不封禁，并把 `region_allow` 复位为 1）。命中者若**此前已被封**会被自动回溯解封（后台面板改） | — |
 | `steamWhitelistUnbanEnabled` | `true` | 白名单**回溯解封**：cron 每分钟把 `steamWhitelist` 里已被 `regionban` 封过的自动 `DELETE /bans/{steamId}`（幂等，标记 `reverted` 后不再重复） | — |
 | `steamLevelBanMax` | `1` | Steam 等级 `<= 1`（0 级/1 级新号）→ 永ban。**查不到等级（`-1`）不封**；设为负数关闭等级判定 | — |
 | `steamBanPrivateProfile` | `true` | `communityvisibilitystate === 1`（整个账号私密、资料不可见）→ 永ban | — |

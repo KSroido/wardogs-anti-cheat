@@ -1,15 +1,25 @@
-# Worker 3：好友排查 Worker（friends）
+# Worker 3：后台工具 Worker（friends + dashboard）
 
 | 项 | 值 |
 | --- | --- |
 | Worker 名 | `wardogs-anticheat-friends` |
 | 入口 | [`src/friends/index.ts`](../../src/friends/index.ts) |
-| 页面逻辑 | [`src/friends/page.ts`](../../src/friends/page.ts) |
+| 页面逻辑 | [`src/friends/page.ts`](../../src/friends/page.ts)（好友排查）、[`src/friends/dashboard.ts`](../../src/friends/dashboard.ts)（后台面板） |
 | 配置 | [`wrangler.friends.jsonc`](../../wrangler.friends.jsonc) |
-| 路由 | Route `wardogs.ksroido.art/friends*` → 只接管 `/friends`，其余路径仍走 hook Worker |
-| 触发方式 | **只有 HTTP GET**，没有 cron |
+| 路由 | Route `wardogs.ksroido.art/friends*` + `wardogs.ksroido.art/dashboard*`（比 hook 的 Custom Domain 更具体，命中本 Worker） |
+| 触发方式 | **只有 HTTP**，没有 cron |
 | D1 | `wardogs-anticheat`（四个 Worker 共用） |
 | 部署 | `npm run deploy:friends` → `wrangler deploy --config wrangler.friends.jsonc`（CI 自动） |
+
+## 两个页面
+
+| 页面 | 路径 | 鉴权 | 作用 |
+| --- | --- | --- | --- |
+| 部队好友排查 | `https://wardogs.ksroido.art/friends` | `ADMIN_TOKEN`（**可选**，未配则开放） | 输入部队 tag → 查成员好友里「在局但非本队 tag」的玩家 |
+| **后台面板** | `https://wardogs.ksroido.art/dashboard` | **必须** `ADMIN_TOKEN`（能改 D1） | 白名单增删改查 + 功能开关（存 D1 `settings`/`flags`） |
+
+> ⚠️ **白名单已迁到 D1**（`settings` 表）：`whitelist` / `vacWhitelist` / `steamWhitelist` / `vipList` / `welcomeList` / `adminLeaveWatch` / `steamBlockedCodes` 不再写在 `config.ts`，改由后台面板增删，约 1 分钟内在跑的功能生效。
+> 后台面板要用，先配 `ADMIN_TOKEN`（见下），访问 `https://wardogs.ksroido.art/dashboard?token=<ADMIN_TOKEN>`。
 
 ## 为什么单独一个 Worker
 
@@ -18,7 +28,7 @@
 拆开后互不抢配额，它也保持单一职责。
 
 > **路由优先级**：hook Worker 挂的是 Custom Domain（整个 `wardogs.ksroido.art`）；本 Worker 挂的是**更具体的 Route**
-> `wardogs.ksroido.art/friends*`。Cloudflare 按「更具体的 Route 优先」把 `/friends` 命中本 Worker，其余走 hook。
+> `wardogs.ksroido.art/friends*` 和 `wardogs.ksroido.art/dashboard*`。Cloudflare 按「更具体的 Route 优先」把这两条命中本 Worker，其余走 hook。
 
 ## 功能
 
@@ -40,13 +50,39 @@
 > 成员好友列表**私密**的查不到，页面会显示「私密/查不到 N 人」。
 > `ADMIN_TOKEN` 未配置时**不鉴权**（仅开发期）；配了之后浏览器用 `?token=<ADMIN_TOKEN>` 打开（表单会自动带上）。
 
+## 后台面板（`/dashboard`）
+
+增删改查**白名单/名单**（存 D1 `settings`）+ 切换**功能开关**（存 D1 `flags`）。
+
+| 路由 | 方法 | 鉴权 | 说明 |
+| --- | --- | --- | --- |
+| `/dashboard` | GET | **必须** `?token=<ADMIN_TOKEN>` | HTML 页面 |
+| `/dashboard/api` | GET | 同上 | 返回 `{ lists, switches }` |
+| `/dashboard/api/lists/<key>` | POST | 同上 | body `{ values: string[] }` → 写 `settings` |
+| `/dashboard/api/switches/<key>` | POST | 同上 | body `{ value: "0"|"1" }` → 写 `flags` |
+
+- 名单 key：`whitelist` / `vacWhitelist` / `steamWhitelist` / `vipList` / `welcomeList` / `adminLeaveWatch` / `steamBlockedCodes`。
+- 开关 key：`region_check` / `auto_balance` / `reserved_grant` / `warmup_tip` / `truck_notice` / `meal_notice` / `admin_leave` / `switch_guard`。
+- **改动约 1 分钟内生效**（各 Worker 每次请求/每轮 cron 开头读一次 D1）。
+- `/dashboard` **强制要求 ADMIN_TOKEN**（能改生产行为）；没配 → 一律 401。
+
+### 配 ADMIN_TOKEN
+
+```bash
+gh secret set ADMIN_TOKEN --repo KSroido/wardogs-anti-cheat   # 交互输入一个随机长串
+# 然后触发一次 Deploy（Sync friends secrets 会把它写进 friends Worker），或
+gh workflow run Deploy --repo KSroido/wardogs-anti-cheat
+```
+
+访问：`https://wardogs.ksroido.art/dashboard?token=<ADMIN_TOKEN>`
+
 ## 所需密钥（`wrangler secret put --config wrangler.friends.jsonc`）
 
 | 名称 | 必需 | 作用 | 缺失后果 |
 | --- | --- | --- | --- |
 | `NIGHTWATCH_USERNAME` / `NIGHTWATCH_PASSWORD` | ✅ | 登录 Nightwatch，拉**在线玩家名单** | 页面报「拉取当前在线玩家失败」 |
 | `STEAM_API_KEY` | ✅ | `GetFriendList` 查好友、`GetPlayerSummaries`/`GetSteamLevel` 查等级/区域 | 页面报「未配置 STEAM_API_KEY」 |
-| `ADMIN_TOKEN` | 可选 | 页面鉴权 | 页面公网可访问 |
+| `ADMIN_TOKEN` | 面板必需 | `/dashboard` 读写鉴权 | `/dashboard` 401；`/friends` 未配则不鉴权 |
 
 > 前三个由 CI（`deploy.yml` 的 **Sync friends secrets**）从 GitHub Secrets 自动同步（没配的跳过）；
 > `ADMIN_TOKEN` 也一起同步（配了 GitHub Secret 就写）。
