@@ -102,16 +102,22 @@ function toggleSwitch(el){
   });
 }
 api("", {method:"GET"}).then(function(st){
-  if(!st||!st.lists){document.getElementById("switches").textContent="加载失败（检查 token）";document.getElementById("lists").textContent="";return;}
-  renderSwitches(st.switches); renderLists(st.lists);
+  if(!st||!st.lists){document.getElementById("switches").textContent="加载失败（检查 token）";document.getElementById("lists").textContent="";document.getElementById("reserved").textContent="";return;}
+  renderSwitches(st.switches); renderLists(st.lists); renderReserved(st.reservedValid||[]);
 });
+function renderReserved(ids){
+  document.getElementById("reserved").innerHTML =
+    '<p class="hint">共 <b>'+ids.length+'</b> 人（cron 每分钟从 Nightwatch 拉取，只读）</p>' +
+    '<textarea readonly>'+esc(ids.join("\\n"))+'</textarea>';
+}
 `;
   const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>后台面板</title><style>${STYLE}</style></head>
 <body><main>
 <h1>Wardogs 后台面板</h1>
 <p class="sub"><a class="top" href="/friends${token ? "?token=" + encodeURIComponent(token) : ""}">→ 部队好友排查</a>　·　改动写入 D1，约 1 分钟内对在跑的功能生效</p>
 <section><h2>功能开关</h2><div id="switches">加载中…</div></section>
-<section><h2>白名单 / 名单</h2><div id="lists">加载中…</div></section>
+<section><h2>白名单 / 名单</h2><p class="hint">🎁 <b>赞助商</b>（VIP / 赞助商两个名单）和<b>当前有有效预留位</b>的人<b>默认豁免所有检测</b>（业力 / VAC / Steam 风险 / 换边），不用往下面重复加。</p><div id="lists">加载中…</div></section>
+<section><h2>有效预留位（只读）</h2><div id="reserved">加载中…</div></section>
 <div class="msg" id="msg"></div>
 </main><script>${script}</script></body></html>`;
   return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
@@ -127,7 +133,7 @@ export async function dashboardApi(env: Env, request: Request): Promise<Response
     for (const m of LIST_META) lists[m.key] = db.getList(m.key);
     const switches: Record<string, boolean> = {};
     for (const s of SWITCH_FLAGS) switches[s.key] = (await db.getFlag(env.DB, s.key)) !== "0";
-    return json({ lists, switches });
+    return json({ lists, switches, reservedValid: db.getReservedValid() });
   }
 
   if (request.method === "POST") {

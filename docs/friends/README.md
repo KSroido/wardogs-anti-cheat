@@ -19,6 +19,9 @@
 | **后台面板** | `https://wardogs.ksroido.art/dashboard` | **必须** `ADMIN_TOKEN`（能改 D1） | 白名单增删改查 + 功能开关（存 D1 `settings`/`flags`） |
 
 > ⚠️ **白名单已迁到 D1**（`settings` 表）：`whitelist` / `vacWhitelist` / `steamWhitelist` / `vipList` / `welcomeList` / `adminLeaveWatch` / `steamBlockedCodes` 不再写在 `config.ts`，改由后台面板增删，约 1 分钟内在跑的功能生效。
+> 🎁 **赞助商 + 有效预留位默认豁免所有检测**：`vipList` + `welcomeList` 里的人，以及**当前有有效预留位**（`expiresAtUtc` 为空=永久 或 未过期）的人，判定时自动并入 `whitelist` / `vacWhitelist` / `steamWhitelist`（`db.getExemptList`，**运行时并集、不复制数据**）。
+> - 赞助商名单：面板 Worker 写 D1 `settings`；
+> - 有效预留位：**cron** 每分钟拉 NW `reserved-slots` → 写 D1 `flags.reserved_valid`，其它 Worker 只读（各管各的表，不抢）。
 > 后台面板要用，先配 `ADMIN_TOKEN`（见下），访问 `https://wardogs.ksroido.art/dashboard?token=<ADMIN_TOKEN>`。
 
 ## 为什么单独一个 Worker

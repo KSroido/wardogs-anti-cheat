@@ -10,10 +10,13 @@ import { joinPoll } from "./join";
 import { leavePoll } from "./leave";
 import { mealNotice, truckNotice } from "./notice";
 import { regionCheck, steamWhitelistUnban } from "./region";
-import { dailyReservedSlots } from "./reserved";
+import { dailyReservedSlots, refreshReservedValid } from "./reserved";
 
 export async function runMinuteJob(env: Env, ctx?: ExecutionContext): Promise<void> {
-  // 0) 先刷新 D1 设置（白名单等），本轮各任务用到的名单都同步读这份缓存
+  // 0a) 刷新「有效预留位」（cron 拉 NW → 写 flags.reserved_valid）；本轮判定豁免要用
+  await refreshReservedValid(env);
+
+  // 0b) 读 D1（settings 各白名单/名单 + flags.reserved_valid）进进程内缓存，本轮各任务同步读
   await db.refreshSettings(env.DB);
 
   // 0) 每次 cron 校准白名单业力：高手组应该始终 >= whitelistKarma(150)。

@@ -24,7 +24,7 @@
 | `renameCountThreshold` | `3` | 窗口内改名 ≥ 该值 → 扣 `renameAmount` |
 | `renameAmount` | `100` | 频繁改名扣分 |
 | `vacBanUnitAmount` | `50` | **Steam 封禁按条扣分**：每 1 条封禁记录扣这么多 |
-| `vacWhitelist` | 存 D1 `settings` | **VAC 规则白名单**：名单内的人**不因封禁记录扣业力**（只豁免 `vac_history` 一条规则，其它规则照常）。与 `whitelist` / `steamWhitelist` 相互独立（后台面板改） |
+| `vacWhitelist` | 存 D1 `settings` | **VAC 规则白名单**：名单内的人**不因封禁记录扣业力**（只豁免 `vac_history` 一条规则，其它规则照常）。与 `whitelist` / `steamWhitelist` 相互独立（后台面板改）。**赞助商（vipList/welcomeList）自动并入** |
 | `tooFarKillAmount` | `50` | 过远击杀扣分 |
 | `tooFarTagKeywords` | `["toofar","longshot"]` | 「过远击杀」标签关键字（Nightwatch 在 `contextTags` 里打标，忽略大小写） |
 | `headshotPercentThreshold` | `60` | 爆头率阈值 %（≥） |
@@ -237,6 +237,7 @@
 | `switchGuardMaxPerRun` | `50` | 单轮最多换回人次；超出的留到下一分钟 | — |
 
 > 跳过：`cause=staff`/带 `actor`（管理员/自动平衡/我们自己的换回）、`whitelist`/`steamWhitelist`/`vipList`、无 `previousFaction`、**开局 `switchGuardGraceSeconds` 秒内**。
+> 注：判定用的是 `db.getExemptList` —— `whitelist`/`steamWhitelist` 里**自动并入赞助商（vipList/welcomeList）和当前有效预留位**。
 > ⚠️ cron 最小 1 分钟 → 换边后最多约 60 秒才被换回。
 
 ## 14. 常用改动示例

@@ -123,13 +123,9 @@ function cursorTime(c: Cursor): number {
   return Number.isFinite(t) ? t : 0;
 }
 
-/** 白名单（Kinja）/ Steam 风险白名单 / VIP：不换回 */
+/** 豁免换边检测：业力白名单 / Steam 风险白名单（两者都自动并入赞助商 vipList+welcomeList） */
 function exempt(steamId: string): boolean {
-  return (
-    db.getList("whitelist").includes(steamId) ||
-    db.getList("steamWhitelist").includes(steamId) ||
-    db.getList("vipList").includes(steamId)
-  );
+  return db.getExemptList("whitelist").includes(steamId) || db.getExemptList("steamWhitelist").includes(steamId);
 }
 
 /** 从 `/status` 响应里取 `matchSeconds`（对局已进行秒数）；没有/非法返回 null */

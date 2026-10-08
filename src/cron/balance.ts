@@ -53,7 +53,7 @@ function sleep(ms: number): Promise<void> {
 }
 
 function inWhitelist(steamId: string): boolean {
-  return db.getList("whitelist").includes(steamId);
+  return db.getExemptList("whitelist").includes(steamId);
 }
 
 /** 取名字开头的 `[tag]`（括号内内容原样，空则不认） */

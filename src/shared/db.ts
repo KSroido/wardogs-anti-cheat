@@ -38,10 +38,20 @@ function parseList(raw: string | null | undefined): string[] {
 
 /** 进程内缓存：每个 Worker 在「每次请求 / 每轮 cron」开头 `refreshSettings` 一次，之后同步读 */
 let _settings: Record<SettingKey, string[]> | null = null;
+/** 有效预留位（cron 写 `flags.reserved_valid`，这里缓存；也默认豁免所有检测） */
+let _reservedValid: string[] = [];
 
-/** 读整个 settings 表并刷新进程内缓存。 */
+/**
+ * 刷新运行期缓存：
+ *  - `settings` 表 → 各白名单/名单（**面板 Worker 独占写**）；
+ *  - `flags.reserved_valid` → 当前**有效预留位**（**cron 独占写**，见 `reserved.ts refreshReservedValid`）。
+ * 各 Worker 每次请求/每轮 cron 开头调一次，之后同步读。
+ */
 export async function refreshSettings(d1: D1Database): Promise<void> {
-  const r = await d1.prepare(`SELECT key, value FROM settings`).all();
+  const [r, flagRow] = await Promise.all([
+    d1.prepare(`SELECT key, value FROM settings`).all(),
+    d1.prepare(`SELECT value FROM flags WHERE key = 'reserved_valid'`).first()
+  ]);
   const map: Record<string, string[]> = {};
   for (const row of r.results ?? []) {
     const o = row as Record<string, unknown>;
@@ -50,11 +60,17 @@ export async function refreshSettings(d1: D1Database): Promise<void> {
   const s = {} as Record<SettingKey, string[]>;
   for (const k of SETTING_KEYS) s[k] = map[k] ?? [];
   _settings = s;
+  _reservedValid = parseList(flagRow ? String((flagRow as Record<string, unknown>).value ?? "") : null);
 }
 
 /** 同步读缓存名单（refreshSettings 之后调用；没刷新过则空数组） */
 export function getList(key: SettingKey): string[] {
   return _settings ? _settings[key] ?? [] : [];
+}
+
+/** 当前**有效预留位** steamId（只读；由 cron 写 `flags.reserved_valid`，见 reserved.ts） */
+export function getReservedValid(): string[] {
+  return _reservedValid;
 }
 
 /** 读单个 key 的原始字符串（面板读用） */
@@ -79,9 +95,23 @@ export async function setSetting(d1: D1Database, key: string, value: string): Pr
   }
 }
 
+/** 赞助商名单：这两个名单里的人**默认豁免所有检测**（等价于自动加入下面三个白名单） */
+const SPONSOR_KEYS: SettingKey[] = ["vipList", "welcomeList"];
+
+/**
+ * 「检测豁免」名单 = 指定白名单 ∪ 赞助商两个名单（vipList + welcomeList）∪ **有效预留位**（`flags.reserved_valid`）。
+ * 即：赞助商 + 有效预留位玩家默认豁免所有检测（业力 / VAC / Steam 风险 / 换边），后台不用重复加人。
+ */
+export function getExemptList(key: "whitelist" | "vacWhitelist" | "steamWhitelist"): string[] {
+  const s = new Set(getList(key));
+  for (const k of SPONSOR_KEYS) for (const id of getList(k)) s.add(id);
+  for (const id of _reservedValid) s.add(id);
+  return [...s];
+}
+
 /** 取玩家的初始/重置业力：白名单内用 whitelistKarma，其他人用 initialKarma */
 export function initialKarmaFor(steamId: string): number {
-  return getList("whitelist").includes(steamId) ? CONFIG.whitelistKarma : CONFIG.initialKarma;
+  return getExemptList("whitelist").includes(steamId) ? CONFIG.whitelistKarma : CONFIG.initialKarma;
 }
 
 export async function insertRawEvent(
@@ -495,8 +525,8 @@ export async function resetMatch(d1: D1Database): Promise<void> {
     .prepare(`UPDATE players SET karma = ?, fired_rules = '', rename_deducted = 0`)
     .bind(CONFIG.initialKarma)
     .run();
-  // 白名单玩家单独抬到 whitelistKarma（规则照常判定，只是缓冲更厚）
-  const wl = getList("whitelist");
+  // 白名单玩家单独抬到 whitelistKarma（规则照常判定，只是缓冲更厚）；赞助商也算（getExemptList）
+  const wl = getExemptList("whitelist");
   if (wl.length > 0) {
     const placeholders = wl.map(() => "?").join(",");
     await d1
@@ -513,7 +543,7 @@ export async function resetMatch(d1: D1Database): Promise<void> {
  * cron 每分钟调一次，兜底纠正任何被误改/误扣的白名单业力——高手组应该始终 >= 150。
  */
 export async function syncWhitelistKarma(d1: D1Database): Promise<void> {
-  const wl = getList("whitelist");
+  const wl = getExemptList("whitelist");
   if (wl.length === 0) return;
   const placeholders = wl.map(() => "?").join(",");
   await d1

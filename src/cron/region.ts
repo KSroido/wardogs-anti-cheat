@@ -60,7 +60,7 @@ async function maybeAnnounce(env: Env, name: string): Promise<void> {
  */
 export async function steamWhitelistUnban(env: Env): Promise<void> {
   if (!CONFIG.steamWhitelistUnbanEnabled) return;
-  const wl = new Set(db.getList("steamWhitelist"));
+  const wl = new Set(db.getExemptList("steamWhitelist"));
   if (wl.size === 0) return;
 
   const rows = await db.listExecutedActions(env.DB, "regionban");
@@ -90,7 +90,7 @@ export async function regionCheck(env: Env, list: PlayerInfo[]): Promise<void> {
   if (players.length === 0) return;
 
   // 白名单豁免：不查 Steam、不封禁；并复位 region_allow（条件更新，值没变不写库）
-  const wl = new Set(db.getList("steamWhitelist"));
+  const wl = new Set(db.getExemptList("steamWhitelist"));
   const targets: PlayerInfo[] = [];
   for (const p of players) {
     if (wl.has(p.steamId)) await db.setRegionAllow(env.DB, p.steamId, true);

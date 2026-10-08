@@ -43,6 +43,8 @@ const PREV_COUNT_KEY = "reserved_prev_count";
 const DRAW_DAY_KEY = "reserved_draw_day";
 /** 今天是否已发过暖服卡（东八区日期）——每天只发一次，发过就不再看跨越阈值 */
 const GRANT_DAY_KEY = "reserved_grant_day";
+/** `flags` 里存「当前有效预留位 steamId 列表」的 key（cron 每分钟刷新，供各 Worker 判定豁免用） */
+const RESERVED_VALID_KEY = "reserved_valid";
 
 const DAY_MS = 86_400_000;
 
@@ -147,6 +149,28 @@ async function announceEach(env: Env, template: string, names: string[]): Promis
       await db.logError(env.DB, "reserved", `grant announce failed: ${r.status} (${n})`);
     }
   }
+}
+
+/**
+ * 刷新「当前**有效**预留位」的 steamId 列表 → 写进 D1 `flags.reserved_valid`（JSON 数组）。
+ *
+ * 供**所有 Worker** 的 `db.getExemptList()` 用（有效预留位玩家默认豁免所有检测：业力 / VAC / Steam 风险 / 换边）。
+ * 每分钟 cron 调一次；拉取失败**不动 D1**（沿用上次的值），避免网络抖动导致误伤预留位玩家。
+ * 「有效」= `expiresAtUtc` 为空（永久）或还没过期。
+ *
+ * 注：`settings` 表只归面板 Worker 写（用户编辑的白名单）；这里写的是**运行期状态**，所以放 `flags`。
+ */
+export async function refreshReservedValid(env: Env): Promise<void> {
+  const r = await reservedSlots(env);
+  if (!r.ok) return;
+  const now = Date.now();
+  const ids: string[] = [];
+  for (const [id, row] of parseReserved(r.data)) {
+    const exp = row.expiresAtUtc ? Date.parse(row.expiresAtUtc) : NaN;
+    // 永久（expiresAtUtc 为空）或未过期；到期时间读不出来的也按「有效」放过（宁可不误封）
+    if (!row.expiresAtUtc || !Number.isFinite(exp) || exp > now) ids.push(id);
+  }
+  await db.setFlag(env.DB, RESERVED_VALID_KEY, JSON.stringify(ids));
 }
 
 /**
