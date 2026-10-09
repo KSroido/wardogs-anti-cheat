@@ -53,6 +53,11 @@
 - [ ] 区域封禁的 23 名受害者是否解封（加 `steamWhitelist` 现会**自动回溯解封**；不在白名单里的仍需手动 `DELETE /bans/{steamId}`）
 - [ ] `.env` 里补写 `STEAM_API_KEY`（当前可能缺，只影响本地开发）
 
+### QQ 机器人（独立仓库 `KSroido/wardogs-qqbot`）
+
+- [ ] `/dashboard` 里加一块「QQ 绑定」：显示 `qq_bindings`（openid ↔ steamId）并支持手动删除（帮人解绑）。绑定表在本仓库的同一个 D1 里。
+- [ ] 可选：把「绑定过的 QQ」也计入换边豁免（目前换边由 QQ 机器人直接调 NW 改阵营，和 in-game 换边守卫互不影响）。
+
 ### 已知局限
 
 - [ ] `loccountrycode` 是玩家**自填**的可选字段 → 留空即可绕过区域限制。是否需要更强的区域判定？
