@@ -234,6 +234,7 @@
 | `switchGuardGraceSeconds` | `600` | **开局保护**：`/status` 的 `matchSeconds` 小于它就允许自由换边；`0` = 关闭 | — |
 | `switchGuardLowPopMaxPlayers` | `50` | **低人数保护**：`/status` 的 `players.current` ≤ 它就允许自由换边（并私聊换边的人）；`0` = 关闭 | — |
 | `switchGuardLowPopNotice` | `人数大于50人后禁止换边` | 低人数期间私聊换边的人；留空 = 不提示 | — |
+| `switchGuardPerMatchAllowance` | `1` | **每局换队额度**：`match` 号变化后每人可换 N 次（按 `flags.current_match` 记账 → 换局不继承）；`0` = 关闭 | — |
 | `switchGuardMaxPerRun` | `50` | 单轮最多换回人次；超出的留到下一分钟 | — |
 
 > 跳过：`cause=staff`/带 `actor`（管理员/自动平衡/我们自己的换回）、`whitelist`/`steamWhitelist`/`vipList`、无 `previousFaction`、**开局 `switchGuardGraceSeconds` 秒内**。

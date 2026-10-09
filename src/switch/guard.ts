@@ -6,10 +6,12 @@
 //   - 白名单（Kinja `whitelist`）/ Steam 风险白名单（`steamWhitelist`）/ VIP（`vipList`）；
 //   - 没有 `previousFaction`、或 `previousFaction === faction` 的。
 //
-// 两种「允许换边」的保护（都不换回，但都推进游标、之后不回溯）：
+// 三种「允许换边」的情况（都不换回，但都推进游标、之后不回溯）：
 //   - **开局保护**：`/status` 的 `matchSeconds < switchGuardGraceSeconds`（默认 600s = 开局 10 分钟）→ 静默放行；
 //   - **低人数保护**：`/status` 的 `players.current <= switchGuardLowPopMaxPlayers`（默认 50）→ 放行，但**私聊换边的人**
-//     `switchGuardLowPopNotice`（「人数大于50人后禁止换边」）。
+//     `switchGuardLowPopNotice`（「人数大于50人后禁止换边」）；
+//   - **每局换队额度**：`match` 号变化后每人可换 `switchGuardPerMatchAllowance`（默认 1）次，按 `flags.current_match` 记账
+//     → **match 之间不继承**（换局清零）。
 //
 // 去重/并发（与 join.ts / leave.ts 同款）：游标 flags.switch_cursor **逐条原子推进** + 事件 id 精确去重，
 // 首次运行只落游标、不回补历史；重叠的两轮 cron 只有一个能处理同一批事件。
@@ -49,6 +51,8 @@ const HEARTBEAT_KEY = "switch_heartbeat";
 const LAST_REVERT_KEY = "switch_last_revert";
 /** 每个 steamId 上次「低人数换边提示」时间（毫秒），提示节流用 */
 const LAST_NOTICE_KEY = "switch_last_notice";
+/** 每局换队额度的记账：`{ "<matchId>": { "<steamId>": 已用次数 } }`（按 match 分桶 → 换局不继承） */
+const PER_MATCH_KEY = "switch_match_used";
 
 function str(v: unknown): string {
   if (typeof v === "string") return v;
@@ -211,6 +215,21 @@ export async function switchGuard(env: Env): Promise<void> {
     if (lowPop) console.log(`[switch] 低人数保护：在线 <= ${CONFIG.switchGuardLowPopMaxPlayers}，本轮不换回（只提示）`);
   }
 
+  // 每局换队额度：match 号变化后每人可换 N 次；按 `flags.current_match` 分桶记账 → **match 之间不继承**。
+  const perMatch = Math.max(0, Math.floor(CONFIG.switchGuardPerMatchAllowance));
+  const matchId = (await db.getFlag(env.DB, "current_match")) || "";
+  let usedMap: Record<string, Record<string, number>> = {};
+  try {
+    const raw = await db.getFlag(env.DB, PER_MATCH_KEY);
+    const v = raw ? JSON.parse(raw) : null;
+    if (v && typeof v === "object" && !Array.isArray(v)) usedMap = v as Record<string, Record<string, number>>;
+  } catch {
+    usedMap = {};
+  }
+  // 换局（或首次见到）：只保留当前 match 的桶，上一局的记账直接丢弃
+  const usedCounts: Record<string, number> = matchId && usedMap[matchId] && typeof usedMap[matchId] === "object" ? { ...usedMap[matchId] } : {};
+  let usedDirty = false;
+
   // 游标**逐条原子推进**：处理一条之前先把 flag 从「本轮读到的值」改成「这条事件」，抢到才处理。
   let owned: string = cursorRaw;
   for (let i = start; i < events.length; i++) {
@@ -246,6 +265,14 @@ export async function switchGuard(env: Env): Promise<void> {
       continue;
     }
 
+    // 每局换队额度：本局还没用满 → 放行（不换回），记一次；用满后再换就换回
+    if (perMatch > 0 && matchId && (usedCounts[e.steamId] ?? 0) < perMatch) {
+      usedCounts[e.steamId] = (usedCounts[e.steamId] ?? 0) + 1;
+      usedDirty = true;
+      console.log(`[switch] 每局换队额度 ${e.playerName} (${e.steamId}) match=${matchId} used=${usedCounts[e.steamId]}/${perMatch}`);
+      continue;
+    }
+
     // 安全网冷却：同一玩家短时间内不重复换回
     if (cooldownMs > 0 && now - (last[e.steamId] ?? 0) < cooldownMs) continue;
 
@@ -267,5 +294,9 @@ export async function switchGuard(env: Env): Promise<void> {
 
   if (dirty) await db.setFlag(env.DB, LAST_REVERT_KEY, JSON.stringify(last));
   if (noticeDirty) await db.setFlag(env.DB, LAST_NOTICE_KEY, JSON.stringify(lastNotice));
+  if (usedDirty && matchId) {
+    usedMap = { [matchId]: usedCounts }; // 只留当前局，丢掉旧局的（不继承）
+    await db.setFlag(env.DB, PER_MATCH_KEY, JSON.stringify(usedMap));
+  }
   if (moved > 0) console.log(`[switch] reverted ${moved} player(s)`);
 }

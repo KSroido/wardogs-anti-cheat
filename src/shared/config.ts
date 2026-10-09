@@ -355,6 +355,12 @@ export const CONFIG = {
   switchGuardLowPopMaxPlayers: 50,
   /** 低人数（≤ switchGuardLowPopMaxPlayers）期间玩家换边时的私聊提示；留空 = 不提示 */
   switchGuardLowPopNotice: "人数大于50人后禁止换边",
+  /**
+   * **每局换队额度**：`match` 号变化后，每个玩家允许换队伍这么多次（默认 1 次）。
+   * 「match 之间不继承」：额度按 D1 `flags.current_match`（hook 收到新对局第一个击杀时更新）记账，换局自动清零。
+   * `0` = 关闭这个额外放行。
+   */
+  switchGuardPerMatchAllowance: 1,
   /** 单轮最多换回多少人次（0 = 不限）。超出的留到下一分钟继续（不丢）。 */
   switchGuardMaxPerRun: 50
 };

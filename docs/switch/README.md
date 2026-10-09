@@ -47,6 +47,7 @@
 | --- | --- |
 | **对局进行不满 `switchGuardGraceSeconds`（默认 600s = 开局 10 分钟）** | **开局保护**：开局随便换（依据 `/status` 的 `matchSeconds`）；游标照常推进，之后**不回溯**。静默放行 |
 | **在线人数 ≤ `switchGuardLowPopMaxPlayers`（默认 50）** | **低人数保护**：人数少时随便换（依据 `/status` 的 `players.current`）；但会**私聊换边的人** `switchGuardLowPopNotice`（默认「人数大于50人后禁止换边」）。游标照常推进，之后**不回溯** |
+| **本局换队次数 < `switchGuardPerMatchAllowance`（默认 1）** | **每局换队额度**：`match` 号变化后每人可换 N 次（按 `flags.current_match` 记账，**换局不继承**）。用完再换就换回 |
 | `cause=staff` 或 `actor` 有值 | 管理员手动换队 / 自动平衡 / **我们自己的换回** —— 不碰，也避免自己换回自己造成死循环 |
 | `whitelist`（Kinja）/ `steamWhitelist` / `vipList` | 豁免名单 |
 | `previousFaction` 为空、或 `previousFaction === faction` | 没有可换回的队 |
@@ -66,6 +67,7 @@
 | `switch_heartbeat` | cron | 每轮都写的时间戳；CI 的 `Verify switch` 用它确认 Worker 活着 |
 | `switch_last_revert` | cron | 每个 steamId 上次被换回的时间（冷却用） |
 | `switch_last_notice` | cron | 每个 steamId 上次「低人数换边提示」的时间（提示节流用） |
+| `switch_match_used` | cron | 每局换队额度记账 `{ "<matchId>": { "<steamId>": 已用次数 } }`（只留当前局） |
 | `switch_guard` | 人 | `'0'` = 关闭换边守卫（**运行时开关**，改完下一分钟生效） |
 
 ## 所需密钥
@@ -86,6 +88,7 @@
 | `switchGuardGraceSeconds` | `600` | **开局保护**：对局进行不满这么多秒时允许自由换边（用 `/status` 的 `matchSeconds`）；`0` = 关闭 |
 | `switchGuardLowPopMaxPlayers` | `50` | **低人数保护**：在线人数 **≤** 该值时允许自由换边（用 `/status` 的 `players.current`）；`0` = 关闭 |
 | `switchGuardLowPopNotice` | `人数大于50人后禁止换边` | 低人数期间**私聊换边的人**的提示；留空 = 不提示（同人按 `switchGuardRevertCooldownSeconds` 节流） |
+| `switchGuardPerMatchAllowance` | `1` | **每局换队额度**：`match` 号变化后每人允许换队 N 次（按 `flags.current_match` 记账 → **换局不继承**）；`0` = 关闭 |
 | `switchGuardMaxPerRun` | `50` | 单轮最多换回多少人次；超出的留到下一分钟 |
 
 ## 排错
