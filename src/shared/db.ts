@@ -26,11 +26,12 @@ export const SETTING_KEYS: SettingKey[] = [
   "steamBlockedCodes"
 ];
 
+/** 解析 JSON 数组并**按值去重**（防止人为重复项影响判定/展示）；空值/非法 JSON → 空数组 */
 function parseList(raw: string | null | undefined): string[] {
   if (!raw) return [];
   try {
     const v = JSON.parse(raw);
-    return Array.isArray(v) ? v.map((x) => String(x)).filter(Boolean) : [];
+    return Array.isArray(v) ? [...new Set(v.map((x) => String(x)).filter(Boolean))] : [];
   } catch {
     return [];
   }

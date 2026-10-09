@@ -144,7 +144,10 @@ export async function dashboardApi(env: Env, request: Request): Promise<Response
     if (!body || typeof body !== "object") return json({ error: "bad body" }, 400);
 
     if (kind === "lists") {
-      const values = Array.isArray(body.values) ? body.values.map((x) => String(x).trim()).filter(Boolean) : [];
+      // 去重（防人为重复项）：存进 D1 前先按值去重
+      const values = Array.isArray(body.values)
+        ? [...new Set(body.values.map((x) => String(x).trim()).filter(Boolean))]
+        : [];
       await db.setSetting(env.DB, key, JSON.stringify(values));
       return json({ ok: true, key, count: values.length });
     }
