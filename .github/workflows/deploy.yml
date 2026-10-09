@@ -211,6 +211,7 @@ jobs:
           sync NIGHTWATCH_USERNAME "$NW_USER"
           sync NIGHTWATCH_PASSWORD "$NW_PASS"
           sync STEAM_API_KEY      "$STEAM_KEY"
+          sync RCON_PASSWORD      "$RCON_PASS"
           exit $fail
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -218,6 +219,7 @@ jobs:
           NW_USER: ${{ secrets.NIGHTWATCH_USERNAME }}
           NW_PASS: ${{ secrets.NIGHTWATCH_PASSWORD }}
           STEAM_KEY: ${{ secrets.STEAM_API_KEY }}
+          RCON_PASS: ${{ secrets.RCON_PASSWORD }}
 
   # ---------- 4b. 同步 hook Worker 的密钥 ----------
   # 同上：secret 不跨 Worker 继承。hook 也要 NIGHTWATCH_*（封禁/公告/拉名单）、STEAM_API_KEY
@@ -258,6 +260,7 @@ jobs:
           sync NIGHTWATCH_USERNAME "$NW_USER"
           sync NIGHTWATCH_PASSWORD "$NW_PASS"
           sync STEAM_API_KEY      "$STEAM_KEY"
+          sync RCON_PASSWORD      "$RCON_PASS"
           exit $fail
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -265,6 +268,7 @@ jobs:
           NW_USER: ${{ secrets.NIGHTWATCH_USERNAME }}
           NW_PASS: ${{ secrets.NIGHTWATCH_PASSWORD }}
           STEAM_KEY: ${{ secrets.STEAM_API_KEY }}
+          RCON_PASS: ${{ secrets.RCON_PASSWORD }}
 
   # ---------- 4c. 同步 friends Worker 的密钥 ----------
   # 独立第三个 Worker，secret 同样不共享（拉在线名单要 NW 登录、查好友要 STEAM_API_KEY）。
@@ -304,6 +308,7 @@ jobs:
           sync NIGHTWATCH_USERNAME "$NW_USER"
           sync NIGHTWATCH_PASSWORD "$NW_PASS"
           sync STEAM_API_KEY      "$STEAM_KEY"
+          sync RCON_PASSWORD      "$RCON_PASS"
           sync ADMIN_TOKEN        "$ADMIN_TOKEN"
           exit $fail
         env:
@@ -312,6 +317,7 @@ jobs:
           NW_USER: ${{ secrets.NIGHTWATCH_USERNAME }}
           NW_PASS: ${{ secrets.NIGHTWATCH_PASSWORD }}
           STEAM_KEY: ${{ secrets.STEAM_API_KEY }}
+          RCON_PASS: ${{ secrets.RCON_PASSWORD }}
           ADMIN_TOKEN: ${{ secrets.ADMIN_TOKEN }}
 
   # ---------- 4d. 同步 switch Worker 的密钥 ----------
@@ -351,12 +357,14 @@ jobs:
           }
           sync NIGHTWATCH_USERNAME "$NW_USER"
           sync NIGHTWATCH_PASSWORD "$NW_PASS"
+          sync RCON_PASSWORD      "$RCON_PASS"
           exit $fail
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           NW_USER: ${{ secrets.NIGHTWATCH_USERNAME }}
           NW_PASS: ${{ secrets.NIGHTWATCH_PASSWORD }}
+          RCON_PASS: ${{ secrets.RCON_PASSWORD }}
 
   # ---------- 5. 部署后验证 ----------
   # hook：健康检查 + 最近错误
