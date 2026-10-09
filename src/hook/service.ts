@@ -2,7 +2,7 @@
 
 import { CONFIG } from "../shared/config";
 import * as db from "../shared/db";
-import { banAndAnnounce } from "../shared/rcon";
+import { broadcast, kickPlayer } from "../shared/rcon";
 import { evaluateRules } from "./rules";
 import { getSteamBans } from "../shared/steam";
 import type { Env, KillEvent, PlayerContext, RuleHit } from "../shared/types";
@@ -251,34 +251,40 @@ async function evaluatePlayer(env: Env, ctx: ExecutionContext, steamId: string):
 }
 
 async function enforceBan(env: Env, steamId: string, name: string, reason: string): Promise<void> {
-  const r = await banAndAnnounce(env, name, steamId, reason);
-  if (r.ban.ok) {
+  const message = `${name}因疑似作弊被封禁, 申诉请加Q群`;
+  const r = await kickPlayer(env, steamId, reason);
+  // 404 = 玩家已不在（已离线/已踢）→ 也当作完成，别反复重试
+  if (r.ok || r.status === 404) {
     await db.markActionExecuted(env.DB, steamId, "kick");
-    // 业力扣到 0 才封禁 → 封禁成功后复位状态（业力/本局进度），管理员解封后不会再被自动二次封
+    // 踢出后复位状态（业力/本局进度），保证玩家重进时是干净的
     await db.resetPlayerAfterBan(env.DB, steamId);
+    const b = await broadcast(env, message);
+    if (!b.ok) await db.logError(env.DB, "ban", `kick announce failed: ${b.status}`);
   } else {
-    // 封禁失败：删掉 pending 记录，下次再扣到 0 时能重新入队重试；并记日志方便排错
-    await db.logError(env.DB, "ban", `ban ${steamId} failed: ${r.ban.status}`);
+    // 踢出失败：删掉 pending 记录，下次再扣到 0 时能重新入队重试；并记日志方便排错
+    await db.logError(env.DB, "ban", `kick ${steamId} failed: ${r.status}`);
     await db.deleteAction(env.DB, steamId, "kick");
   }
-  await notifyBan(env, name, steamId, reason, r.message);
-  console.log(`[ban] ${name} (${steamId}) reason=${reason} -> ${JSON.stringify(r)}`);
+  await notifyBan(env, name, steamId, reason, message);
+  console.log(`[kick] ${name} (${steamId}) reason=${reason} -> ${r.status}`);
 }
 
 async function enforceMineBan(env: Env, steamId: string, name: string, reason: string): Promise<void> {
   const message = CONFIG.mineBanAnnounce.replace("{name}", name);
-  const r = await banAndAnnounce(env, name, steamId, reason, message);
-  if (r.ban.ok) {
+  const r = await kickPlayer(env, steamId, reason);
+  if (r.ok || r.status === 404) {
     await db.markActionExecuted(env.DB, steamId, "mineban");
-    // 封禁后复位状态（业力/本局进度），避免管理员解封后玩家被自动再次封禁
+    // 踢出后复位状态（业力/本局进度），避免玩家重进后被自动再次踢
     await db.resetPlayerAfterBan(env.DB, steamId);
+    const b = await broadcast(env, message);
+    if (!b.ok) await db.logError(env.DB, "mineban", `kick announce failed: ${b.status}`);
   } else {
-    // 封禁失败：删 pending 记录，下次再埋雷时能重新入队；并记日志
-    await db.logError(env.DB, "mineban", `mineban ${steamId} failed: ${r.ban.status}`);
+    // 踢出失败：删 pending 记录，下次再埋雷时能重新入队；并记日志
+    await db.logError(env.DB, "mineban", `kick ${steamId} failed: ${r.status}`);
     await db.deleteAction(env.DB, steamId, "mineban");
   }
-  await notifyBan(env, name, steamId, reason, r.message);
-  console.log(`[mineban] ${name} (${steamId}) reason=${reason} -> ${JSON.stringify(r)}`);
+  await notifyBan(env, name, steamId, reason, message);
+  console.log(`[minekick] ${name} (${steamId}) reason=${reason} -> ${r.status}`);
 }
 
 async function notifyBan(env: Env, name: string, steamId: string, reason: string, message: string): Promise<void> {

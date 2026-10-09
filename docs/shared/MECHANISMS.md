@@ -144,27 +144,28 @@ else {
 
 ## 地雷硬规则
 
-- 击杀事件 `cause` 命中 `mineBanKeywords`（默认 `["atmine"]`，即 `ID.Item.ATMine`，**只匹配 ATMine**，不含 IED/C4）→ 立即**永久封禁击杀者（=埋雷者）**。
+- 击杀事件 `cause` 命中 `mineBanKeywords`（默认 `["atmine"]`，即 `ID.Item.ATMine`，**只匹配 ATMine**，不含 IED/C4）→ 立即**踢出**击杀者（=埋雷者）。
 - **不受满人限制**，非满人也执行。
-- 同一玩家同一次埋雷只处理一次：`queueActionOnce('mineban')` **只看 pending** 去重（防同一次击杀事件重放导致重复封禁刷屏）；封禁成功后记录转 executed 并复位玩家状态（见「封禁 + 公告」），所以管理员手动解封后再埋雷**能再次封禁**；封禁失败删记录下轮重试。
+- 同一玩家同一次埋雷只处理一次：`queueActionOnce('mineban')` **只看 pending** 去重（防同一次击杀事件重放导致重复踢出刷屏）；踢出成功后记录转 executed 并复位玩家状态（见「踢出 + 公告」），所以再埋雷**能再次踢出**；踢出失败删记录下轮重试。
 - 自杀 / 自雷跳过（`killerId === victimId`）。
 - **只针对击杀**：读不到地雷「放置」事件（无坐标 / 时间 / 放置者），所以只能用「被地雷炸死的人」反推。
 - 载具类名不算：`cause` 以 `vehicle.` / `id.vehicle.` 开头直接排除（防 `MineLayer` 之类的载具被误判）。
 
 ## Steam 账户风险（区域 / 等级 / 私密）
 
-每分钟对在线玩家用 Steam 查三类风险（区域/可见性走 `GetPlayerSummaries`，等级走 `GetSteamLevel`；均按 `regionCacheTtlMs` 缓存 6h）。**不在 `steamWhitelist`** 且命中任一 → `banPlayer` **永ban**：
+每分钟对在线玩家用 Steam 查三类风险（区域/可见性走 `GetPlayerSummaries`，等级走 `GetSteamLevel`；均按 `regionCacheTtlMs` 缓存 6h）。**不在 `steamWhitelist`** 且命中任一 → `kickPlayer` **踢出**：
 
-- **区域**在 `steamBlockedCodes`（`TH/KH/IN/MM/PH/ID/RU`）里 → 永ban + 置 `players.region_allow=0`；**其它国家一律放过**（黑名单模式；`CN/HK/MO/TW/SG/MY/JP` 等均不封），并把 `region_allow` 复位为 1；
-- **等级** `<= steamLevelBanMax`（默认 1，即 0 级/1 级新号）→ 永ban（`steamLevelCheckMaxPerRun` 限流，冷启动分轮次查）；
-- **账号整个私密**（`communityvisibilitystate === 1`，`steamBanPrivateProfile`）→ 永ban；
+- **区域**在 `steamBlockedCodes`（`TH/KH/IN/MM/PH/ID/RU`）里 → 踢出 + 置 `players.region_allow=0`；**其它国家一律放过**（黑名单模式；`CN/HK/MO/TW/SG/MY/JP` 等均不踢），并把 `region_allow` 复位为 1；
+- **等级** `<= steamLevelBanMax`（默认 1，即 0 级/1 级新号）→ 踢出（`steamLevelCheckMaxPerRun` 限流，冷启动分轮次查）；
+- **账号整个私密**（`communityvisibilitystate === 1`，`steamBanPrivateProfile`）→ 踢出；
 - **查不到即放过**：没挂区域 / 等级查不到（`-1`）/ 可见性未知（`0`）→ 一律按无风险处理，保持默认 `region_allow=1`；
-- `steamWhitelist` 里的 steamid **豁免全部三类**：不查 Steam、不封，并复位 `region_allow=1`；
+- `steamWhitelist` 里的 steamid **豁免全部三类**：不查 Steam、不踢，并复位 `region_allow=1`；
 - **白名单回溯解封**：`steamWhitelistUnban()` **不依赖在线列表**（被封的玩家根本不在线），从 D1 `actions`
   反查 `regionban` 的 `executed` 记录，命中白名单就 `DELETE /bans/{steamId}` 解封并标记 `reverted`
   （幂等，不会每分钟重复解封）。独立于 `region_check` flag，区域检查关掉也照常解封。
-- **不受满人限制**；三类共用 `queueActionOnce('regionban', persistent=true)` 去重（**任意状态**去重，封一次后不再重复，避免每分钟对同一在线玩家反复封禁；`reverted` 例外不挡，移出白名单后能再封；封禁失败删记录下轮重试）；
-- 封禁本身**静默**，每 `regionAnnounceEvery` 个才广播一次 `regionAnnounceTemplate`（只带一个人名）。
+- **不受满人限制**；用 `queueActionOnce('regionban', persistent=false)` 去重（**只看 pending**）—— 因为现在是 **kick（临时、可重进）**，
+  踢成功后记录转 executed 不挡，玩家重进被再次看到就再踢（否则踢一次就失效）；踢出失败删记录下轮重试；
+- 踢出本身**静默**，每 `regionAnnounceEvery` 个才广播一次 `regionAnnounceTemplate`（只带一个人名）。
   计数存 `flags.region_ban_count`，**广播失败不计数**（下一个人再试）。
 - 运行时可用 flag `region_check='0'` 关闭。
 
@@ -241,17 +242,25 @@ else {
   **过期直接丢弃**（避免 Worker 停机后用旧名单乱动）。
 - 结束后 `balanceCooldownSeconds`（120）秒冷却 —— 防止 `/players` 还没刷新导致立刻重复触发。
 
-## 封禁 + 公告
+## 踢出 + 公告
+
+> ⚠️ **当前所有处置都用 `kickPlayer()`（踢出），不是封禁。** 踢出是即时、**临时**的（玩家能立刻重进），不写 NW bans 表。
+> `banPlayer()` / `banAndAnnounce()` 仍保留在 `rcon.ts` 里但**已不在用**。
 
 `service.ts` `enforceBan()`：业力归零 →
 
 1. `db.queueActionOnce()` / `db.queueKick()` 写 `actions` 队列（**幂等**，同一 steamId 同类型的 pending 不重复入队）；
-2. `rcon.banPlayer()` → `POST /api/servers/{id}/bans`；
-3. `rcon.broadcast()` 全服公告；
-4. 封禁成功后：`db.markActionExecuted(steamId, action)` **只标记该 action** 的 pending 为 executed；
-5. 封禁成功后：`db.resetPlayerAfterBan(steamId)` **复位玩家状态**（业力回初始值、清空已扣规则、清空本局统计）。
+2. `rcon.kickPlayer(env, steamId, reason)` → `POST /api/servers/{id}/players/{steamId}/kick`（body `{reason}`，必填非空）；
+3. `rcon.broadcast()` 全服公告（文案**没改**，见下）；
+4. 踢出成功后：`db.markActionExecuted(steamId, action)` **只标记该 action** 的 pending 为 executed；
+5. 踢出成功后：`db.resetPlayerAfterBan(steamId)` **复位玩家状态**（业力回初始值、清空已扣规则、清空本局统计）。
 
-**「解封后不被自动二次封」的核心机制**（重要）：
+> ⚠️ 因为踢出是临时的：**区域检查**已从 `persistent=true` 改成 `persistent=false`（只看 pending 去重），
+> 否则"踢一次就永远不再踢"，玩家重进就失效。业力/地雷本来就是只看 pending 去重，不用改。
+>
+> 📢 公告文案（`enforceBan` 里的「因疑似作弊被封禁」、`mineBanAnnounce`）**暂未改**——仍写「被封禁」。需要的话改成「被踢出」。
+
+**「重进后不被自动二次踢」的核心机制**（重要）：
 
 - **复位业力/本局进度**：封禁成功后立刻把玩家业力恢复到初始值（白名单 150 / 普通 100），
   并清空 `fired_rules` + `player_stats`。否则管理员手动解封后，残留的 `karma=0` 会让玩家

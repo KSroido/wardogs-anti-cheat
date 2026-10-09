@@ -15,8 +15,8 @@
 1. **接收 Nightwatch 转发的击杀事件**（`POST` 任意路径，鉴权 `Authorization: Bearer FORWARD_TOKEN`）。
 2. 归一化字段 → 写 D1（`raw_events` / `kills` / `players` / `player_stats`）。
 3. 聚合统计 + 跑判定规则 → 扣业力 → 写 `karma_events`。
-4. 业力 ≤ 0 → 写 `actions` 队列 → RCON 永久封禁 + 全服公告。
-5. 地雷硬规则（`cause` 命中 `atmine`）→ 立即永ban 埋雷者。
+4. 业力 ≤ 0 → 写 `actions` 队列 → **踢出**（`kickPlayer`）+ 全服公告。
+5. 地雷硬规则（`cause` 命中 `atmine`）→ 立即**踢出**埋雷者。
 6. VAC / Steam 区域 / 等级 / 可见性查询（`src/shared/steam.ts`）。
 7. `matchId` 变化时重置全服业力 + 欢迎在线赞助商。
 8. 提供 GET 后台查询接口。

@@ -292,6 +292,23 @@ export async function unban(env: Env, steamId: string): Promise<RconResult> {
 }
 
 /**
+ * 踢出单玩家：POST /api/servers/{id}/players/{steamId}/kick，body `{ reason }`。
+ * ⚠️ `reason` **必填且非空**（实测缺了/空串 → HTTP 400 校验错误）。
+ * 与封禁不同：踢出是**即时、临时**的（玩家可以立刻重进），不写 bans 表。
+ * 理由沿用封禁那套（末尾由 `withAppealNote` 追加申诉提示）。
+ */
+export async function kickPlayer(env: Env, steamId: string, reason: string): Promise<RconResult> {
+  const id = await getServerId(env);
+  if (!id) return { ok: false, status: 0, data: { error: "no server id" } };
+  return nwRequest(
+    env,
+    "/api/servers/" + encodeURIComponent(id) + "/players/" + encodeURIComponent(steamId) + "/kick",
+    "POST",
+    { reason: withAppealNote(reason) }
+  );
+}
+
+/**
  * 预留位列表：GET /api/servers/{id}/reserved-slots
  * 返回 { reservedSlots: [{ steamId, name, reason, expiresAtUtc }] }；expiresAtUtc 为空 = 永久预留。
  * 由 Nightwatch 前端 js/api.js 的 reservedSlots() 确认。

@@ -107,11 +107,12 @@
 | `getPlayers(env)` | 玩家列表（改名检测） |
 | `getServerLog(env, { kind, take })` | 服务器日志（进服事件等） |
 | `changeFaction(env, steamId, faction)` | 切换玩家队伍（自动平衡用） |
-| `banPlayer(env, steamId, reason, playerName?)` | 永久封禁单玩家（body 与面板 `createBan()` 对齐，`playerName` 建议带上，否则面板里按名字搜不到） |
+| `banPlayer(env, steamId, reason, playerName?)` | 永久封禁单玩家（body 与面板 `createBan()` 对齐，`playerName` 建议带上，否则面板里按名字搜不到）。**当前不在用**（已改成 kick） |
+| `kickPlayer(env, steamId, reason)` | **踢出**单玩家：`POST /players/{steamId}/kick`，body `{ reason }`（**必填非空**）。即时、临时、不写 bans 表。**当前所有处置都用它** |
 | `broadcast(env, message)` | 全服公告 |
 | `whisper(env, steamId, message)` | 私聊/悄悄话（单人） |
 | `unban(env, steamId)` | 解封 |
-| `banAndAnnounce(env, name, steamId, reason)` | **封禁 + 公告**（作弊封禁后广播） |
+| `banAndAnnounce(env, name, steamId, reason)` | **封禁 + 公告**（作弊封禁后广播）。**当前不在用** |
 | `reservedSlots(env)` | 预留位列表（`reserved.ts` 计算叠加天数用） |
 | `setReservedSlot(env, steamId, playerName, expiresAtUtc, reason?)` | 新增/覆盖预留位（**覆盖**语义，注意先读剩余） |
 | `listBans(env)` | 面板 bans 表原文（`{ bans: [...] }`），对账「封禁到底有没有进面板」用 |

@@ -10,7 +10,7 @@
 
 import { CONFIG } from "../shared/config";
 import * as db from "../shared/db";
-import { banPlayer, banAlreadyBanned, broadcast, unban } from "../shared/rcon";
+import { broadcast, kickPlayer, unban } from "../shared/rcon";
 import { getSteamProfiles } from "../shared/steam";
 import type { Env } from "../shared/types";
 import type { PlayerInfo } from "../shared/util";
@@ -124,25 +124,25 @@ export async function regionCheck(env: Env, list: PlayerInfo[]): Promise<void> {
     await db.ensurePlayer(env.DB, p.steamId, p.name, p.faction);
     if (regionBlocked) await db.setRegionAllow(env.DB, p.steamId, false);
 
-    // 风险是**持续条件**（每分钟重判）：用 persistent 去重（任意状态），封一次后不再重复封，
-    // 避免每分钟对同一在线玩家反复封禁/刷屏；管理员手动解封后也不会被自动再封。
-    // 失败则删记录下分钟重试。
-    const queued = await db.queueActionOnce(env.DB, p.steamId, p.name, "regionban", CONFIG.regionBanReason, true);
+    // 风险是**持续条件**（每分钟重判）：现在是 **kick**（临时、可重进），所以用 persistent=false
+    // —— 只按 pending 去重：踢成功后记录转 executed 不挡，玩家重进后被再次看到就再踢（否则踢一次就失效）。
+    const queued = await db.queueActionOnce(env.DB, p.steamId, p.name, "regionban", CONFIG.regionBanReason, false);
     if (!queued) continue;
-    // 封禁本身不直接发消息；发消息由 maybeAnnounce 按「每 N 个」节流
-    const r = await banPlayer(env, p.steamId, CONFIG.regionBanReason, p.name);
-    if (r.ok) {
+    // 踢出本身不直接发消息；发消息由 maybeAnnounce 按「每 N 个」节流
+    const r = await kickPlayer(env, p.steamId, CONFIG.regionBanReason);
+    // 404 = 玩家已不在（已离线/已踢）→ 也当作完成
+    if (r.ok || r.status === 404) {
       await db.markActionExecuted(env.DB, p.steamId, "regionban");
-      // 封禁后复位状态（业力/本局进度），避免管理员解封后玩家被自动再次封禁
+      // 踢出后复位状态（业力/本局进度），避免玩家重进后被自动再次踢
       await db.resetPlayerAfterBan(env.DB, p.steamId);
-      // 每 regionAnnounceEvery 个才发一次消息；「本来就已经被封」跳过时不再重复公告
-      if (!banAlreadyBanned(r)) await maybeAnnounce(env, p.name);
+      // 每 regionAnnounceEvery 个才发一次消息
+      await maybeAnnounce(env, p.name);
     } else {
       await db.deleteAction(env.DB, p.steamId, "regionban");
-      await db.logError(env.DB, "region", `regionban ${p.steamId} failed: ${r.status}`);
+      await db.logError(env.DB, "region", `regionkick ${p.steamId} failed: ${r.status}`);
     }
     console.log(
-      `[region] ban ${p.name} (${p.steamId}) region=${region} level=${level} visibility=${visibility} -> ${r.status}`
+      `[region] kick ${p.name} (${p.steamId}) region=${region} level=${level} visibility=${visibility} -> ${r.status}`
     );
   }
 }

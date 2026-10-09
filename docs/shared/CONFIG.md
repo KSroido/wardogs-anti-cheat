@@ -9,7 +9,7 @@
 | 配置项 | 当前值 | 含义 |
 | --- | --- | --- |
 | `initialKarma` | `100` | 玩家初始业力 |
-| `kickThreshold` | `0` | 业力 ≤ 该值触发永久封禁（只减不增） |
+| `kickThreshold` | `0` | 业力 ≤ 该值触发**踢出**（只减不增） |
 | `ruleSemantics` | `"all"` | `"all"`=所有命中规则累加扣分；`"short-circuit"`=命中第一条即停 |
 | `ruleIdempotent` 语义 | 每局一次 | 见 [RULES.md](RULES.md)「本局只扣一次」 |
 | `banReasonSuffix` | `"申诉请加群"` | 封禁理由末尾**自动**追加的申诉提示。`banPlayer()` 统一拼成 `<理由> \| 申诉请加群`，超长会截断明细但保证后缀完整。**所以配置里写理由时不要自己再写一遍。** |

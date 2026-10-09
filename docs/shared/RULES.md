@@ -1,7 +1,7 @@
 ﻿# 判定规则系统（`src/hook/rules.ts`）
 
 模型：**业力（karma）**。每个玩家初始 100 业力，**只减不增**；命中规则就扣对应分数；
-每局（`matchId`）重置一次；业力 ≤ `CONFIG.kickThreshold`（0）→ 永久封禁 + 全服公告。
+每局（`matchId`）重置一次；业力 ≤ `CONFIG.kickThreshold`（0）→ **踢出** + 全服公告。
 
 - 规则本体：[`src/hook/rules.ts`](../../src/hook/rules.ts)
 - 阈值/扣分数值：[`src/shared/config.ts`](../../src/shared/config.ts)，字段说明见 [CONFIG.md](CONFIG.md#2-判定阈值--扣分)
