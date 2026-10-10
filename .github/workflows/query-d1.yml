@@ -1,0 +1,42 @@
+# 手动查询线上 D1（只读）。排错/研究数据时用，避免本地没登录 wrangler 就查不了。
+#
+# 跑法：Actions → Query D1 → Run workflow，把 SQL 填进 sql 输入框。
+# 结果在 run 日志里（JSON）。
+#
+# ⚠️ 只读用途。不要在这里跑写操作（migrate/INSERT/UPDATE/DELETE 都走 deploy.yml 或专门的维护流程）。
+name: Query D1
+
+on:
+  workflow_dispatch:
+    inputs:
+      sql:
+        description: "要执行的 SQL（只读）"
+        type: string
+        required: true
+        default: "SELECT cause, COUNT(*) AS c FROM kills GROUP BY cause ORDER BY c DESC LIMIT 100"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: query-d1
+  cancel-in-progress: false
+
+jobs:
+  query:
+    name: Run read-only SQL
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      SQL: ${{ inputs.sql }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: Execute
+        run: npx wrangler d1 execute wardogs-anticheat --remote --json --command="$SQL"

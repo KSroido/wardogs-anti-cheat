@@ -1,5 +1,5 @@
 // Nightwatch 工作台 API 封装（替代游戏服 RCON 直连）
-// 走 nightwatch.wardogshub.net 域名（Cloudflare Worker 可访问），JWT 鉴权，能封离线玩家。
+// 走 nightwatch.to 域名（Cloudflare Worker 可访问），JWT 鉴权，能封离线玩家。
 // 接口文档见 docs/shared/NIGHTWATCH_API.md
 
 import { CONFIG } from "./config";
@@ -12,7 +12,7 @@ export interface RconResult {
   data: unknown;
 }
 
-const NW_BASE = "https://nightwatch.wardogshub.net";
+const NW_BASE = "https://nightwatch.to";
 const TOKEN_KEY = "nw_token";
 const TOKEN_EXP_KEY = "nw_token_expires";
 const SERVER_ID_KEY = "nw_server_id";
