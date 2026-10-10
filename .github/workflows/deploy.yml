@@ -414,9 +414,12 @@ jobs:
           npx wrangler d1 execute wardogs-anticheat --remote --json \
             --command="SELECT at, source, message FROM worker_errors WHERE $where ORDER BY id DESC LIMIT 20" \
             | sed -n '/^\[/,$p' | jq -r '.[0].results[]? | "\(.at)  [\(.source)] \(.message)"' > /tmp/errs.txt
-          # 已知可忽略的瞬时错误（Cloudflare D1 偶发网络抖动，非代码 bug）单独拎出来，只 warning 不判红
-          grep -iE 'D1_ERROR: Network connection lost' /tmp/errs.txt > /tmp/errs-benign.txt 2>/dev/null || true
-          grep -ivE 'D1_ERROR: Network connection lost' /tmp/errs.txt > /tmp/errs-real.txt 2>/dev/null || true
+          # 已知可忽略的瞬时/自愈错误（只 warning 不判红）单独拎出来：
+          #   - Cloudflare D1 偶发网络抖动（非代码 bug）
+          #   - NW 熔断拉闸 `breaker(live|control) tripped`（限流/锁死时的预期行为，已退避）
+          pattern='D1_ERROR: Network connection lost|breaker\((live|control)\) tripped'
+          grep -iE "$pattern" /tmp/errs.txt > /tmp/errs-benign.txt 2>/dev/null || true
+          grep -ivE "$pattern" /tmp/errs.txt > /tmp/errs-real.txt 2>/dev/null || true
           if [ -s /tmp/errs-benign.txt ]; then
             echo "::warning title=瞬时 D1 网络抖动（已忽略）::"
             cat /tmp/errs-benign.txt
@@ -465,6 +468,16 @@ jobs:
             fi
             sleep 15
           done
+          # server_full 不新有两种可能：cron 真挂了，或只是 NW 被限流/锁死、被熔断挡住（cron 本身在跑）。
+          # 后者是「上游不可用」而非「Worker 坏了」→ 只 warning 不判红，否则每次 NW 抽风 CI 都红。
+          breaker="$(npx wrangler d1 execute wardogs-anticheat --remote --json \
+                 --command="SELECT value FROM flags WHERE key='nw_breaker_live_until'" \
+                 2>/dev/null | sed -n '/^\[/,$p' | jq -r '.[0].results[0].value // empty')"
+          bs="$(date -d "$breaker" +%s 2>/dev/null)"
+          if [ -n "$bs" ] && [ "$bs" -gt "$(date +%s)" ]; then
+            echo "::warning title=cron 退避中::server_full 不刷新是因为 Nightwatch 被限流/锁死，熔断(live) 退避至 $breaker —— cron 本身在跑，非 Worker 故障"
+            exit 0
+          fi
           echo "::error title=cron 心跳超时::flags.server_full 超过 3 分钟没刷新，cron Worker 可能没在跑（看 [cron] 未配置…跳过本轮 / worker_errors）"
           exit 1
 
@@ -486,9 +499,12 @@ jobs:
           npx wrangler d1 execute wardogs-anticheat --remote --json \
             --command="SELECT at, source, message FROM worker_errors WHERE $where ORDER BY id DESC LIMIT 20" \
             | sed -n '/^\[/,$p' | jq -r '.[0].results[]? | "\(.at)  [\(.source)] \(.message)"' > /tmp/errs.txt
-          # 已知可忽略的瞬时错误（Cloudflare D1 偶发网络抖动，非代码 bug）单独拎出来，只 warning 不判红
-          grep -iE 'D1_ERROR: Network connection lost' /tmp/errs.txt > /tmp/errs-benign.txt 2>/dev/null || true
-          grep -ivE 'D1_ERROR: Network connection lost' /tmp/errs.txt > /tmp/errs-real.txt 2>/dev/null || true
+          # 已知可忽略的瞬时/自愈错误（只 warning 不判红）单独拎出来：
+          #   - Cloudflare D1 偶发网络抖动（非代码 bug）
+          #   - NW 熔断拉闸 `breaker(live|control) tripped`（限流/锁死时的预期行为，已退避）
+          pattern='D1_ERROR: Network connection lost|breaker\((live|control)\) tripped'
+          grep -iE "$pattern" /tmp/errs.txt > /tmp/errs-benign.txt 2>/dev/null || true
+          grep -ivE "$pattern" /tmp/errs.txt > /tmp/errs-real.txt 2>/dev/null || true
           if [ -s /tmp/errs-benign.txt ]; then
             echo "::warning title=瞬时 D1 网络抖动（已忽略）::"
             cat /tmp/errs-benign.txt
