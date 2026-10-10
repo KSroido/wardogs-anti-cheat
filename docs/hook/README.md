@@ -68,6 +68,7 @@ npx wrangler secret put STEAM_API_KEY
 | `raw_events` 有数据但没进 `kills` | 看 `worker_errors` 表（异常都写进去了），见 [../shared/OPERATIONS.md](../shared/OPERATIONS.md) |
 | 业力扣了但人没被踢 | `actions` 表有记录但没 `executed_at` → 多半是 `NIGHTWATCH_USERNAME/PASSWORD` 没配或登录失败；看日志里的登录报错 |
 | VAC 规则不触发 | `players.vac_checked_at` 是否为空（24h 内不重查）；`STEAM_API_KEY` 是否配了；`vac_ban_count` / `game_ban_count` 是否 > 0 |
+| NW 调用被限流/锁死 | `/diagnose` 的 `nwBreaker`：`live.until` 在未来 = 正在对游戏服类接口退避；`worker_errors` 有 `breaker(...) tripped`。见 [../shared/NIGHTWATCH_API.md](../shared/NIGHTWATCH_API.md#熔断-429--auth_locked_out-退避) |
 | `server_full = 0` | 判定只在满人时执行，人数由 **cron Worker** 写这个 flag → 去 [cron/README.md](README.md) 查心跳 |
 
 ```powershell

@@ -17,6 +17,69 @@ const TOKEN_KEY = "nw_token";
 const TOKEN_EXP_KEY = "nw_token_expires";
 const SERVER_ID_KEY = "nw_server_id";
 
+// ---------- 熔断（circuit breaker）----------
+// 背景：NW 换域名后旧 JWT 作废，若不收敛，hook/cron 会**每分钟狂发**请求，账号很快被 NW 以
+// `auth_locked_out: Too many failed authentication attempts` 锁死（2026-10-10 实测）。
+// 对策：按**端点类别**分别熔断 —— 会打游戏服（NW→RCON）的端点（live）与纯数据库/设置端点（control）
+// 互不牵连。命中 429 / auth_locked_out 就拉闸退避，冷却期内**直接跳过、不再发包**；成功一次即闭合。
+// 状态存 D1 flags（四个 Worker 共用）。
+type BreakerClass = "live" | "control";
+
+/** 会打游戏服（NW→RCON）的端点归为 live，其余（登录/封禁/设置）归 control。两类各有一道闸。 */
+function breakerClass(path: string): BreakerClass {
+  return /\/(status|players|broadcast|server-log|reserved-slots)([/?]|$)/.test(path) ? "live" : "control";
+}
+function breakerUntilKey(cls: BreakerClass): string {
+  return `nw_breaker_${cls}_until`;
+}
+function breakerStrikesKey(cls: BreakerClass): string {
+  return `nw_breaker_${cls}_strikes`;
+}
+
+/** 命中限流/锁死 → 拉闸；退避时间按连续命中次数从 CONFIG.nwBreakerBackoffMinutes 取，另记一次错误日志 */
+async function tripBreaker(env: Env, cls: BreakerClass): Promise<void> {
+  const arr = CONFIG.nwBreakerBackoffMinutes;
+  const strikes = Math.max(0, Number(await db.getFlag(env.DB, breakerStrikesKey(cls))) || 0);
+  const minutes = arr[Math.min(strikes, arr.length - 1)] ?? 15;
+  await db.setFlag(env.DB, breakerUntilKey(cls), new Date(Date.now() + minutes * 60_000).toISOString());
+  await db.setFlag(env.DB, breakerStrikesKey(cls), String(strikes + 1));
+  await db.logError(env.DB, "nw", `breaker(${cls}) tripped -> ${minutes}min (strike ${strikes + 1})`);
+}
+
+/** 成功一次即闭合，并把连续计数清零（下次 429 从第一档重新开始）。没拉过闸就不写，省 D1 次数。 */
+async function closeBreaker(env: Env, cls: BreakerClass, wasOpen: boolean): Promise<void> {
+  if (!wasOpen) return;
+  await db.setFlag(env.DB, breakerUntilKey(cls), "");
+  await db.setFlag(env.DB, breakerStrikesKey(cls), "0");
+}
+
+/** 读熔断状态（诊断用） */
+export async function getBreakerState(
+  env: Env
+): Promise<Record<BreakerClass, { until: string | null; strikes: number }>> {
+  const out = {} as Record<BreakerClass, { until: string | null; strikes: number }>;
+  for (const cls of ["live", "control"] as BreakerClass[]) {
+    out[cls] = {
+      until: await db.getFlag(env.DB, breakerUntilKey(cls)),
+      strikes: Number(await db.getFlag(env.DB, breakerStrikesKey(cls))) || 0
+    };
+  }
+  return out;
+}
+
+/** 429 / auth_locked_out = 被限流或鉴权被锁死 → 该拉闸 */
+function isRateLimited(r: RconResult): boolean {
+  if (r.status === 429) return true;
+  const d = r.data;
+  return !!(d && typeof d === "object" && String((d as Record<string, unknown>).error ?? "").includes("auth_locked_out"));
+}
+
+/** 清掉缓存 token（收到 401 时用：换域名后旧 token 作废，必须重新登录） */
+async function clearToken(env: Env): Promise<void> {
+  await db.setFlag(env.DB, TOKEN_KEY, "");
+  await db.setFlag(env.DB, TOKEN_EXP_KEY, "");
+}
+
 /** 获取/续期 JWT（缓存到 D1 flags，24h 内复用，过期自动重新登录） */
 async function getToken(env: Env): Promise<string | null> {
   const cached = await db.getFlag(env.DB, TOKEN_KEY);
@@ -33,7 +96,11 @@ async function getToken(env: Env): Promise<string | null> {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ userName: env.NIGHTWATCH_USERNAME, password: env.NIGHTWATCH_PASSWORD })
     });
-    if (!r.ok) return null;
+    if (!r.ok) {
+      // 登录也被限流 → 拉 control 闸，别再连环重试（否则触发 auth_locked_out）
+      if (r.status === 429) await tripBreaker(env, "control");
+      return null;
+    }
     const data = (await r.json()) as Record<string, unknown>;
     const token = String(data.accessToken ?? data.token ?? "");
     const expiresAt = String(data.expiresAt ?? "");
@@ -63,8 +130,32 @@ async function getServerId(env: Env): Promise<string | null> {
 }
 
 async function nwRequest(env: Env, path: string, method: string, body?: unknown): Promise<RconResult> {
+  const cls = breakerClass(path);
+  const untilRaw = await db.getFlag(env.DB, breakerUntilKey(cls));
+  const until = untilRaw ? Date.parse(untilRaw) : 0;
+  // 熔断打开（冷却期内）：直接跳过，绝不再往 NW 发包
+  if (Number.isFinite(until) && until > Date.now()) {
+    return { ok: false, status: 429, data: { error: `circuit open (${cls}) until ${untilRaw}` } };
+  }
+
   const token = await getToken(env);
   if (!token) return { ok: false, status: 0, data: { error: "Nightwatch login failed" } };
+
+  let r = await nwFetch(token, path, method, body);
+  // 401 = token 失效（如换域名后旧 token 作废）→ 清缓存重登一次
+  if (r.status === 401) {
+    await clearToken(env);
+    const fresh = await getToken(env);
+    if (fresh) r = await nwFetch(fresh, path, method, body);
+  }
+
+  if (isRateLimited(r)) await tripBreaker(env, cls);
+  else if (r.ok) await closeBreaker(env, cls, !!untilRaw);
+  return r;
+}
+
+/** 真正发请求并解析（不含熔断/鉴权逻辑） */
+async function nwFetch(token: string, path: string, method: string, body?: unknown): Promise<RconResult> {
   try {
     const r = await fetch(NW_BASE + path, {
       method,

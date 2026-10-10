@@ -1,16 +1,17 @@
-# 手动查询线上 D1（只读）。排错/研究数据时用，避免本地没登录 wrangler 就查不了。
+# 手动执行线上 D1 的 SQL（默认只读；也能写，写操作请特别小心）。
 #
 # 跑法：Actions → Query D1 → Run workflow，把 SQL 填进 sql 输入框。
 # 结果在 run 日志里（JSON）。
 #
-# ⚠️ 只读用途。不要在这里跑写操作（migrate/INSERT/UPDATE/DELETE 都走 deploy.yml 或专门的维护流程）。
+# ⚠️ 通常只用来查数据。真要写（如清理 token / 修数据）务必先想清楚影响面，
+#    并优先走 migrations/ 或专门的维护流程。
 name: Query D1
 
 on:
   workflow_dispatch:
     inputs:
       sql:
-        description: "要执行的 SQL（只读）"
+        description: "要执行的 SQL（默认只读；写操作请谨慎）"
         type: string
         required: true
         default: "SELECT cause, COUNT(*) AS c FROM kills GROUP BY cause ORDER BY c DESC LIMIT 100"

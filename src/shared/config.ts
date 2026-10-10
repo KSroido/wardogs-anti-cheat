@@ -75,6 +75,14 @@ export const CONFIG = {
   /** 封禁理由最大字符数（含后缀）。超长时截断规则明细，保证后缀一定保留 */
   banReasonMaxLength: 160,
 
+  /**
+   * Nightwatch 熔断退避（分钟）：连续命中 429 / `auth_locked_out` 时按次数取下一档，冷却期内
+   * **不再往 NW 发包**（详见 `rcon.ts` 的熔断）。最后一档封顶。
+   * 场景：NW 换域名后旧 JWT 作废，若不收敛，hook/cron 会每分钟狂发请求，
+   * 账号很快被 NW 以「Too many failed authentication attempts」锁死（实测）。
+   */
+  nwBreakerBackoffMinutes: [5, 10, 20, 30],
+
   /** 单条 whisper 最大字符数（Nightwatch 实测：256 通过、257 返回 400；ASCII/CJK 都按字符计） */
   whisperMaxLength: 256,
 

@@ -10,7 +10,7 @@
 //    welcomeOnNewMatch 拉在线名单都靠它）和 STEAM_API_KEY（VAC 查询）。
 
 import * as db from "../shared/db";
-import { getBanSync, getStatus, listBans } from "../shared/rcon";
+import { getBanSync, getBreakerState, getStatus, listBans } from "../shared/rcon";
 import { ingest } from "./service";
 import type { Env } from "../shared/types";
 import { authorized, forwardAuthorized, json } from "../shared/util";
@@ -50,11 +50,12 @@ export default {
          */
         if (path === "/diagnose") {
           if (!forwardAuthorized(request, env)) return json({ error: "unauthorized" }, 401);
-          const [st, bans, ours, sync] = await Promise.all([
+          const [st, bans, ours, sync, breaker] = await Promise.all([
             getStatus(env),
             listBans(env),
             db.listExecutedBans(env.DB),
-            getBanSync(env)
+            getBanSync(env),
+            getBreakerState(env)
           ]);
           // GET /bans 的响应是 { bans: [...] }，不是裸数组（实测 2026-10-05）
           const bObj = bans.data && typeof bans.data === "object" ? (bans.data as Record<string, unknown>) : null;
@@ -84,6 +85,7 @@ export default {
           const pickBool = (k: string) => !!bs[k];
           return json({
             nw: { ok: st.ok, status: st.status, map: (st.data as Record<string, unknown> | undefined)?.map ?? null },
+            nwBreaker: breaker,
             banSync: {
               ok: sync.ok,
               status: sync.status,

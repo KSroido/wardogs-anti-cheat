@@ -146,6 +146,27 @@ NW 可能直接返回成功而不新建记录。所以判断「封禁到底存�
 >
 > 封禁**理由**由 `banPlayer()` 统一追加申诉提示：`<理由> | 申诉请加群`（超长会截断明细但保证后缀完整）。
 
+## 熔断（429 / `auth_locked_out` 退避）
+
+`rcon.ts` 对 Nightwatch 调用做了**熔断**，避免「NW 一抽风 / 换域名后旧 token 作废」时我们每分钟狂发请求、
+把账号打成 `auth_locked_out: Too many failed authentication attempts`（2026-10-10 实测踩过这个坑）。
+
+- **分类拉闸**：按端点类别分两道闸 ——
+  - `live`：会打游戏服（NW→RCON）的端点 `/status` `/players` `/broadcast` `/server-log` `/reserved-slots`；
+  - `control`：纯数据库 / 设置端点（登录 / `/bans` / `/ban-sync`）。
+  两类**互不牵连**：游戏服那一类被限流时，封禁 / 设置照常。
+- **命中即拉闸**：响应是 `429`，或 body 含 `auth_locked_out` → 该类熔断打开，退避时间按连续命中次数
+  从 `CONFIG.nwBreakerBackoffMinutes`（默认 `[5,10,20,30]` 分钟）取下一档；冷却期内**直接跳过、不发包**。
+- **成功即闭合**：任一次成功调用把该类的闸复位、连续计数清零（下次 429 从第一档重新开始）。
+- **401 自愈**：收到 401（如换域名后旧 JWT 作废）会清掉缓存的 `nw_token` **重新登录一次**再重试，
+  不会再拿着废 token 反复打。
+- 状态存 D1 flags：`nw_breaker_live_until` / `nw_breaker_live_strikes` / `nw_breaker_control_until` /
+  `nw_breaker_control_strikes`；`GET /diagnose` 的 `nwBreaker` 能看到当前闸门状态。
+- 每次拉闸会往 `worker_errors` 写一行 `breaker(live/control) tripped -> Nmin (strike N)`。
+
+> 排查「NW 接口挂了」时先看 `/diagnose`：`nwBreaker.live.until` 在未来 = 我们正在对游戏服那类接口退避；
+> `worker_errors` 里最近有没有 `breaker(...) tripped`。
+
 ## 密钥
 
 | 名称 | 说明 |
