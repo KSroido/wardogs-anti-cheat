@@ -1,0 +1,69 @@
+# 临时诊断：登录 Nightwatch 后逐个打端点，打印原始状态码 + body。
+# 用于排查「域名切换后哪个接口挂了」。跑法：Actions → NW probe → Run workflow。
+name: NW probe
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nw-probe
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Probe Nightwatch endpoints
+        env:
+          NU: ${{ secrets.NIGHTWATCH_USERNAME }}
+          NP: ${{ secrets.NIGHTWATCH_PASSWORD }}
+        run: |
+          cat > /tmp/probe.mjs <<'EOF'
+          const SID = "01a0ec3f-43b2-7ddc-9068-a164c8018c8a";
+          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          async function login(base) {
+            const r = await fetch(base + "/api/identity/login", {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ userName: process.env.NU, password: process.env.NP })
+            });
+            const t = await r.text();
+            let j = {};
+            try { j = JSON.parse(t); } catch {}
+            return { status: r.status, token: j.accessToken || j.token || "", body: t.slice(0, 140).replace(/\s+/g, " ") };
+          }
+          async function hit(base, token, path) {
+            try {
+              const r = await fetch(base + path, { headers: { Authorization: "Bearer " + token } });
+              const t = await r.text();
+              return r.status + "  " + t.slice(0, 200).replace(/\s+/g, " ");
+            } catch (e) { return "ERR " + e.message; }
+          }
+          const paths = [
+            "/api/servers/" + SID + "/status",
+            "/api/servers/" + SID + "/players",
+            "/api/servers/" + SID + "/match-clock",
+            "/api/servers/" + SID + "/capabilities",
+            "/api/servers/" + SID + "/bans",
+            "/api/WardogsServer/" + SID + "/ban-sync"
+          ];
+          for (const base of ["https://nightwatch.to", "https://nightwatch.wardogshub.net"]) {
+            console.log("=== " + base + " ===");
+            const L = await login(base);
+            console.log("login: " + L.status + " " + (L.token ? "(token ok)" : L.body));
+            if (!L.token) continue;
+            for (const p of paths) {
+              console.log(p + "  ->  " + (await hit(base, L.token, p)));
+              await sleep(1500);
+            }
+          }
+          EOF
+          node /tmp/probe.mjs
