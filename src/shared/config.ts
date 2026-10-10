@@ -160,16 +160,29 @@ export const CONFIG = {
    */
   mealNoticeGraceMinutes: 5,
 
-  // ---------- 地雷硬规则 ----------
+  // ---------- 禁止武器硬规则 ----------
 
-  /** 地雷硬规则开关：击杀事件 cause 命中 mineBanKeywords 时，永久封禁击杀者（=埋雷者）。**不受满人限制** */
+  /**
+   * 禁止武器硬规则开关：击杀事件 cause 命中「禁止武器名单」时封禁击杀者（=使用者）。
+   * **不受满人限制**。运行时可用 D1 flag `weapon_ban=0` 关闭（后台面板顶部的总开关）。
+   * 注：当前所有 enforce 统一走 `kickPlayer`（即时踢出、不写 NW bans 表），见 rcon.ts。
+   */
   mineBanEnabled: true,
-  /** 伤害来源关键字（cause 子串，忽略大小写）：命中即视为「放地雷」。当前只匹配 ATMine（不含 IED/C4） */
-  mineBanKeywords: ["atmine"],
-  /** 地雷封禁理由（写进 ban reason，末尾会自动追加申诉提示） */
-  mineBanReason: "禁止放地雷",
-  /** 地雷封禁全服公告文案（`{name}` 会替换成玩家名） */
-  mineBanAnnounce: "{name}因放置地雷被封禁, 申诉请加Q群",
+  /**
+   * 禁止武器名单的**默认值 / 兜底**。真正生效的名单存 D1 `settings.bannedWeapons`
+   * （后台面板最下面的输入框可改）；面板留空时才回退到这里。
+   *
+   * 匹配规则：`cause` 子串，忽略大小写。已知 tag（内部 id）：
+   *   - `atmine` = ATMine 反坦克地雷（`ID.Item.ATMine`）
+   *   - `sr_04`  = AMR 50 狙击枪（`Id.Item.SR_04`）
+   *   - `mmgl`   = MGL-40 榴弹发射器（`Id.Item.MMGL`）
+   * 注意：`Launcher_04` 是 9K333 Verba（防空导弹），不是榴弹发射器，别拿它当榴弹。
+   */
+  mineBanKeywords: ["atmine", "sr_04", "mmgl"],
+  /** 禁止武器封禁理由（写进 ban reason，末尾会自动追加 banReasonSuffix） */
+  mineBanReason: "使用禁止的武器",
+  /** 禁止武器封禁全服公告文案（`{name}` 会替换成玩家名） */
+  mineBanAnnounce: "{name} 因使用禁止的武器被封禁 加群查看细则+申诉",
 
   // ---------- Steam 账户风险（区域 / 等级 / 私密）----------
 

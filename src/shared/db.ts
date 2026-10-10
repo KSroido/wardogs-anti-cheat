@@ -14,7 +14,8 @@ export type SettingKey =
   | "vipList"
   | "welcomeList"
   | "adminLeaveWatch"
-  | "steamBlockedCodes";
+  | "steamBlockedCodes"
+  | "bannedWeapons";
 
 export const SETTING_KEYS: SettingKey[] = [
   "whitelist",
@@ -23,7 +24,8 @@ export const SETTING_KEYS: SettingKey[] = [
   "vipList",
   "welcomeList",
   "adminLeaveWatch",
-  "steamBlockedCodes"
+  "steamBlockedCodes",
+  "bannedWeapons"
 ];
 
 /** 解析 JSON 数组并**按值去重**（防止人为重复项影响判定/展示）；空值/非法 JSON → 空数组 */

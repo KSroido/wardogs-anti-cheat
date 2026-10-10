@@ -28,8 +28,12 @@ export const SWITCH_FLAGS: { key: string; label: string }[] = [
   { key: "truck_notice", label: "卡车规则定时播报" },
   { key: "meal_notice", label: "饭点提醒" },
   { key: "admin_leave", label: "管理员下线提醒" },
-  { key: "switch_guard", label: "换边守卫" }
+  { key: "switch_guard", label: "换边守卫" },
+  { key: "weapon_ban", label: "禁止武器规则（地雷 / AMR 50 / 榴弹发射器）" }
 ];
+
+/** 禁止武器名单的 key：单独渲染在最下面的输入框里（不混进「白名单 / 名单」区） */
+export const BANNED_WEAPONS_KEY = "bannedWeapons";
 
 const STYLE = [
   "body{font:14px/1.5 system-ui,-apple-system,'Segoe UI',Roboto,'Noto Sans SC',sans-serif;margin:0;background:#0f1115;color:#e6e8eb}",
@@ -102,9 +106,15 @@ function toggleSwitch(el){
   });
 }
 api("", {method:"GET"}).then(function(st){
-  if(!st||!st.lists){document.getElementById("switches").textContent="加载失败（检查 token）";document.getElementById("lists").textContent="";document.getElementById("reserved").textContent="";return;}
-  renderSwitches(st.switches); renderLists(st.lists); renderReserved(st.reservedValid||[]);
+  if(!st||!st.lists){document.getElementById("switches").textContent="加载失败（检查 token）";document.getElementById("lists").textContent="";document.getElementById("reserved").textContent="";document.getElementById("tx-${BANNED_WEAPONS_KEY}").textContent="";return;}
+  renderSwitches(st.switches); renderLists(st.lists); renderReserved(st.reservedValid||[]); renderBannedWeapons(st.lists["${BANNED_WEAPONS_KEY}"]||[]);
 });
+function renderBannedWeapons(vals){
+  var el=document.getElementById("tx-${BANNED_WEAPONS_KEY}");
+  if(el) el.value=(vals||[]).join("\\n");
+  var c=document.getElementById("cnt-${BANNED_WEAPONS_KEY}");
+  if(c) c.textContent=(vals||[]).length;
+}
 function renderReserved(ids){
   document.getElementById("reserved").innerHTML =
     '<p class="hint">共 <b>'+ids.length+'</b> 人（cron 每分钟从 Nightwatch 拉取，只读）</p>' +
@@ -118,6 +128,12 @@ function renderReserved(ids){
 <section><h2>功能开关</h2><div id="switches">加载中…</div></section>
 <section><h2>白名单 / 名单</h2><p class="hint">🎁 <b>赞助商</b>（VIP / 赞助商两个名单）和<b>当前有有效预留位</b>的人<b>默认豁免所有检测</b>（业力 / VAC / Steam 风险 / 换边），不用往下面重复加。</p><div id="lists">加载中…</div></section>
 <section><h2>有效预留位（只读）</h2><div id="reserved">加载中…</div></section>
+<section><h2>禁止武器名单（命中即封禁）</h2>
+<p class="hint">填 <code>cause</code> 关键字（子串匹配、忽略大小写），一行一个或空格分隔。命中即封禁使用者（<b>不受满人限制</b>）。留空 = 回退到代码里的默认名单。<br>
+已知 tag：<code>atmine</code>=地雷 · <code>sr_04</code>=AMR 50 · <code>mmgl</code>=MGL-40 榴弹发射器</p>
+<textarea id="tx-${BANNED_WEAPONS_KEY}"></textarea>
+<div class="row"><button data-key="${BANNED_WEAPONS_KEY}" onclick="saveList(this)">保存</button><span class="hint">当前 <b id="cnt-${BANNED_WEAPONS_KEY}">0</b> 项</span></div>
+</section>
 <div class="msg" id="msg"></div>
 </main><script>${script}</script></body></html>`;
   return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
@@ -131,6 +147,8 @@ export async function dashboardApi(env: Env, request: Request): Promise<Response
     await db.refreshSettings(env.DB);
     const lists: Record<string, string[]> = {};
     for (const m of LIST_META) lists[m.key] = db.getList(m.key);
+    // 禁止武器名单单独渲染在最下面，但仍走同一套 lists 读写接口
+    lists[BANNED_WEAPONS_KEY] = db.getList(BANNED_WEAPONS_KEY);
     const switches: Record<string, boolean> = {};
     for (const s of SWITCH_FLAGS) switches[s.key] = (await db.getFlag(env.DB, s.key)) !== "0";
     return json({ lists, switches, reservedValid: db.getReservedValid() });

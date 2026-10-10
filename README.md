@@ -107,7 +107,7 @@ docs/           全部文档 → docs/README.md
 每分钟 cron 调 NW `/status` 拿人数写 D1 `flags.server_full`。**人数 ≥ 90（`serverFullThreshold`，含等于）才开启**：
 
 - **开启时**：击杀事件的业力判定、改名检测、自动平衡。
-- **始终执行**（与满人无关）：地雷硬规则、Steam 账户风险（含白名单回溯解封）、暖服奖励、卡车播报、饭点提醒、进服私聊。
+- **始终执行**（与满人无关）：禁止武器硬规则、Steam 账户风险（含白名单回溯解封）、暖服奖励、卡车播报、饭点提醒、进服私聊。
 
 ## HTTP 接口（hook Worker，`https://wardogs.ksroido.art/`）
 

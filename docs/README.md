@@ -12,7 +12,7 @@ docs/
   shared/
     CONFIG.md             ← config.ts 全量配置表（改阈值/文案/名单看这里）
     RULES.md              ← 判定规则系统（业力模型、新增规则）
-    MECHANISMS.md         ← 关键机制（满人开关/去重/抢锁/地雷/区域/暖服/平衡/播报）
+    MECHANISMS.md         ← 关键机制（满人开关/去重/抢锁/禁止武器/区域/暖服/平衡/播报）
     DEPLOY.md             ← 发布流程 / GitHub Actions / 密钥 / D1 迁移 / 回滚
     OPERATIONS.md         ← 日常运维：查数据、开关功能、排错
     DATA_FORMAT.md        ← Nightwatch 转发过来的数据格式与字段映射

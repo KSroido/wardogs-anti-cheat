@@ -92,8 +92,9 @@ npx wrangler d1 execute wardogs-anticheat --remote --command="INSERT INTO flags(
 ```
 
 > 开关只对 **cron Worker 的定时任务**生效（`region_check` / `auto_balance` / `truck_notice` /
-> `meal_notice` / `admin_leave` / `switch_guard` / `reserved_grant` / `warmup_tip`）。地雷硬规则、业力判定在 **hook Worker** 里，**没有运行时开关** ——
-> 要停只能改 `config.ts` 发版（如 `mineBanEnabled: false`）。
+> `meal_notice` / `admin_leave` / `switch_guard` / `reserved_grant` / `warmup_tip`）。
+> **禁止武器硬规则**（地雷 / AMR 50 / 榴弹）在 **hook Worker** 里，但有运行时开关 `weapon_ban`（面板「功能开关」区，`0` = 关）；
+> **业力判定没有运行时开关** —— 要停只能改 `config.ts` 发版。
 
 ## 模拟新阈值的命中人数
 
@@ -217,10 +218,10 @@ Actions → Fix ban reasons → Run workflow
 ### 急救开关（故障时最快的止血）
 
 ```powershell
-# 1) 关掉所有跟玩家互动多的定时任务（地雷/业力判定在 hook 里，关不掉）
+# 1) 关掉所有跟玩家互动多的定时任务（业力判定在 hook 里，关不掉）
 #    → auto_balance=0, region_check=0, truck_notice=0, meal_notice=0, admin_leave=0, switch_guard=0, reserved_grant=0, warmup_tip=0
 # 2) 进服私聊只有编译期开关：config.ts 的 joinMessageEnabled: false → commit + push
-# 3) 地雷硬规则：config.ts 的 mineBanEnabled: false → commit + push
+# 3) 禁止武器硬规则：运行时开关 flag `weapon_ban=0`（面板或 D1，立刻生效）；彻底停用改 config.ts mineBanEnabled: false
 ```
 
 回滚代码见 [DEPLOY.md](DEPLOY.md#回滚)。

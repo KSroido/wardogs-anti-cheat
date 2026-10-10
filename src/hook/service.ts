@@ -165,12 +165,16 @@ async function processKill(env: Env, ctx: ExecutionContext, k: KillEvent): Promi
     await db.addDeath(env.DB, killerId);
   }
 
-  // 4) 地雷硬规则：cause 命中「地雷」关键字 → 永久封禁击杀者（=埋雷者）。不受满人限制
-  if (CONFIG.mineBanEnabled && killerId && killerId !== victimId && isMineCause(k.cause || "")) {
-    const reason = CONFIG.mineBanReason;
-    const queued = await db.queueActionOnce(env.DB, killerId, k.killer || "", "mineban", reason);
-    if (queued) {
-      ctx.waitUntil(enforceMineBan(env, killerId, k.killer || "", reason));
+  // 4) 禁止武器硬规则：cause 命中「禁止武器名单」（地雷 / AMR 50 / 榴弹发射器 ...）
+  //    → 永久封禁使用者。不受满人限制。名单存 D1 `settings.bannedWeapons`，面板最下面可改。
+  if (CONFIG.mineBanEnabled && killerId && killerId !== victimId && isBannedWeaponCause(k.cause || "")) {
+    // 总开关：D1 flag `weapon_ban`（面板顶部，未设置 = 开）
+    if ((await db.getFlag(env.DB, "weapon_ban")) !== "0") {
+      const reason = CONFIG.mineBanReason;
+      const queued = await db.queueActionOnce(env.DB, killerId, k.killer || "", "mineban", reason);
+      if (queued) {
+        ctx.waitUntil(enforceMineBan(env, killerId, k.killer || "", reason));
+      }
     }
   }
 
@@ -180,12 +184,18 @@ async function processKill(env: Env, ctx: ExecutionContext, k: KillEvent): Promi
   }
 }
 
-/** 伤害来源(cause)是否属于地雷：按关键字子串匹配，忽略大小写；载具类名（如 MineLayer）不算 */
-function isMineCause(cause: string): boolean {
+/** 禁止武器名单：面板没填（空）时回退到 CONFIG 默认 */
+function bannedWeaponKeywords(): string[] {
+  const fromDb = db.getList("bannedWeapons");
+  return fromDb.length ? fromDb : CONFIG.mineBanKeywords;
+}
+
+/** 伤害来源(cause)是否命中「禁止武器名单」：关键字子串匹配，忽略大小写；载具类名（如 MineLayer）不算 */
+function isBannedWeaponCause(cause: string): boolean {
   const c = (cause || "").toLowerCase();
   if (!c) return false;
   if (c.startsWith("vehicle.") || c.startsWith("id.vehicle.")) return false;
-  return CONFIG.mineBanKeywords.some((k) => k && c.includes(k.toLowerCase()));
+  return bannedWeaponKeywords().some((k) => k && c.includes(k.toLowerCase()));
 }
 
 async function evaluatePlayer(env: Env, ctx: ExecutionContext, steamId: string): Promise<void> {
@@ -279,7 +289,7 @@ async function enforceMineBan(env: Env, steamId: string, name: string, reason: s
     const b = await broadcast(env, message);
     if (!b.ok) await db.logError(env.DB, "mineban", `kick announce failed: ${b.status}`);
   } else {
-    // 踢出失败：删 pending 记录，下次再埋雷时能重新入队；并记日志
+    // 踢出失败：删 pending 记录，下次再违规时能重新入队；并记日志
     await db.logError(env.DB, "mineban", `kick ${steamId} failed: ${r.status}`);
     await db.deleteAction(env.DB, steamId, "mineban");
   }

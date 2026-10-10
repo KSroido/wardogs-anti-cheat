@@ -122,16 +122,32 @@
 
 > ⚠️ **必须用 `db.claimFlag` 原子抢锁**，原因与实现见 [MECHANISMS.md](MECHANISMS.md#定时播报抢锁)。
 
-## 7. 地雷硬规则（`service.ts enforceMineBan`）
+## 7. 禁止武器硬规则（`service.ts enforceMineBan`）
 
-| 配置项 | 当前值 | 含义 |
-| --- | --- | --- |
-| `mineBanEnabled` | `true` | 开关 |
-| `mineBanKeywords` | `["atmine"]` | 伤害来源 `cause` 子串（忽略大小写）命中即视为「放地雷」。当前**只匹配 ATMine**（`ID.Item.ATMine`），不含 IED / C4 |
-| `mineBanReason` | `禁止放地雷` | 封禁理由（末尾自动追加 `banReasonSuffix`） |
-| `mineBanAnnounce` | `{name}因放置地雷被封禁, 申诉请加Q群` | 全服公告文案，`{name}` = 玩家名 |
+命中「禁止武器名单」的击杀 → 封禁使用者。**不受满人限制**，非满人也执行。
 
-> **不受满人限制**，非满人也执行；同一次埋雷只处理一次（只看 pending 去重，成功封禁后复位状态，解封后再埋雷可再封）；自杀/自雷跳过。
+| 配置项 | 当前值 | 含义 | 运行时 |
+| --- | --- | --- | --- |
+| `mineBanEnabled` | `true` | 编译期开关 | — |
+| `mineBanKeywords` | `["atmine","sr_04","mmgl"]` | 名单的**默认/兜底**值 | 面板底部输入框 → D1 `settings.bannedWeapons`（**留空才回退到这里**） |
+| `mineBanReason` | `使用禁止的武器` | 封禁理由（末尾自动追加 `banReasonSuffix`） | — |
+| `mineBanAnnounce` | `{name} 因使用禁止的武器被封禁 加群查看细则+申诉` | 全服公告文案，`{name}` = 玩家名 | — |
+
+运行时**总开关**：D1 flag `weapon_ban`（后台面板「功能开关」区，未设置 = 开）。
+
+**匹配规则**：`cause` 子串、忽略大小写；`vehicle.*` / `id.vehicle.*` 开头**不算**（防 `MineLayer` 之类载具误判）。
+
+已知 tag（游戏内部 id，取自 wardogs.zone 数据库 + 线上 `kills.cause` 实测）：
+
+| 显示名 | `cause` |
+| --- | --- |
+| ATMine 反坦克地雷 | `ID.Item.ATMine` |
+| AMR 50 狙击枪 | `Id.Item.SR_04` |
+| MGL-40 榴弹发射器 | `Id.Item.MMGL` |
+
+> ⚠️ `Launcher_04` 是 **9K333 Verba（防空导弹）**，不是榴弹发射器。
+> ⚠️ 同一次违规只处理一次（`queueActionOnce('mineban')` 只看 pending 去重）；自杀 / 自雷跳过。
+> 实现注：`enforceMineBan` 调 `kickPlayer`（**即时踢出、不写 NW bans 表**，见 [MECHANISMS.md](MECHANISMS.md#禁止武器硬规则)）。
 
 ## 8. Steam 账户风险（区域 / 等级 / 私密，`region.ts`）
 
