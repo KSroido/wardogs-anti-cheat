@@ -54,7 +54,7 @@ jobs:
           set -e
           # 解封 + 重封会改动 bannedAtUtc，这里回读一次确认封禁都还在、理由已干净
           curl -fsS --max-time 20 -H "X-Api-Key: $NW_STATS_KEY" \
-            "https://nightwatch.wardogshub.net/api/public/stats/community" > /dev/null \
+            "https://nightwatch.to/api/public/stats/community" > /dev/null \
             || echo "::notice title=回读跳过::没配公开统计 key，跳过（不影响本次修改结果）"
         env:
           NW_STATS_KEY: ${{ secrets.NIGHTWATCH_STATS_KEY }}

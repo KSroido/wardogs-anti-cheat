@@ -26,7 +26,7 @@
 // 正常用 GitHub Actions 跑（见 .github/workflows/fix-ban-reasons.yml），
 // secrets 已配好，不用手动传。
 
-const BASE = "https://nightwatch.wardogshub.net";
+const BASE = "https://nightwatch.to";
 
 /** 规范申诉提示，必须与 CONFIG.banReasonSuffix 保持一致 */
 const CANON = "申诉请加群";

@@ -131,7 +131,7 @@ function withAppealNote(reason: string): string {
 /**
  * 封禁单玩家（可封离线）：POST /api/servers/{id}/bans { steamId, reason, playerName }
  *
- * ⚠️ 这个端点就是 Nightwatch 面板自己的 `createBan()`（见 nightwatch.wardogshub.net/js/api.js:1102），
+ * ⚠️ 这个端点就是 Nightwatch 面板自己的 `createBan()`（见 nightwatch.to/js/api.js:1102），
  * 也就是说封禁记录会进 NW 面板的 bans 表（面板里能查、能解封、能改），**不是**走游戏服 RCON 的
  * `banid` 命令 —— 那种写法只落到服务器自己的封禁配置文件里，面板完全看不到，也只能手改文件。
  * body 字段要和面板完全一致：面板总是带 `playerName`，漏掉的话面板里这条封禁会缺名字、
@@ -344,7 +344,7 @@ export async function setReservedSlot(
 /**
  * 封禁并全服公告：作弊玩家封禁后广播。
  * 默认公告文案：xxx因疑似作弊被封禁, 申诉请加Q群
- * 可传 message 覆盖（如地雷硬规则用「因放置地雷被封禁」）。
+ * 可传 message 覆盖（如禁止武器规则用自定义公告文案）。
  */
 export async function banAndAnnounce(
   env: Env,

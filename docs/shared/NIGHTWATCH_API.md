@@ -1,10 +1,10 @@
 ﻿# Nightwatch 工作台 API 说明
 
-> 反作弊 Worker 通过 `src/shared/rcon.ts` 调用 **Nightwatch 工作台 API**（`nightwatch.wardogshub.net`），
+> 反作弊 Worker 通过 `src/shared/rcon.ts` 调用 **Nightwatch 工作台 API**（`nightwatch.to`），
 > 而非直连游戏服 RCON。原因：游戏服 RCON 的 IP 会被 Cloudflare Worker
 > 出站拦截（`error 1003`），而 Nightwatch 走域名、后端本来就能连游戏服。
 >
-> Base：`https://nightwatch.wardogshub.net`
+> Base：`https://nightwatch.to`（旧域名 `nightwatch.wardogshub.net` 已弃用）
 > serverId：`01a0ec3f-43b2-7ddc-9068-a164c8018c8a`（也缓存于 D1 `flags.nw_server_id`）
 >
 > **四个 Worker（hook / cron / friends / switch）都会调这些接口**，所以每个都要配 `NIGHTWATCH_USERNAME/PASSWORD`。
