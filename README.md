@@ -60,7 +60,7 @@ src/
   jobs.ts       每分钟 cron 编排
   join.ts       进服处理（私聊须知 + 赞助商广播 + 暖服提示）
   balance.ts    自动平衡（[clan tag] 归队 + 超编再平衡）
-  region.ts     Steam 账户风险（区域/等级/私密/无资料页/封禁记录≥2 → 踢出 + 白名单回溯解封）
+  region.ts     Steam 账户风险（区域/等级/私密/无资料页/封禁记录≥2 → 永久封禁 + 白名单回溯解封）
   reserved.ts   暖服奖励（免排卡 + 每日抽奖）
   notice.ts     定时全服播报（卡车规则，原子抢锁）
   welcome.ts    新对局欢迎在线赞助商

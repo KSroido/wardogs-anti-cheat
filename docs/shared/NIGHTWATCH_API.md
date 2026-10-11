@@ -107,8 +107,8 @@
 | `getPlayers(env)` | 玩家列表（改名检测） |
 | `getServerLog(env, { kind, take })` | 服务器日志（进服事件等） |
 | `changeFaction(env, steamId, faction)` | 切换玩家队伍（自动平衡用） |
-| `banPlayer(env, steamId, reason, playerName?)` | 永久封禁单玩家（body 与面板 `createBan()` 对齐，`playerName` 建议带上，否则面板里按名字搜不到）。**当前不在用**（已改成 kick） |
-| `kickPlayer(env, steamId, reason)` | **踢出**单玩家：`POST /players/{steamId}/kick`，body `{ reason }`（**必填非空**）。即时、临时、不写 bans 表。**当前所有处置都用它** |
+| `banPlayer(env, steamId, reason, playerName?)` | **永久封禁**单玩家（body 与面板 `createBan()` 对齐，`playerName` 建议带上，否则面板里按名字搜不到）。**用于 Steam 账户风险（`region.ts`）和 `frequent_rename`（`permban`）** |
+| `kickPlayer(env, steamId, reason)` | **踢出**单玩家：`POST /players/{steamId}/kick`，body `{ reason }`（**必填非空**）。即时、临时、不写 bans 表。用于**业力 ≤ 0 踢出**和**禁止武器硬规则** |
 | `broadcast(env, message)` | 全服公告 |
 | `whisper(env, steamId, message)` | 私聊/悄悄话（单人） |
 | `unban(env, steamId)` | 解封 |

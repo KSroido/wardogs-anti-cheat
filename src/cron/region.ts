@@ -1,9 +1,10 @@
-﻿// Steam 账户风险检查：对**不在 steamWhitelist** 的在线玩家做五类判定，命中任一即**踢出**（kick，非真封禁）：
-//   1) 区域在 steamBlockedCodes 黑名单里（泰/柬/印/缅/菲/印尼/俄）→ 踢出 + 标记 region_allow=0；
-//   2) Steam 等级 <= steamLevelBanMax（默认 1，新号）→ 踢出；
-//   3) 账号整个私密（communityvisibilitystate === 1，steamBanPrivateProfile）→ 踢出；
-//   4) 从未创建 Steam 个人资料页（profilestate === 0，steamBanNoProfile）→ 踢出；
-//   5) Steam 封禁记录合计（VAC + 游戏封禁）>= steamBanMinBans（默认 2）→ 踢出。
+﻿// Steam 账户风险检查：对**不在 steamWhitelist** 的在线玩家做五类判定，命中任一即**永久封禁**
+//（真 ban：`banPlayer` → POST /bans，写进 NW bans 表）：
+//   1) 区域在 steamBlockedCodes 黑名单里（泰/柬/印/缅/菲/印尼/俄）→ 封禁 + 标记 region_allow=0；
+//   2) Steam 等级 <= steamLevelBanMax（默认 1，新号）→ 封禁；
+//   3) 账号整个私密（communityvisibilitystate === 1，steamBanPrivateProfile）→ 封禁；
+//   4) 从未创建 Steam 个人资料页（profilestate === 0，steamBanNoProfile）→ 封禁；
+//   5) Steam 封禁记录合计（VAC + 游戏封禁）>= steamBanMinBans（默认 2）→ 封禁。
 // 查不到区域/等级/可见性/profilestate/封禁记录一律按「无风险」放过（不误伤）。
 // 消息策略：默认静默；每 regionAnnounceEvery 个封禁才广播一次 regionAnnounceTemplate
 
@@ -12,7 +13,7 @@
 
 import { CONFIG } from "../shared/config";
 import * as db from "../shared/db";
-import { broadcast, kickPlayer, unban } from "../shared/rcon";
+import { banAlreadyBanned, banPlayer, broadcast, unban } from "../shared/rcon";
 import { getSteamBans, getSteamProfiles } from "../shared/steam";
 import type { Env } from "../shared/types";
 import type { PlayerInfo } from "../shared/util";
@@ -136,25 +137,25 @@ export async function regionCheck(env: Env, list: PlayerInfo[]): Promise<void> {
     await db.ensurePlayer(env.DB, p.steamId, p.name, p.faction);
     if (regionBlocked) await db.setRegionAllow(env.DB, p.steamId, false);
 
-    // 风险是**持续条件**（每分钟重判）：现在是 **kick**（临时、可重进），所以用 persistent=false
-    // —— 只按 pending 去重：踢成功后记录转 executed 不挡，玩家重进后被再次看到就再踢（否则踢一次就失效）。
-    const queued = await db.queueActionOnce(env.DB, p.steamId, p.name, "regionban", CONFIG.regionBanReason, false);
+    // 风险是**持续条件**（每分钟重判），但这里是**真封禁**（banPlayer → NW bans 表）→ persistent=true：
+    // 封一次即 executed，不会每分钟重复封/刷屏；白名单回溯解封仍生效（标记 reverted 不挡，移出白名单可再封）。
+    const queued = await db.queueActionOnce(env.DB, p.steamId, p.name, "regionban", CONFIG.regionBanReason, true);
     if (!queued) continue;
-    // 踢出本身不直接发消息；发消息由 maybeAnnounce 按「每 N 个」节流
-    const r = await kickPlayer(env, p.steamId, CONFIG.regionBanReason);
-    // 404 = 玩家已不在（已离线/已踢）→ 也当作完成
+    // 封禁本身不直接发消息；发消息由 maybeAnnounce 按「每 N 个」节流
+    const r = await banPlayer(env, p.steamId, CONFIG.regionBanReason, p.name);
+    // 404 = 玩家已不在（已离线）→ 也当作完成
     if (r.ok || r.status === 404) {
       await db.markActionExecuted(env.DB, p.steamId, "regionban");
-      // 踢出后复位状态（业力/本局进度），避免玩家重进后被自动再次踢
+      // 封禁后复位状态（业力/本局进度），避免被手动解封后重进被自动再次处理
       await db.resetPlayerAfterBan(env.DB, p.steamId);
-      // 每 regionAnnounceEvery 个才发一次消息
-      await maybeAnnounce(env, p.name);
+      // 本来就在封禁列表里（alreadyBanned）= 不是本次新封，不重复公告；否则每 regionAnnounceEvery 个发一次
+      if (!banAlreadyBanned(r)) await maybeAnnounce(env, p.name);
     } else {
       await db.deleteAction(env.DB, p.steamId, "regionban");
-      await db.logError(env.DB, "region", `regionkick ${p.steamId} failed: ${r.status}`);
+      await db.logError(env.DB, "region", `regionban ${p.steamId} failed: ${r.status}`);
     }
     console.log(
-      `[region] kick ${p.name} (${p.steamId}) region=${region} level=${level} visibility=${visibility} profile=${profilestate} bans=${banRecords} -> ${r.status}`
+      `[region] ban ${p.name} (${p.steamId}) region=${region} level=${level} visibility=${visibility} profile=${profilestate} bans=${banRecords} -> ${r.status}`
     );
   }
 }

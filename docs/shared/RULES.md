@@ -3,6 +3,9 @@
 模型：**业力（karma）**。每个玩家初始 100 业力，**只减不增**；命中规则就扣对应分数；
 每局（`matchId`）重置一次；业力 ≤ `CONFIG.kickThreshold`（0）→ **踢出** + 全服公告。
 
+> ⚠️ 例外：**`frequent_rename` 命中即直接永久封禁**（规则带 `permanentBan` 标记 → 走 `banPlayer` 写 NW bans 表），
+> 不走「业力 ≤ 0 才踢」。白名单（`whitelist` ∪ 赞助商 ∪ 有效预留位）豁免。
+
 - 规则本体：[`src/hook/rules.ts`](../../src/hook/rules.ts)
 - 阈值/扣分数值：[`src/shared/config.ts`](../../src/shared/config.ts)，字段说明见 [CONFIG.md](CONFIG.md#2-判定阈值--扣分)
 
@@ -10,7 +13,7 @@
 
 | # | 规则 id | 条件 | 扣分 |
 | --- | --- | --- | --- |
-| 1 | `frequent_rename` | `renameWindowMinutes`(30) 分钟窗口内同名 steamId 改名 ≥ `renameCountThreshold`(3) 次 | 100 |
+| 1 | `frequent_rename` | `renameWindowMinutes`(30) 分钟窗口内同名 steamId 改名 ≥ `renameCountThreshold`(3) 次 | 100（且命中即**真封禁**） |
 | 2 | `vac_history` | Steam 封禁记录数 `NumberOfVACBans + NumberOfGameBans > 0` | **每条 × 50**（见下） |
 | 3 | `too_far_kill` | 有过远击杀（`contextTags` 命中 `TooFar` / `LongShot`） | 50 |
 | 4 | `kd_hs_severe` | 击杀 > 10 且 K/D ≥ 10 且爆头率 ≥ 70%（**重度疑似作弊**） | 100 |
@@ -35,8 +38,8 @@
 > 改造前是「只要有 VAC 就扣 50」（`vacHistoryAmount`），现改为按条计；配置项 `vacHistoryAmount` 已重命名为 `vacBanUnitAmount`。
 >
 > ⚠️ `vac_history` 只走**业力**，而且**只在满人时**判定。另有**独立的 Steam 风控**（cron `region.ts`、**不受满人限制**）：
-> `NumberOfVACBans + NumberOfGameBans >= CONFIG.steamBanMinBans`（默认 2）时**直接踢出**。所以
-> **单个 VAC 只会 -50 业力（不会直接封）**；**2 条及以上**（2 个 VAC / 2 个游戏封禁 / 1 VAC + 1 游戏封禁）**无条件踢出**。
+> `NumberOfVACBans + NumberOfGameBans >= CONFIG.steamBanMinBans`（默认 2）时**直接永久封禁**。所以
+> **单个 VAC 只会 -50 业力（不会直接封）**；**2 条及以上**（2 个 VAC / 2 个游戏封禁 / 1 VAC + 1 游戏封禁）**无条件封禁**。
 
 ## Rule 接口
 

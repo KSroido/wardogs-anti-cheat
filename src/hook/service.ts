@@ -2,7 +2,7 @@
 
 import { CONFIG } from "../shared/config";
 import * as db from "../shared/db";
-import { broadcast, kickPlayer } from "../shared/rcon";
+import { banAlreadyBanned, banPlayer, broadcast, kickPlayer } from "../shared/rcon";
 import { evaluateRules } from "./rules";
 import { getSteamBans } from "../shared/steam";
 import type { Env, KillEvent, PlayerContext, RuleHit } from "../shared/types";
@@ -249,9 +249,19 @@ async function evaluatePlayer(env: Env, ctx: ExecutionContext, steamId: string):
     const total = hits.reduce((s, h) => s + h.amount, 0);
     const karma = await db.applyKarma(env.DB, steamId, player.name, hits, total);
     await db.markRulesFired(env.DB, steamId, hits.map((h) => h.ruleId));
-    if (karma <= CONFIG.kickThreshold) {
-      // 封禁理由：默认列出具体触发的规则 + 数值；规则若指定了 banReason（如频繁改名只写 cheat）则用它
-      const reason = hits.map((h) => h.banReason ?? `${h.label}: ${h.reason}`).join("; ");
+    // 封禁理由：默认列出具体触发的规则 + 数值；规则若指定了 banReason（如频繁改名只写 cheat）则用它
+    const reason = hits.map((h) => h.banReason ?? `${h.label}: ${h.reason}`).join("; ");
+    // 命中「永封」规则（permanentBan，如频繁改名）→ 真封禁（banPlayer）；否则按业力 ≤ 0 踢出
+    const permBan = hits.some((h) => h.permanentBan);
+    if (permBan) {
+      // 白名单（含赞助商 / 有效预留位）豁免：不真封禁
+      if (!db.getExemptList("whitelist").includes(steamId)) {
+        const queued = await db.queueActionOnce(env.DB, steamId, player.name, "permban", reason, true);
+        if (queued) {
+          ctx.waitUntil(enforcePermanentBan(env, steamId, player.name, reason));
+        }
+      }
+    } else if (karma <= CONFIG.kickThreshold) {
       const queued = await db.queueKick(env.DB, steamId, player.name, reason);
       if (queued) {
         ctx.waitUntil(enforceBan(env, steamId, player.name, reason));
@@ -277,6 +287,32 @@ async function enforceBan(env: Env, steamId: string, name: string, reason: strin
   }
   await notifyBan(env, name, steamId, reason, message);
   console.log(`[kick] ${name} (${steamId}) reason=${reason} -> ${r.status}`);
+}
+
+/**
+ * 永久封禁（**真 ban**）：`banPlayer` → NW bans 表。用于 `permanentBan` 规则（如频繁改名）。
+ * 入队用 `queueActionOnce('permban', persistent=true)`：封一次即 executed，不会每分钟反复封；
+ * 白名单回溯解封仍走 `steamWhitelistUnban`（它按 action='regionban' 反查，permban 不含，如需可扩展）。
+ */
+async function enforcePermanentBan(env: Env, steamId: string, name: string, reason: string): Promise<void> {
+  const message = `${name}因疑似作弊被封禁, 申诉请加Q群`;
+  const r = await banPlayer(env, steamId, reason, name);
+  if (r.ok || r.status === 404) {
+    await db.markActionExecuted(env.DB, steamId, "permban");
+    // 封禁后复位状态（业力/本局进度），保证万一被手动解封后重进是干净的
+    await db.resetPlayerAfterBan(env.DB, steamId);
+    // 本来就已经在封禁列表里（alreadyBanned）= 不是我们新封的，不重复公告
+    if (!banAlreadyBanned(r)) {
+      const b = await broadcast(env, message);
+      if (!b.ok) await db.logError(env.DB, "ban", `permban announce failed: ${b.status}`);
+    }
+  } else {
+    // 封禁失败：删掉 pending 记录，下轮能重新入队；并记日志
+    await db.logError(env.DB, "ban", `permban ${steamId} failed: ${r.status}`);
+    await db.deleteAction(env.DB, steamId, "permban");
+  }
+  await notifyBan(env, name, steamId, reason, message);
+  console.log(`[permban] ${name} (${steamId}) reason=${reason} -> ${r.status}`);
 }
 
 async function enforceMineBan(env: Env, steamId: string, name: string, reason: string): Promise<void> {

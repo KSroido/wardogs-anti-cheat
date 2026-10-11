@@ -194,7 +194,8 @@ export const CONFIG = {
   mineBanAnnounce: "{name} 因使用禁止的武器被封禁 加群查看细则+申诉",
 
   // ---------- Steam 账户风险（区域 / 等级 / 私密 / 无资料页 / 封禁记录）----------
-  // 注：本插件**一律是踢出（kick），不做任何真封禁** —— 命中后调 `kickPlayer`（即时、临时、可重进）。
+  // 注：这五类命中即**永久封禁（真 ban：`banPlayer` → POST /bans，写进 NW bans 表）**。
+  // 其余检测（禁止武器、业力规则）仍是**踢出**（kick）。
 
   /** Steam 风险检查开关（编译期）；运行时可用 D1 flag `region_check=0` 关闭 */
   regionCheckEnabled: true,
@@ -205,19 +206,19 @@ export const CONFIG = {
    */
   steamWhitelistUnbanEnabled: true,
   /**
-   * Steam 等级阈值：`level <= steamLevelBanMax` → 踢出。
+   * Steam 等级阈值：`level <= steamLevelBanMax` → 封禁。
    * 0 级/1 级新号（含查不到等级=跳过，不处理）。设为负数即关闭等级判定。
    */
   steamLevelBanMax: 1,
-  /** 「整个账号私密」（communityvisibilitystate === 1，即资料不可见）→ 踢出 */
+  /** 「整个账号私密」（communityvisibilitystate === 1，即资料不可见）→ 封禁 */
   steamBanPrivateProfile: true,
   /**
-   * 「从未创建 Steam 个人资料页」（`GetPlayerSummaries` 的 `profilestate === 0`，常见于机器号/小号）→ 踢出。
+   * 「从未创建 Steam 个人资料页」（`GetPlayerSummaries` 的 `profilestate === 0`，常见于机器号/小号）→ 封禁。
    * 查不到（`profilestate` 缺失 = -1）→ 放过，不误伤。
    */
   steamBanNoProfile: true,
   /**
-   * Steam 封禁记录**合计**阈值：`NumberOfVACBans + NumberOfGameBans >= 该值` → 踢出。
+   * Steam 封禁记录**合计**阈值：`NumberOfVACBans + NumberOfGameBans >= 该值` → 封禁。
    * 默认 2 = 2 个 VAC、或 2 个游戏封禁、或 1 VAC + 1 游戏封禁。<=0 关闭。
    * 注：这是走 Steam 风控（cron、**不受满人限制**）的一条独立路径；
    * 业力规则 `vac_history`（每条 -50）是另一条，两者互不影响。
@@ -240,14 +241,14 @@ export const CONFIG = {
    * Steam 风险（区域/等级/私密）的封禁理由（**不要**自己写「申诉请加群」：末尾由 banPlayer 自动追加
    * CONFIG.banReasonSuffix，格式为 `<理由> | 申诉请加群`）
    */
-  regionBanReason: "检测到steam账户风险 为了局内其他玩家体验已自动踢出",
+  regionBanReason: "检测到steam账户风险 为了局内其他玩家体验已自动封禁",
   /** 每封禁 N 个才发一次服务器内消息（0=完全不发；中间的封禁一律忽略不发消息） */
   regionAnnounceEvery: 1,
   /**
    * 区域封禁的服务器内消息文案（`{name}` 替换为**这一个**被封玩家名，中间的不列）。
    * 走 broadcast，不会自动追加 banReasonSuffix，所以「申诉请加Q群」要写在这里。
    */
-  regionAnnounceTemplate: "{name}因steam账户风险已被自动踢出, 申诉请加Q群",
+  regionAnnounceTemplate: "{name}因steam账户风险已被自动封禁, 申诉请加Q群",
   /** Steam 区域信息缓存时长（毫秒），避免每分钟重复请求 Steam */
   regionCacheTtlMs: 1000 * 60 * 60 * 6,
   /**

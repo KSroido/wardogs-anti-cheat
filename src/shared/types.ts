@@ -106,6 +106,8 @@ export interface RuleHit {
   reason: string;
   /** 可选：封禁理由文案（覆盖默认的 `${label}: ${reason}`），用于不想暴露规则细节的规则 */
   banReason?: string;
+  /** 命中后走**真封禁**（`banPlayer` → NW bans 表）而不是按业力踢出。见 `rules.ts` 的 frequent_rename */
+  permanentBan?: boolean;
 }
 
 export interface Evaluation {

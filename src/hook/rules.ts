@@ -10,6 +10,8 @@ export interface Rule {
   label: string;
   /** 可选：命中后写进「封禁理由」的文案。不填则用 `${label}: ${reason}`。用于不想暴露规则细节的规则 */
   banReason?: string;
+  /** 命中后走**真封禁**（`banPlayer`），而不是「业力 ≤ 0 才踢」 */
+  permanentBan?: boolean;
   evaluate: (ctx: PlayerContext) => { hit: boolean; amount: number; reason: string };
 }
 
@@ -19,6 +21,8 @@ export const RULES: Rule[] = [
     label: "Frequent renames (same SteamID)",
     // 封禁理由只写 cheat，不暴露「频繁改名」这个判定
     banReason: "cheat",
+    // 命中即**真封禁**（banPlayer → NW bans 表），不走「业力 ≤ 0 才踢」
+    permanentBan: true,
     evaluate: (c) =>
       c.renameCount >= CONFIG.renameCountThreshold
         ? {
@@ -148,7 +152,7 @@ export function evaluateRules(ctx: PlayerContext): Evaluation {
   for (const rule of RULES) {
     const r = rule.evaluate(ctx);
     if (r.hit) {
-      hits.push({ ruleId: rule.id, label: rule.label, amount: r.amount, reason: r.reason, banReason: rule.banReason });
+      hits.push({ ruleId: rule.id, label: rule.label, amount: r.amount, reason: r.reason, banReason: rule.banReason, permanentBan: rule.permanentBan });
       total += r.amount;
       if (CONFIG.ruleSemantics === "short-circuit") break;
     }
