@@ -10,6 +10,30 @@ import { nowIso } from "./util";
  */
 const SQL_IN_CHUNK = 90;
 
+/**
+ * 「按 steam_id 列表批量 UPDATE」：把列表分成若干块，每块 ≤ SQL_IN_CHUNK 个占位符，
+ * 再用 `batch` **一次性提交**（整体只算 1 次子请求）。
+ *
+ * 为什么要这样：`whitelist ∪ 赞助商 ∪ 有效预留位` 会随预留卡发放不断增长，直接拼一条
+ * `IN (...)` 迟早超过 D1 的 100 参数上限而整条语句失败。分块后与列表大小无关。
+ *
+ * @param sqlTemplate 接收占位符串（如 `?,?,?`）返回完整 SQL；`prefixParams` 是占位符之前的固定参数。
+ */
+async function batchUpdateInSteamIds(
+  d1: D1Database,
+  sqlTemplate: (placeholders: string) => string,
+  prefixParams: unknown[],
+  ids: string[]
+): Promise<void> {
+  const stmts: D1PreparedStatement[] = [];
+  for (let i = 0; i < ids.length; i += SQL_IN_CHUNK) {
+    const chunk = ids.slice(i, i + SQL_IN_CHUNK);
+    const placeholders = chunk.map(() => "?").join(",");
+    stmts.push(d1.prepare(sqlTemplate(placeholders)).bind(...prefixParams, ...chunk));
+  }
+  if (stmts.length) await d1.batch(stmts);
+}
+
 // ---------- 运行期设置（白名单等，存 D1 `settings` 表，后台面板可增删改）----------
 
 /** 名单 key（与旧 config 字段同名），value 是 JSON 数组字符串 */
@@ -534,16 +558,14 @@ export async function resetMatch(d1: D1Database): Promise<void> {
     .prepare(`UPDATE players SET karma = ?, fired_rules = '', rename_deducted = 0`)
     .bind(CONFIG.initialKarma)
     .run();
-  // 白名单玩家单独抬到 whitelistKarma（规则照常判定，只是缓冲更厚）；赞助商也算（getExemptList）
-  const wl = getExemptList("whitelist");
-  for (let i = 0; i < wl.length; i += SQL_IN_CHUNK) {
-    const chunk = wl.slice(i, i + SQL_IN_CHUNK);
-    const placeholders = chunk.map(() => "?").join(",");
-    await d1
-      .prepare(`UPDATE players SET karma = ? WHERE steam_id IN (${placeholders})`)
-      .bind(CONFIG.whitelistKarma, ...chunk)
-      .run();
-  }
+  // 白名单玩家单独抬到 whitelistKarma（规则照常判定，只是缓冲更厚）；赞助商 + 有效预留位也算（getExemptList）
+  // 列表可能很大（预留卡累积）→ 走分块 batch，避免 D1 绑定参数超限
+  await batchUpdateInSteamIds(
+    d1,
+    (ph) => `UPDATE players SET karma = ? WHERE steam_id IN (${ph})`,
+    [CONFIG.whitelistKarma],
+    getExemptList("whitelist")
+  );
   await d1.prepare(`DELETE FROM player_stats`).run();
   await d1.prepare(`DELETE FROM name_changes`).run();
 }
@@ -555,16 +577,13 @@ export async function resetMatch(d1: D1Database): Promise<void> {
 export async function syncWhitelistKarma(d1: D1Database): Promise<void> {
   const wl = getExemptList("whitelist");
   if (wl.length === 0) return;
-  const now = nowIso();
-  // 有效预留位可能很多（免费卡会累积）→ 必须分块，否则 IN (...) 会超 D1 绑定参数上限
-  for (let i = 0; i < wl.length; i += SQL_IN_CHUNK) {
-    const chunk = wl.slice(i, i + SQL_IN_CHUNK);
-    const placeholders = chunk.map(() => "?").join(",");
-    await d1
-      .prepare(`UPDATE players SET karma = MAX(karma, ?), updated_at = ? WHERE steam_id IN (${placeholders})`)
-      .bind(CONFIG.whitelistKarma, now, ...chunk)
-      .run();
-  }
+  // 有效预留位可能很多（免费卡会累积）→ 分块 batch，避免 IN (...) 超 D1 绑定参数上限
+  await batchUpdateInSteamIds(
+    d1,
+    (ph) => `UPDATE players SET karma = MAX(karma, ?), updated_at = ? WHERE steam_id IN (${ph})`,
+    [CONFIG.whitelistKarma, nowIso()],
+    wl
+  );
 }
 
 /**

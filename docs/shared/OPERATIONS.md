@@ -150,6 +150,7 @@ npx wrangler tail --config wrangler.cron.jsonc     # cron
 | **cron 完全不干活** | cron 日志 | 有 `[cron] 未配置 NIGHTWATCH_USERNAME/NIGHTWATCH_PASSWORD，跳过本轮` → 补密钥 |
 | `flags.server_full` 不刷新 | `GET /diagnose` 的 `nwBreaker` + `worker_errors` | ① `nwBreaker.live.until` 在未来 = 正对**游戏服那类接口**退避（NW 限流 / `auth_locked_out`，等冷却或处理 NW/游戏服侧鉴权）；② cron 没部署 / 密钥缺失 / D1 迁移没跑 |
 | **NW 被打成 `auth_locked_out`** | `worker_errors` 的 `breaker(...) tripped` 行 | 说明限流/锁死已触发熔断退避（正常，别慌）；根因多为**换域名后旧 token 作废**或游戏服连不上 → 处理 NW/游戏服侧（详见 [NIGHTWATCH_API.md](NIGHTWATCH_API.md#熔断-429--auth_locked_out-退避)） |
+| 报 `too many SQL variables` | `worker_errors` 里那条来源 | 动态 `IN (...)` 列表超过 **D1 单条语句 100 个绑定参数**上限（如 `whitelist ∪ 赞助商 ∪ 有效预留位` 随预留卡累积增长）→ 用 `db` 里的分块 helper（`batchUpdateInSteamIds`）拆成多块 + 一次 `batch` 提交 |
 | **进服私聊发了两遍** | `config.ts` `joinEventKinds` | 必须是 `["team"]`。历史 bug：含 `switch` 时一次加载产生两条事件 → 已修 |
 | 卡车播报同一窗口发两遍 | `[notice] truck broadcast ok` 行数 | 一个 15 分钟窗口只能出现 1 行；出现多行说明抢锁被改坏了（必须用 `db.claimFlag`） |
 | 玩家没被踢但业力到 0 | `actions` 表 | `status='pending'` 且 `executed_at` 为空 → NW 登录/封禁调用失败，看 `worker_errors` |
