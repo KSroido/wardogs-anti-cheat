@@ -56,11 +56,11 @@ src/
   db.ts         D1 数据访问层（所有 SQL）
   rules.ts      判定规则（命中扣业力）
   rcon.ts       Nightwatch API 封装（封禁/公告/私聊/换队/预留位）
-  steam.ts      Steam Web API（VAC / 游戏封禁数 / 账户区域，带缓存）
+  steam.ts      Steam Web API（VAC / 游戏封禁数 / 账户区域 / 资料页状态，带缓存）
   jobs.ts       每分钟 cron 编排
   join.ts       进服处理（私聊须知 + 赞助商广播 + 暖服提示）
   balance.ts    自动平衡（[clan tag] 归队 + 超编再平衡）
-  region.ts     Steam 账户风险（区域/等级/私密 永ban + 白名单回溯解封）
+  region.ts     Steam 账户风险（区域/等级/私密/无资料页/封禁记录≥2 永ban + 白名单回溯解封）
   reserved.ts   暖服奖励（免排卡 + 每日抽奖）
   notice.ts     定时全服播报（卡车规则，原子抢锁）
   welcome.ts    新对局欢迎在线赞助商
@@ -101,6 +101,9 @@ docs/           全部文档 → docs/README.md
 
 两个数字都来自同一个 Steam 接口 `ISteamUser/GetPlayerBans`（`NumberOfVACBans` 是 VAC 封禁，
 `NumberOfGameBans` 是游戏自己的封禁如 CS Overwatch），落库到 `players.vac_ban_count` / `players.game_ban_count`。
+
+> **另一条独立路径**：Steam 风控（cron `region.ts`、**不受满人限制**）里 `NumberOfVACBans + NumberOfGameBans >= 2`
+> 直接踢出——见 [docs/shared/MECHANISMS.md](docs/shared/MECHANISMS.md#steam-账户风险区域--等级--私密--无资料页--封禁记录)。
 
 ## 满人开关
 

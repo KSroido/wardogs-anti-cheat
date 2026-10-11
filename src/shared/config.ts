@@ -210,6 +210,18 @@ export const CONFIG = {
   steamLevelBanMax: 1,
   /** 是否封禁「整个账号私密」的玩家（communityvisibilitystate === 1，即资料不可见） */
   steamBanPrivateProfile: true,
+  /**
+   * 是否封禁「从未创建 Steam 个人资料页」的账号（`GetPlayerSummaries` 的 `profilestate === 0`）。
+   * 通常是刚注册的机器号 / 小号。查不到（`profilestate` 缺失 = -1）→ 放过，不误封。
+   */
+  steamBanNoProfile: true,
+  /**
+   * Steam 封禁记录**合计**阈值：`NumberOfVACBans + NumberOfGameBans >= 该值` → 直接封。
+   * 默认 2 = 2 个 VAC、或 2 个游戏封禁、或 1 VAC + 1 游戏封禁。<=0 关闭。
+   * 注：这是走 Steam 风控（cron、**不受满人限制**）的一条独立路径；
+   * 业力规则 `vac_history`（每条 -50）是另一条，两者互不影响。
+   */
+  steamBanMinBans: 2,
 
   // ---------- 好友排查（GET /friends）----------
 

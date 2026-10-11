@@ -1,8 +1,10 @@
-﻿// Steam 账户风险检查：对**不在 steamWhitelist** 的在线玩家做三类判定，命中任一即**永久封禁**：
+﻿// Steam 账户风险检查：对**不在 steamWhitelist** 的在线玩家做五类判定，命中任一即**永久封禁**：
 //   1) 区域在 steamBlockedCodes 黑名单里（泰/柬/印/缅/菲/印尼/俄）→ 封禁 + 标记 region_allow=0；
 //   2) Steam 等级 <= steamLevelBanMax（默认 1，新号）→ 封禁；
-//   3) 账号整个私密（communityvisibilitystate === 1，steamBanPrivateProfile）→ 封禁。
-// 查不到区域/等级/可见性一律按「无风险」放过（不误封）。
+//   3) 账号整个私密（communityvisibilitystate === 1，steamBanPrivateProfile）→ 封禁；
+//   4) 从未创建 Steam 个人资料页（profilestate === 0，steamBanNoProfile）→ 封禁；
+//   5) Steam 封禁记录合计（VAC + 游戏封禁）>= steamBanMinBans（默认 2）→ 封禁。
+// 查不到区域/等级/可见性/profilestate/封禁记录一律按「无风险」放过（不误封）。
 // 消息策略：默认静默；每 regionAnnounceEvery 个封禁才广播一次 regionAnnounceTemplate
 
 // steamWhitelist 里的 steamid 豁免：不查 Steam、不封禁，并复位 region_allow；
@@ -11,7 +13,7 @@
 import { CONFIG } from "../shared/config";
 import * as db from "../shared/db";
 import { broadcast, kickPlayer, unban } from "../shared/rcon";
-import { getSteamProfiles } from "../shared/steam";
+import { getSteamBans, getSteamProfiles } from "../shared/steam";
 import type { Env } from "../shared/types";
 import type { PlayerInfo } from "../shared/util";
 
@@ -98,24 +100,34 @@ export async function regionCheck(env: Env, list: PlayerInfo[]): Promise<void> {
   }
   if (targets.length === 0) return;
 
-  const profiles = await getSteamProfiles(env.STEAM_API_KEY, targets.map((p) => p.steamId));
+  const ids = targets.map((p) => p.steamId);
+  const [profiles, bans] = await Promise.all([
+    getSteamProfiles(env.STEAM_API_KEY, ids),
+    getSteamBans(env.STEAM_API_KEY, ids)
+  ]);
   // 黑名单：只有这些国家封，其它（含没挂区域的）一律放过
   const blocked = new Set(db.getList("steamBlockedCodes").map((c) => c.toUpperCase()));
   // 等级封禁上限；<0 视为关闭等级判定
   const levelMax = CONFIG.steamLevelBanMax;
+  // 封禁记录合计阈值；<=0 视为关闭
+  const minBans = CONFIG.steamBanMinBans;
 
   for (const p of targets) {
     const prof = profiles.get(p.steamId);
     if (!prof) continue;
-    const { region, visibility, level } = prof;
+    const { region, visibility, level, profilestate } = prof;
+    const bi = bans.get(p.steamId);
+    const banRecords = bi ? bi.vacBanCount + bi.gameBanCount : 0;
 
-    // 三类风险，任意命中即封（区域在前，理由统一走 regionBanReason）
+    // 五类风险，任意命中即封（区域在前，理由统一走 regionBanReason）
     const regionBlocked = !!region && blocked.has(region);
     const levelBlocked = levelMax >= 0 && level >= 0 && level <= levelMax;
     const privateBlocked = CONFIG.steamBanPrivateProfile && visibility === 1;
+    const noProfileBlocked = CONFIG.steamBanNoProfile && profilestate === 0;
+    const banRecordsBlocked = minBans > 0 && banRecords >= minBans;
 
     // 没有任何风险 → 若区域已知且合规，复位 region_allow（条件更新，值没变不写库）
-    if (!regionBlocked && !levelBlocked && !privateBlocked) {
+    if (!regionBlocked && !levelBlocked && !privateBlocked && !noProfileBlocked && !banRecordsBlocked) {
       if (region) await db.setRegionAllow(env.DB, p.steamId, true);
       continue;
     }
@@ -142,7 +154,7 @@ export async function regionCheck(env: Env, list: PlayerInfo[]): Promise<void> {
       await db.logError(env.DB, "region", `regionkick ${p.steamId} failed: ${r.status}`);
     }
     console.log(
-      `[region] kick ${p.name} (${p.steamId}) region=${region} level=${level} visibility=${visibility} -> ${r.status}`
+      `[region] kick ${p.name} (${p.steamId}) region=${region} level=${level} visibility=${visibility} profile=${profilestate} bans=${banRecords} -> ${r.status}`
     );
   }
 }

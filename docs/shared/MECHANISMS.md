@@ -154,15 +154,17 @@ else {
 - 载具类名不算：`cause` 以 `vehicle.` / `id.vehicle.` 开头直接排除（防 `MineLayer` 之类的载具被误判）。
 - 已知 tag：`atmine`=ATMine 地雷、`sr_04`=AMR 50、`mmgl`=MGL-40 榴弹发射器（`Launcher_04` 是 9K333 Verba，别混）。
 
-## Steam 账户风险（区域 / 等级 / 私密）
+## Steam 账户风险（区域 / 等级 / 私密 / 无资料页 / 封禁记录）
 
-每分钟对在线玩家用 Steam 查三类风险（区域/可见性走 `GetPlayerSummaries`，等级走 `GetSteamLevel`；均按 `regionCacheTtlMs` 缓存 6h）。**不在 `steamWhitelist`** 且命中任一 → `kickPlayer` **踢出**：
+每分钟对在线玩家用 Steam 查五类风险（区域/可见性/`profilestate` 走 `GetPlayerSummaries`，等级走 `GetSteamLevel`，封禁记录走 `GetPlayerBans`；均按 `regionCacheTtlMs` 缓存 6h）。**不在 `steamWhitelist`** 且命中任一 → `kickPlayer` **踢出**：
 
 - **区域**在 `steamBlockedCodes`（`TH/KH/IN/MM/PH/ID/RU`）里 → 踢出 + 置 `players.region_allow=0`；**其它国家一律放过**（黑名单模式；`CN/HK/MO/TW/SG/MY/JP` 等均不踢），并把 `region_allow` 复位为 1；
 - **等级** `<= steamLevelBanMax`（默认 1，即 0 级/1 级新号）→ 踢出（`steamLevelCheckMaxPerRun` 限流，冷启动分轮次查）；
 - **账号整个私密**（`communityvisibilitystate === 1`，`steamBanPrivateProfile`）→ 踢出；
-- **查不到即放过**：没挂区域 / 等级查不到（`-1`）/ 可见性未知（`0`）→ 一律按无风险处理，保持默认 `region_allow=1`；
-- `steamWhitelist` 里的 steamid **豁免全部三类**：不查 Steam、不踢，并复位 `region_allow=1`；
+- **从未创建个人资料页**（`profilestate === 0`，`steamBanNoProfile`）→ 踢出；
+- **Steam 封禁记录合计** `NumberOfVACBans + NumberOfGameBans >= steamBanMinBans`（默认 2，含 1 VAC + 1 游戏封禁）→ 踢出；
+- **查不到即放过**：没挂区域 / 等级查不到（`-1`）/ 可见性未知（`0`）/ `profilestate` 查不到（`-1`）/ 封禁记录查不到 → 一律按无风险处理，保持默认 `region_allow=1`；
+- `steamWhitelist` 里的 steamid **豁免全部五类**：不查 Steam、不踢，并复位 `region_allow=1`；
 - **白名单回溯解封**：`steamWhitelistUnban()` **不依赖在线列表**（被封的玩家根本不在线），从 D1 `actions`
   反查 `regionban` 的 `executed` 记录，命中白名单就 `DELETE /bans/{steamId}` 解封并标记 `reverted`
   （幂等，不会每分钟重复解封）。独立于 `region_check` flag，区域检查关掉也照常解封。

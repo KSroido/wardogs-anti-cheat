@@ -70,17 +70,22 @@ export interface SteamProfile {
   region: string | null;
   /** communityvisibilitystate：1=私密 2=仅好友 3=公开 0=未知 */
   visibility: number;
+  /** profilestate：1=已设置个人资料 0=从未创建 -1=未知/查不到 */
+  profilestate: number;
   /** Steam 等级；-1 = 未知/本轮未查 */
   level: number;
 }
 
 /** 缺省画像：查不到时按「无风险」处理，避免误封 */
 function emptyProfile(): SteamProfile {
-  return { region: null, visibility: 0, level: -1 };
+  return { region: null, visibility: 0, profilestate: -1, level: -1 };
 }
 
-/** 资料（区域 + 可见性）：GetPlayerSummaries 批量，带缓存；失败不缓存，下轮重试 */
-const summaryCache = new Map<string, { at: number; region: string | null; visibility: number }>();
+/** 资料（区域 + 可见性 + profilestate）：GetPlayerSummaries 批量，带缓存；失败不缓存，下轮重试 */
+const summaryCache = new Map<
+  string,
+  { at: number; region: string | null; visibility: number; profilestate: number }
+>();
 /** 等级：GetSteamLevel 逐个，带缓存；只有查到（>=0）才缓存，失败/未查下轮重试 */
 const levelCache = new Map<string, { at: number; level: number }>();
 
@@ -142,7 +147,9 @@ export async function getSteamProfiles(
           if (!id) continue;
           const region = p.loccountrycode ? String(p.loccountrycode).toUpperCase() : null;
           const visibility = Number(p.communityvisibilitystate) || 0;
-          summaryCache.set(id, { at: now, region, visibility });
+          const psRaw = Number(p.profilestate);
+          const profilestate = Number.isFinite(psRaw) ? psRaw : -1;
+          summaryCache.set(id, { at: now, region, visibility, profilestate });
         }
       } catch {
         // Steam 不可达时静默降级，不阻断主流程
@@ -171,6 +178,7 @@ export async function getSteamProfiles(
     out.set(id, {
       region: fresh ? s!.region : null,
       visibility: fresh ? s!.visibility : 0,
+      profilestate: fresh ? s!.profilestate : -1,
       level: freshLv ? l!.level : -1
     });
   }

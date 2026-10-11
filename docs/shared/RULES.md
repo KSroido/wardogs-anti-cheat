@@ -33,6 +33,10 @@
 - **VAC 规则白名单**（D1 `settings.vacWhitelist`）：名单内的人**不因封禁记录扣分**（只豁免 `vac_history` 这一条规则，其它规则照常判定）。
 
 > 改造前是「只要有 VAC 就扣 50」（`vacHistoryAmount`），现改为按条计；配置项 `vacHistoryAmount` 已重命名为 `vacBanUnitAmount`。
+>
+> ⚠️ `vac_history` 只走**业力**，而且**只在满人时**判定。另有**独立的 Steam 风控**（cron `region.ts`、**不受满人限制**）：
+> `NumberOfVACBans + NumberOfGameBans >= CONFIG.steamBanMinBans`（默认 2）时**直接踢出**。所以
+> **单个 VAC 只会 -50 业力（不会直接封）**；**2 条及以上**（2 个 VAC / 2 个游戏封禁 / 1 VAC + 1 游戏封禁）**无条件踢出**。
 
 ## Rule 接口
 
