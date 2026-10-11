@@ -17,7 +17,7 @@ export const LIST_META: { key: db.SettingKey; label: string; hint: string }[] = 
   { key: "vipList", label: "VIP", hint: "不发进服私聊规则，只发全服欢迎广播" },
   { key: "welcomeList", label: "赞助商（欢迎广播）", hint: "进服/新局时全服欢迎" },
   { key: "adminLeaveWatch", label: "管理下线监测名单", hint: "这些人的 leave 事件会全服播报" },
-  { key: "steamBlockedCodes", label: "区域黑名单", hint: "这些国家会被永ban（如 TH KH IN MM PH ID RU）" }
+  { key: "steamBlockedCodes", label: "区域黑名单", hint: "这些国家会被踢出（如 TH KH IN MM PH ID RU）" }
 ];
 
 export const SWITCH_FLAGS: { key: string; label: string }[] = [

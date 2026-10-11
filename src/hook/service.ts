@@ -166,7 +166,7 @@ async function processKill(env: Env, ctx: ExecutionContext, k: KillEvent): Promi
   }
 
   // 4) 禁止武器硬规则：cause 命中「禁止武器名单」（地雷 / AMR 50 / 榴弹发射器 ...）
-  //    → 永久封禁使用者。不受满人限制。名单存 D1 `settings.bannedWeapons`，面板最下面可改。
+  //    → 踢出使用者。不受满人限制。名单存 D1 `settings.bannedWeapons`，面板最下面可改。
   if (CONFIG.mineBanEnabled && killerId && killerId !== victimId && isBannedWeaponCause(k.cause || "")) {
     // 总开关：D1 flag `weapon_ban`（面板顶部，未设置 = 开）
     if ((await db.getFlag(env.DB, "weapon_ban")) !== "0") {

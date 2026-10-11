@@ -1,10 +1,10 @@
-﻿// Steam 账户风险检查：对**不在 steamWhitelist** 的在线玩家做五类判定，命中任一即**永久封禁**：
-//   1) 区域在 steamBlockedCodes 黑名单里（泰/柬/印/缅/菲/印尼/俄）→ 封禁 + 标记 region_allow=0；
-//   2) Steam 等级 <= steamLevelBanMax（默认 1，新号）→ 封禁；
-//   3) 账号整个私密（communityvisibilitystate === 1，steamBanPrivateProfile）→ 封禁；
-//   4) 从未创建 Steam 个人资料页（profilestate === 0，steamBanNoProfile）→ 封禁；
-//   5) Steam 封禁记录合计（VAC + 游戏封禁）>= steamBanMinBans（默认 2）→ 封禁。
-// 查不到区域/等级/可见性/profilestate/封禁记录一律按「无风险」放过（不误封）。
+﻿// Steam 账户风险检查：对**不在 steamWhitelist** 的在线玩家做五类判定，命中任一即**踢出**（kick，非真封禁）：
+//   1) 区域在 steamBlockedCodes 黑名单里（泰/柬/印/缅/菲/印尼/俄）→ 踢出 + 标记 region_allow=0；
+//   2) Steam 等级 <= steamLevelBanMax（默认 1，新号）→ 踢出；
+//   3) 账号整个私密（communityvisibilitystate === 1，steamBanPrivateProfile）→ 踢出；
+//   4) 从未创建 Steam 个人资料页（profilestate === 0，steamBanNoProfile）→ 踢出；
+//   5) Steam 封禁记录合计（VAC + 游戏封禁）>= steamBanMinBans（默认 2）→ 踢出。
+// 查不到区域/等级/可见性/profilestate/封禁记录一律按「无风险」放过（不误伤）。
 // 消息策略：默认静默；每 regionAnnounceEvery 个封禁才广播一次 regionAnnounceTemplate
 
 // steamWhitelist 里的 steamid 豁免：不查 Steam、不封禁，并复位 region_allow；

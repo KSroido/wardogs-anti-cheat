@@ -151,18 +151,18 @@
 
 ## 8. Steam 账户风险（区域 / 等级 / 私密 / 无资料页 / 封禁记录，`region.ts`）
 
-对**不在白名单**的在线玩家做五类判定，命中任一即**永久封禁**：
+对**不在白名单**的在线玩家做五类判定，命中任一即**踢出**（`kickPlayer`，非真封禁）：
 
 | 配置项 | 当前值 | 含义 | 运行时开关 |
 | --- | --- | --- | --- |
 | `regionCheckEnabled` | `true` | 开关（覆盖全部五类判定） | `region_check='0'` |
-| `steamBlockedCodes` | 存 D1 `settings` | **区域黑名单**：只有这些国家会被永ban，其它国家一律放过（后台面板改） | — |
-| `steamWhitelist` | 存 D1 `settings` | Steam 风险**专用**白名单：五类**全部豁免**（不查 Steam、不封禁，并把 `region_allow` 复位为 1）。命中者若**此前已被封**会被自动回溯解封（后台面板改） | — |
-| `steamWhitelistUnbanEnabled` | `true` | 白名单**回溯解封**：cron 每分钟把 `steamWhitelist` 里已被 `regionban` 封过的自动 `DELETE /bans/{steamId}`（幂等，标记 `reverted` 后不再重复） | — |
-| `steamLevelBanMax` | `1` | Steam 等级 `<= 1`（0 级/1 级新号）→ 永ban。**查不到等级（`-1`）不封**；设为负数关闭等级判定 | — |
-| `steamBanPrivateProfile` | `true` | `communityvisibilitystate === 1`（整个账号私密、资料不可见）→ 永ban | — |
-| `steamBanNoProfile` | `true` | `profilestate === 0`（**从未创建 Steam 个人资料页**，常见于机器号/小号）→ 永ban。查不到（`-1`）不封 | — |
-| `steamBanMinBans` | `2` | **Steam 封禁记录合计** `NumberOfVACBans + NumberOfGameBans >= 2` → 永ban（2 个 VAC / 2 个游戏封禁 / 1 VAC + 1 游戏封禁都算）。`<=0` 关闭 | — |
+| `steamBlockedCodes` | 存 D1 `settings` | **区域黑名单**：只有这些国家会被踢出，其它国家一律放过（后台面板改） | — |
+| `steamWhitelist` | 存 D1 `settings` | Steam 风险**专用**白名单：五类**全部豁免**（不查 Steam、不踢，并把 `region_allow` 复位为 1）。命中者若**此前已被处理**会被自动回溯解封（后台面板改） | — |
+| `steamWhitelistUnbanEnabled` | `true` | 白名单**回溯解封**：cron 每分钟把 `steamWhitelist` 里已被 `regionban` 处理过的自动 `DELETE /bans/{steamId}`（幂等，标记 `reverted` 后不再重复） | — |
+| `steamLevelBanMax` | `1` | Steam 等级 `<= 1`（0 级/1 级新号）→ 踢出。**查不到等级（`-1`）不处理**；设为负数关闭等级判定 | — |
+| `steamBanPrivateProfile` | `true` | `communityvisibilitystate === 1`（整个账号私密、资料不可见）→ 踢出 | — |
+| `steamBanNoProfile` | `true` | `profilestate === 0`（**从未创建 Steam 个人资料页**，常见于机器号/小号）→ 踢出。查不到（`-1`）不处理 | — |
+| `steamBanMinBans` | `2` | **Steam 封禁记录合计** `NumberOfVACBans + NumberOfGameBans >= 2` → 踢出（2 个 VAC / 2 个游戏封禁 / 1 VAC + 1 游戏封禁都算）。`<=0` 关闭 | — |
 | `regionBanReason` | `检测到steam账户风险 为了局内其他玩家体验已自动踢出` | 五类风险统一的封禁理由。**末尾「申诉请加群」由 `banPlayer` 自动追加，不要在这里重复写** | — |
 | `regionAnnounceEvery` | `1` | 每封禁 N 个才发一次服务器内消息；`0`=完全不发。计数存 `flags.region_ban_count`，**广播失败不计数**（下一个人再试） | — |
 | `regionAnnounceTemplate` | `{name}因steam账户风险已被自动踢出, 申诉请加Q群` | 上述节流消息文案。走 `broadcast`，**不会**自动追加后缀，所以申诉提示写在这里 | — |

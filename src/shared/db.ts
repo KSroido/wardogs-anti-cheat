@@ -4,6 +4,12 @@ import { CONFIG } from "./config";
 import type { KillEvent, PlayerRow, RuleHit, StatsRow } from "./types";
 import { nowIso } from "./util";
 
+/**
+ * D1 单条语句的绑定参数有上限（实测 ~270 就报 `too many SQL variables`）。
+ * 凡是把「不定长列表」拼进 `IN (...)` 的地方都必须分块，块大小用这个。
+ */
+const SQL_IN_CHUNK = 90;
+
 // ---------- 运行期设置（白名单等，存 D1 `settings` 表，后台面板可增删改）----------
 
 /** 名单 key（与旧 config 字段同名），value 是 JSON 数组字符串 */
@@ -530,11 +536,12 @@ export async function resetMatch(d1: D1Database): Promise<void> {
     .run();
   // 白名单玩家单独抬到 whitelistKarma（规则照常判定，只是缓冲更厚）；赞助商也算（getExemptList）
   const wl = getExemptList("whitelist");
-  if (wl.length > 0) {
-    const placeholders = wl.map(() => "?").join(",");
+  for (let i = 0; i < wl.length; i += SQL_IN_CHUNK) {
+    const chunk = wl.slice(i, i + SQL_IN_CHUNK);
+    const placeholders = chunk.map(() => "?").join(",");
     await d1
       .prepare(`UPDATE players SET karma = ? WHERE steam_id IN (${placeholders})`)
-      .bind(CONFIG.whitelistKarma, ...wl)
+      .bind(CONFIG.whitelistKarma, ...chunk)
       .run();
   }
   await d1.prepare(`DELETE FROM player_stats`).run();
@@ -548,11 +555,16 @@ export async function resetMatch(d1: D1Database): Promise<void> {
 export async function syncWhitelistKarma(d1: D1Database): Promise<void> {
   const wl = getExemptList("whitelist");
   if (wl.length === 0) return;
-  const placeholders = wl.map(() => "?").join(",");
-  await d1
-    .prepare(`UPDATE players SET karma = MAX(karma, ?), updated_at = ? WHERE steam_id IN (${placeholders})`)
-    .bind(CONFIG.whitelistKarma, nowIso(), ...wl)
-    .run();
+  const now = nowIso();
+  // 有效预留位可能很多（免费卡会累积）→ 必须分块，否则 IN (...) 会超 D1 绑定参数上限
+  for (let i = 0; i < wl.length; i += SQL_IN_CHUNK) {
+    const chunk = wl.slice(i, i + SQL_IN_CHUNK);
+    const placeholders = chunk.map(() => "?").join(",");
+    await d1
+      .prepare(`UPDATE players SET karma = MAX(karma, ?), updated_at = ? WHERE steam_id IN (${placeholders})`)
+      .bind(CONFIG.whitelistKarma, now, ...chunk)
+      .run();
+  }
 }
 
 /**

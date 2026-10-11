@@ -193,30 +193,31 @@ export const CONFIG = {
   /** 禁止武器封禁全服公告文案（`{name}` 会替换成玩家名） */
   mineBanAnnounce: "{name} 因使用禁止的武器被封禁 加群查看细则+申诉",
 
-  // ---------- Steam 账户风险（区域 / 等级 / 私密）----------
+  // ---------- Steam 账户风险（区域 / 等级 / 私密 / 无资料页 / 封禁记录）----------
+  // 注：本插件**一律是踢出（kick），不做任何真封禁** —— 命中后调 `kickPlayer`（即时、临时、可重进）。
 
   /** Steam 风险检查开关（编译期）；运行时可用 D1 flag `region_check=0` 关闭 */
   regionCheckEnabled: true,
   /**
-   * 白名单**回溯解封**：`settings.steamWhitelist` 里的玩家若此前已被本检查（`regionban`）封过，
+   * 白名单**回溯解封**：`settings.steamWhitelist` 里的玩家若此前已被本检查（`regionban`）处理过，
    * cron 每分钟自动 `DELETE /bans/{steamId}` 解封一次（幂等，已解封的标记 `reverted` 不再重复）。
    * （区域黑名单 `settings.steamBlockedCodes` 与风险白名单 `settings.steamWhitelist` 都存 D1，后台面板可改。）
    */
   steamWhitelistUnbanEnabled: true,
   /**
-   * Steam 等级封禁上限：`level <= steamLevelBanMax` 直接永ban。
-   * 0 级/1 级新号（含查不到等级=跳过，不封）。设为负数即关闭等级判定。
+   * Steam 等级阈值：`level <= steamLevelBanMax` → 踢出。
+   * 0 级/1 级新号（含查不到等级=跳过，不处理）。设为负数即关闭等级判定。
    */
   steamLevelBanMax: 1,
-  /** 是否封禁「整个账号私密」的玩家（communityvisibilitystate === 1，即资料不可见） */
+  /** 「整个账号私密」（communityvisibilitystate === 1，即资料不可见）→ 踢出 */
   steamBanPrivateProfile: true,
   /**
-   * 是否封禁「从未创建 Steam 个人资料页」的账号（`GetPlayerSummaries` 的 `profilestate === 0`）。
-   * 通常是刚注册的机器号 / 小号。查不到（`profilestate` 缺失 = -1）→ 放过，不误封。
+   * 「从未创建 Steam 个人资料页」（`GetPlayerSummaries` 的 `profilestate === 0`，常见于机器号/小号）→ 踢出。
+   * 查不到（`profilestate` 缺失 = -1）→ 放过，不误伤。
    */
   steamBanNoProfile: true,
   /**
-   * Steam 封禁记录**合计**阈值：`NumberOfVACBans + NumberOfGameBans >= 该值` → 直接封。
+   * Steam 封禁记录**合计**阈值：`NumberOfVACBans + NumberOfGameBans >= 该值` → 踢出。
    * 默认 2 = 2 个 VAC、或 2 个游戏封禁、或 1 VAC + 1 游戏封禁。<=0 关闭。
    * 注：这是走 Steam 风控（cron、**不受满人限制**）的一条独立路径；
    * 业力规则 `vac_history`（每条 -50）是另一条，两者互不影响。

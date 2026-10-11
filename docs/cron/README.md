@@ -28,7 +28,7 @@
 | 2 | 拉在线玩家列表 | `rcon.getPlayers` | — | — |
 | 3 | **进服处理**：`team`(Picked) 事件 → 私聊须知（5 条，间隔 15s）、赞助商全服欢迎、暖服期一次性悄悄话 | `join.ts` | — | `flags.join_cursor`（逐条抢锁）/ `join_last_sent` / `warmup_tip_sent` / `welcome_sent` |
 | 3.5 | **自动平衡**：`[clan tag]` 归队 + 超编再平衡 | `balance.ts` | ✅ | `flags.balance_plan` / `balance_last_done` |
-| 3.55 | **Steam 账户风险**：区域黑名单 / 等级过低 / 账号私密 / 未创建资料页 / 封禁记录≥2 → 永ban | `region.ts` | — | `players.region_allow` / `actions` / `flags.region_ban_count` |
+| 3.55 | **Steam 账户风险**：区域黑名单 / 等级过低 / 账号私密 / 未创建资料页 / 封禁记录≥2 → 踢出 | `region.ts` | — | `players.region_allow` / `actions` / `flags.region_ban_count` |
 | 3.56 | **白名单回溯解封**：`steamWhitelist` 里被封过的自动解封 | `region.ts` `steamWhitelistUnban` | — | `actions`（`regionban` → `reverted`） |
 | 3.6 | **暖服奖励**：人数从冷爬到暖跨越 [20,30) → 当天首次给前 20 人发免排卡（**节假日/周末 1 日、工作日含调休 2 日**）+ 只对拿卡者公告 + 每天抽奖一次 | `reserved.ts` | — | `flags.reserved_grant_day` / `reserved_prev_count` / `reserved_daily_grants` / `reserved_draw_day` |
 | 3.7 | **卡车规则播报**：每 `truckNoticeIntervalMinutes`(15) 分钟全服广播一次 | `notice.ts` | — | `flags.truck_notice_at`（**原子抢锁**） |
