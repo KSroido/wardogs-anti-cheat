@@ -279,7 +279,7 @@
 | 配置项 / 开关 | 当前值 | 含义 |
 | --- | --- | --- |
 | `cash_track`（D1 flag） | **默认开** | `'0'` 关闭采样（`/cash` 不再更新，历史保留）。**没有任何编译期开关** |
-| `CASH_ROWS_PER_STMT`（`db.ts`） | `20` | upsert 时每条 SQL 塞几行（D1 单语句绑定参数上限约 270，这里留足余量） |
+| `CASH_ROWS_PER_STMT`（`db.ts`） | `9` | upsert 时每条 SQL 塞几行（**D1 单语句绑定参数上限实测约 100**；9 行 × 10 参数 = 90。调大会 `too many SQL variables`） |
 | 采样频率 | 每 1 分钟 | 复用 cron 已有的 `/players` 请求，**不额外打 NW 接口** |
 | 表 | `match_cash` | 主键 `(match_id, steam_id)`；`cash = MAX(旧值, 新值)` 幂等聚合 |
 
