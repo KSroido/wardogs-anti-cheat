@@ -2,7 +2,6 @@
 // 阈值/扣分都在 config.ts，这里只写判断逻辑。
 
 import { CONFIG } from "../shared/config";
-import { getExemptList } from "../shared/db";
 import type { Evaluation, PlayerContext, RuleHit } from "../shared/types";
 
 export interface Rule {
@@ -31,24 +30,6 @@ export const RULES: Rule[] = [
             reason: `${c.renameCount} renames in ${CONFIG.renameWindowMinutes}min`
           }
         : { hit: false, amount: 0, reason: "" }
-  },
-  {
-    id: "vac_history",
-    label: "Steam VAC / game ban history",
-    // **按条扣分**：每一条封禁记录（VAC 封禁 NumberOfVACBans + 游戏封禁 NumberOfGameBans）扣
-    // CONFIG.vacBanUnitAmount 分。例：4 个游戏封禁 + 1 个 VAC 封禁 = 5 条 × 50 = -250。
-    // 两个数字都来自 Steam Web API ISteamUser/GetPlayerBans（同一个接口的两个字段）。
-    evaluate: (c) => {
-      // VAC 规则白名单（settings.vacWhitelist ∪ 赞助商）：名单内的人不因封禁记录扣分（**只豁免这一条规则**，其它规则照常）
-      if (getExemptList("vacWhitelist").includes(c.steamId)) return { hit: false, amount: 0, reason: "" };
-      const total = c.vacBanCount + c.gameBanCount;
-      if (total <= 0) return { hit: false, amount: 0, reason: "" };
-      return {
-        hit: true,
-        amount: total * CONFIG.vacBanUnitAmount,
-        reason: `${c.vacBanCount} VAC ban(s) + ${c.gameBanCount} game ban(s) = ${total} ban(s) on record`
-      };
-    }
   },
   {
     id: "too_far_kill",

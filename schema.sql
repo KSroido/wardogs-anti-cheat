@@ -52,7 +52,7 @@ CREATE TABLE IF NOT EXISTS players (
   rename_deducted    INTEGER DEFAULT 0,
   vac_banned         INTEGER DEFAULT 0,
   vac_ban_count      INTEGER DEFAULT 0,
-  -- Steam「游戏封禁」数（NumberOfGameBans，如 CS Overwatch），与 VAC 封禁分开统计；vac_history 规则按条扣分
+  -- Steam「游戏封禁」数（NumberOfGameBans，如 CS Overwatch），与 VAC 封禁分开统计；展示用（VAC 检查在 cron region.ts）
   game_ban_count     INTEGER DEFAULT 0,
   days_since_last_ban INTEGER,
   community_banned   INTEGER DEFAULT 0,

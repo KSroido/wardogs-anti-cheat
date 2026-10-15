@@ -12,16 +12,19 @@ import { json } from "../shared/util";
 
 export const LIST_META: { key: db.SettingKey; label: string; hint: string }[] = [
   { key: "whitelist", label: "业力白名单（Kinja）", hint: "初始业力 150 + 自动平衡跳过；规则照常判定" },
-  { key: "vacWhitelist", label: "VAC 白名单", hint: "不因 Steam 封禁记录扣业力（只豁免 vac_history）" },
-  { key: "steamWhitelist", label: "Steam 风险白名单", hint: "豁免区域/等级/私密检查 + 自动回溯解封" },
+  { key: "vacWhitelist", label: "VAC 白名单", hint: "只豁免 VAC 检查（VAC + 游戏封禁 合计 ≥2 的踢出）" },
+  { key: "steamWhitelist", label: "Steam 风险白名单", hint: "豁免全部 Steam 风险检查（区域/等级/私密/VAC）+ 自动回溯解封" },
   { key: "vipList", label: "VIP", hint: "不发进服私聊规则，只发全服欢迎广播" },
   { key: "welcomeList", label: "赞助商（欢迎广播）", hint: "进服/新局时全服欢迎" },
   { key: "adminLeaveWatch", label: "管理下线监测名单", hint: "这些人的 leave 事件会全服播报" },
-  { key: "steamBlockedCodes", label: "区域黑名单", hint: "这些国家会被踢出（如 TH KH IN MM PH ID RU）" }
+  { key: "steamBlockedCodes", label: "区域黑名单", hint: "这些国家会被封禁（如 TH KH IN MM PH ID RU）" }
 ];
 
-export const SWITCH_FLAGS: { key: string; label: string }[] = [
-  { key: "region_check", label: "Steam 账户风险检查（区域/等级/私密）" },
+export const SWITCH_FLAGS: { key: string; label: string; defaultOff?: boolean }[] = [
+  { key: "region_country", label: "Steam 风险：区域黑名单（真封禁）" },
+  { key: "region_level", label: "Steam 风险：等级过低（真封禁）" },
+  { key: "region_privacy", label: "Steam 风险：账号私密 / 未创建资料页（真封禁）" },
+  { key: "region_vac", label: "Steam 风险：VAC+游戏封禁 合计≥2（踢出）", defaultOff: true },
   { key: "auto_balance", label: "自动平衡" },
   { key: "reserved_grant", label: "暖服免排卡赠送/抽奖" },
   { key: "warmup_tip", label: "暖服提示悄悄话" },
@@ -149,8 +152,12 @@ export async function dashboardApi(env: Env, request: Request): Promise<Response
     for (const m of LIST_META) lists[m.key] = db.getList(m.key);
     // 禁止武器名单单独渲染在最下面，但仍走同一套 lists 读写接口
     lists[BANNED_WEAPONS_KEY] = db.getList(BANNED_WEAPONS_KEY);
+    // 默认开：未设置或非 "0" 即开；defaultOff 的开关未设置 = 关（只有显式 "1" 才开）
     const switches: Record<string, boolean> = {};
-    for (const s of SWITCH_FLAGS) switches[s.key] = (await db.getFlag(env.DB, s.key)) !== "0";
+    for (const s of SWITCH_FLAGS) {
+      const v = await db.getFlag(env.DB, s.key);
+      switches[s.key] = v === null ? !s.defaultOff : v !== "0";
+    }
     return json({ lists, switches, reservedValid: db.getReservedValid() });
   }
 

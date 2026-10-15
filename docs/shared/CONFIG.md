@@ -23,8 +23,7 @@
 | `renameWindowMinutes` | `30` | 改名检测时间窗口（分钟） |
 | `renameCountThreshold` | `3` | 窗口内改名 ≥ 该值 → 扣 `renameAmount` |
 | `renameAmount` | `100` | 频繁改名扣分 |
-| `vacBanUnitAmount` | `50` | **Steam 封禁按条扣分**：每 1 条封禁记录扣这么多 |
-| `vacWhitelist` | 存 D1 `settings` | **VAC 规则白名单**：名单内的人**不因封禁记录扣业力**（只豁免 `vac_history` 一条规则，其它规则照常）。与 `whitelist` / `steamWhitelist` 相互独立（后台面板改）。**赞助商（vipList/welcomeList）自动并入** |
+| `vacWhitelist` | 存 D1 `settings` | **VAC 白名单**：只豁免 **VAC 检查**（`region_vac`，VAC+游戏封禁合计 ≥2 的踢出）。与 `whitelist` / `steamWhitelist` 相互独立（后台面板改）。**赞助商（vipList/welcomeList）自动并入** |
 | `tooFarKillAmount` | `50` | 过远击杀扣分 |
 | `tooFarTagKeywords` | `["toofar","longshot"]` | 「过远击杀」标签关键字（Nightwatch 在 `contextTags` 里打标，忽略大小写） |
 | `headshotPercentThreshold` | `60` | 爆头率阈值 %（≥） |
@@ -149,29 +148,40 @@
 > ⚠️ 同一次违规只处理一次（`queueActionOnce('mineban')` 只看 pending 去重）；自杀 / 自雷跳过。
 > 实现注：`enforceMineBan` 调 `kickPlayer`（**即时踢出、不写 NW bans 表**，见 [MECHANISMS.md](MECHANISMS.md#禁止武器硬规则)）。
 
-## 8. Steam 账户风险（区域 / 等级 / 私密 / 无资料页 / 封禁记录，`region.ts`）
+## 8. Steam 账户风险（区域 / 等级 / 私密 / VAC 封禁记录，`region.ts`）
 
-对**不在白名单**的在线玩家做五类判定，命中任一即**永久封禁**（真 ban：`banPlayer` → `POST /bans`，写进 NW bans 表）：
+对**不在 `steamWhitelist`** 的在线玩家做四类判定，**每类一个独立开关**（D1 flags，后台面板可改）。前三类命中即**永久封禁**（真 ban：`banPlayer` → `POST /bans`，写进 NW bans 表）；第四类（VAC）命中即**踢出**（kick，临时、可重进）：
+
+| 类别 | 运行时开关 | 默认 | 命中动作 |
+| --- | --- | --- | --- |
+| 区域 | `region_country` | **开** | 真封禁 + `players.region_allow=0` |
+| 等级 | `region_level` | **开** | 真封禁 |
+| 私密 / 无资料页 | `region_privacy` | **开** | 真封禁 |
+| VAC 封禁记录 | `region_vac` | **关**（要时手动开） | **踢出**（不写 bans 表、不扣业力） |
 
 | 配置项 | 当前值 | 含义 | 运行时开关 |
 | --- | --- | --- | --- |
-| `regionCheckEnabled` | `true` | 开关（覆盖全部五类判定） | `region_check='0'` |
-| `steamBlockedCodes` | 存 D1 `settings` | **区域黑名单**：只有这些国家会被封禁，其它国家一律放过（后台面板改） | — |
-| `steamWhitelist` | 存 D1 `settings` | Steam 风险**专用**白名单：五类**全部豁免**（不查 Steam、不封，并把 `region_allow` 复位为 1）。命中者若**此前已被封**会被自动回溯解封（后台面板改） | — |
+| `regionCheckEnabled` | `true` | 总开关（编译期，覆盖全部四类） | 上面的 4 个 flag |
+| `steamBlockedCodes` | 存 D1 `settings` | **区域黑名单**：只有这些国家会被封禁，其它国家一律放过（后台面板改） | `region_country` |
+| `steamLevelBanMax` | `1` | Steam 等级 `<= 1`（0 级/1 级新号）→ 封禁。**查不到等级（`-1`）不处理**；设为负数关闭等级判定 | `region_level` |
+| `steamBanPrivateProfile` | `true` | `communityvisibilitystate === 1`（整个账号私密、资料不可见）→ 封禁 | `region_privacy` |
+| `steamBanNoProfile` | `true` | `profilestate === 0`（**从未创建 Steam 个人资料页**，常见于机器号/小号）→ 封禁。查不到（`-1`）不处理 | `region_privacy` |
+| `steamBanMinBans` | `2` | **Steam 封禁记录合计** `NumberOfVACBans + NumberOfGameBans >= 2` → **踢出**（2 个 VAC / 2 个游戏封禁 / 1 VAC + 1 游戏封禁都算）。`0` 或 `1` 条不处理，`<=0` 关闭 | `region_vac` |
+| `vacWhitelist` | 存 D1 `settings` | **只豁免 VAC 这一类**（后台面板改）。**赞助商自动并入** | `region_vac` |
+| `steamWhitelist` | 存 D1 `settings` | Steam 风险**专用**白名单：四类**全部豁免**（不查 Steam、不处理，并把 `region_allow` 复位为 1）。命中者若**此前已被封**会被自动回溯解封（后台面板改） | — |
 | `steamWhitelistUnbanEnabled` | `true` | 白名单**回溯解封**：cron 每分钟把 `steamWhitelist` 里已被 `regionban` 封过的自动 `DELETE /bans/{steamId}`（幂等，标记 `reverted` 后不再重复） | — |
-| `steamLevelBanMax` | `1` | Steam 等级 `<= 1`（0 级/1 级新号）→ 封禁。**查不到等级（`-1`）不处理**；设为负数关闭等级判定 | — |
-| `steamBanPrivateProfile` | `true` | `communityvisibilitystate === 1`（整个账号私密、资料不可见）→ 封禁 | — |
-| `steamBanNoProfile` | `true` | `profilestate === 0`（**从未创建 Steam 个人资料页**，常见于机器号/小号）→ 封禁。查不到（`-1`）不处理 | — |
-| `steamBanMinBans` | `2` | **Steam 封禁记录合计** `NumberOfVACBans + NumberOfGameBans >= 2` → 封禁（2 个 VAC / 2 个游戏封禁 / 1 VAC + 1 游戏封禁都算）。`<=0` 关闭 | — |
-| `regionBanReason` | `检测到steam账户风险 为了局内其他玩家体验已自动封禁` | 五类风险统一的封禁理由。**末尾「申诉请加群」由 `banPlayer` 自动追加，不要在这里重复写** | — |
+| `regionBanReason` | `检测到steam账户风险 为了局内其他玩家体验已自动封禁` | 前三类（真封禁）统一的封禁理由。**末尾「申诉请加群」由 `banPlayer` 自动追加，不要在这里重复写** | — |
+| `vacKickReason` | `检测到steam封禁记录（VAC/游戏封禁）为了局内其他玩家体验已自动踢出` | VAC 踢出的理由（末尾同样由 `kickPlayer` 自动追加申诉提示） | — |
 | `regionAnnounceEvery` | `1` | 每封禁 N 个才发一次服务器内消息；`0`=完全不发。计数存 `flags.region_ban_count`，**广播失败不计数**（下一个人再试） | — |
-| `regionAnnounceTemplate` | `{name}因steam账户风险已被自动封禁, 申诉请加Q群` | 上述节流消息文案。走 `broadcast`，**不会**自动追加后缀，所以申诉提示写在这里 | — |
+| `regionAnnounceTemplate` | `{name}因steam账户风险已被自动封禁, 申诉请加Q群` | 上述节流消息文案（**只用于真封禁**，VAC 踢出不广播）。走 `broadcast`，**不会**自动追加后缀，所以申诉提示写在这里 | — |
 | `regionCacheTtlMs` | `21600000`（6h） | Steam `GetPlayerSummaries`（区域+可见性+profilestate）与 `GetSteamLevel` 查询缓存，避免每分钟重复请求 | — |
 | `steamLevelCheckMaxPerRun` | `200` | 每轮最多查多少个玩家的等级（`GetSteamLevel` 只能逐个查，冷启动限流）。超出的本轮跳过等级判定，下轮继续；`0`=不限 | — |
 
 > **查不到即放过**：没挂区域 / 等级查不到（`-1`）/ 可见性未知（`0`）/ `profilestate` 查不到（`-1`）/ 封禁记录查不到 → 一律按**无风险**处理，不会误封。
-> 入队用 `queueActionOnce('regionban', persistent=true)`：封一次即 executed，不会每分钟反复封；白名单回溯解封仍生效。
-> 注：`steamBanMinBans` 走 Steam 风控（**不受满人限制**）；业力规则 `vac_history`（每条 -50）是另一条独立路径，两条互不影响。
+> 真封禁用 `queueActionOnce('regionban', persistent=true)`：封一次即 executed，不会每分钟反复封；白名单回溯解封仍生效。
+> VAC 踢出用 `queueActionOnce('vackick', persistent=false)`：只按 pending 去重 —— 踢成功后玩家重进被再次看到就再踢（否则踢一次就失效）。
+> **按开关省请求**：前三类都关时不再查 `GetPlayerSummaries` / `GetSteamLevel`；`region_vac` 关时不查 `GetPlayerBans`。
+> 注：VAC 已**从业力规则里移出**（原来的 `vac_history` 规则已删除）—— 0/1 条封禁既不扣业力也不踢，`>=2` 直接踢。
 > ⚠️ 已知局限：`loccountrycode` 是玩家在 Steam 个人资料里**自填**的可选字段，留空即可绕过区域判定。
 
 ## 9. 暖服奖励（免排卡 + 抽奖，`reserved.ts`）
@@ -273,9 +283,9 @@ headshotPercentThreshold: 70,
 welcomeList: ["76561198242579804", "76561198144091246", "76561198995860944", "新steamId"],
 ```
 
-**改每条 VAC 封禁记录的扣分（50 → 30）**
+**改 VAC 踢出门槛（合计 ≥2 → ≥3）**
 ```ts
-vacBanUnitAmount: 30,
+steamBanMinBans: 3,
 ```
 
 **改进服私聊的间隔（15s → 5s）**

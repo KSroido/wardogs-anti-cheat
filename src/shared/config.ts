@@ -23,11 +23,9 @@ export const CONFIG = {
   // 改名：renameWindowMinutes 窗口内改名 >= renameCountThreshold 次 → 直接扣 renameAmount
   renameCountThreshold: 3,
   renameAmount: 100,
-  // Steam 封禁记录扣分：**按条计**，每条扣 vacBanUnitAmount
-  // 一条 = 1 个 VAC 封禁（NumberOfVACBans）或 1 个游戏封禁（NumberOfGameBans，如 CS Overwatch）
-  // 例：4 个游戏封禁 + 1 个 VAC 封禁 = 5 条 × 50 = -250
-  vacBanUnitAmount: 50,
-  // VAC 规则白名单存 D1 `settings.vacWhitelist`（名单内不因 Steam 封禁记录扣业力，只豁免 vac_history 规则）
+  // Steam 封禁记录（VAC + 游戏封禁）**已不再走业力**：移到 cron 的 Steam 风险检查（region.ts），
+  // 合计 >= CONFIG.steamBanMinBans 时**直接踢出**（开关 D1 flag `region_vac`，默认关）。
+  // 该检查的白名单存 D1 `settings.vacWhitelist`（只豁免这一条）。
   // 过远击杀（TooFar / LongShot）扣分
   tooFarKillAmount: 50,
   // 爆头率：>= headshotPercentThreshold 且击杀 >= headshotMinKills → 扣 headshotAmount
@@ -193,11 +191,14 @@ export const CONFIG = {
   /** 禁止武器封禁全服公告文案（`{name}` 会替换成玩家名） */
   mineBanAnnounce: "{name} 因使用禁止的武器被封禁 加群查看细则+申诉",
 
-  // ---------- Steam 账户风险（区域 / 等级 / 私密 / 无资料页 / 封禁记录）----------
-  // 注：这五类命中即**永久封禁（真 ban：`banPlayer` → POST /bans，写进 NW bans 表）**。
-  // 其余检测（禁止武器、业力规则）仍是**踢出**（kick）。
+  // ---------- Steam 账户风险（区域 / 等级 / 私密 / 无资料页 / VAC+游戏封禁）----------
+  // 四类**独立开关**（D1 flags，后台面板可改）：
+  //   `region_country`（区域黑名单）/ `region_level`（等级过低）/ `region_privacy`（账号私密 + 未创建资料页）
+  //   / `region_vac`（VAC + 游戏封禁合计 >= steamBanMinBans）。前三个默认**开**，`region_vac` 默认**关**。
+  // 前三类命中 → **永久封禁**（真 ban：`banPlayer` → POST /bans，写进 NW bans 表）；
+  // `region_vac` 命中 → **踢出**（kick，临时、可重进，不写 bans 表）。
 
-  /** Steam 风险检查开关（编译期）；运行时可用 D1 flag `region_check=0` 关闭 */
+  /** Steam 风险检查总开关（编译期）；运行时用上面的 4 个 D1 flag 分别开关 */
   regionCheckEnabled: true,
   /**
    * 白名单**回溯解封**：`settings.steamWhitelist` 里的玩家若此前已被本检查（`regionban`）处理过，
@@ -218,12 +219,13 @@ export const CONFIG = {
    */
   steamBanNoProfile: true,
   /**
-   * Steam 封禁记录**合计**阈值：`NumberOfVACBans + NumberOfGameBans >= 该值` → 封禁。
-   * 默认 2 = 2 个 VAC、或 2 个游戏封禁、或 1 VAC + 1 游戏封禁。<=0 关闭。
-   * 注：这是走 Steam 风控（cron、**不受满人限制**）的一条独立路径；
-   * 业力规则 `vac_history`（每条 -50）是另一条，两者互不影响。
+   * Steam 封禁记录**合计**阈值：`NumberOfVACBans + NumberOfGameBans >= 该值` → **踢出**（开关 `region_vac`）。
+   * 默认 2 = 2 个 VAC、或 2 个游戏封禁、或 1 VAC + 1 游戏封禁。`<=0` 关闭。
+   * 0 或 1 条封禁一律不处理（不踢，也**不扣业力** —— VAC 已从业力规则里移出）。
    */
   steamBanMinBans: 2,
+  /** `region_vac`（Steam 封禁记录合计 >= steamBanMinBans）命中时的**踢出**理由 */
+  vacKickReason: "检测到steam封禁记录（VAC/游戏封禁）为了局内其他玩家体验已自动踢出",
 
   // ---------- 好友排查（GET /friends）----------
 

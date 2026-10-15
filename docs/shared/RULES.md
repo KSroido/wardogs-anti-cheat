@@ -9,37 +9,31 @@
 - 规则本体：[`src/hook/rules.ts`](../../src/hook/rules.ts)
 - 阈值/扣分数值：[`src/shared/config.ts`](../../src/shared/config.ts)，字段说明见 [CONFIG.md](CONFIG.md#2-判定阈值--扣分)
 
-## 规则清单（当前 9 条）
+## 规则清单（当前 8 条）
 
 | # | 规则 id | 条件 | 扣分 |
 | --- | --- | --- | --- |
 | 1 | `frequent_rename` | `renameWindowMinutes`(30) 分钟窗口内同名 steamId 改名 ≥ `renameCountThreshold`(3) 次 | 100（且命中即**真封禁**） |
-| 2 | `vac_history` | Steam 封禁记录数 `NumberOfVACBans + NumberOfGameBans > 0` | **每条 × 50**（见下） |
-| 3 | `too_far_kill` | 有过远击杀（`contextTags` 命中 `TooFar` / `LongShot`） | 50 |
-| 4 | `kd_hs_severe` | 击杀 > 10 且 K/D ≥ 10 且爆头率 ≥ 70%（**重度疑似作弊**） | 100 |
-| 5 | `kd_hs_suspect` | 击杀 ≥ 15 且 K/D ≥ 12 且爆头率 ≥ 60%（**轻度疑似作弊**） | 50 |
-| 6 | `kd_hs_extreme` | 击杀 ≥ 22 且 K/D ≥ 10 且爆头率 ≥ 20%（**刷杀组合**，专抓爆头率不夸张的高 K/D） | 100 |
-| 7 | `headshot_rate_high` | 爆头率 ≥ 60% **且**击杀 ≥ 15 | 100 |
-| 8 | `kd_high` | 击杀 ≥ 20 且 K/D > 7 **且**爆头率 ≥ 40% | 100 |
-| 9 | `kills_high` | 击杀 > 25 **且**爆头率 > 45% **且**K/D ≥ 3.5 | 100 |
+| 2 | `too_far_kill` | 有过远击杀（`contextTags` 命中 `TooFar` / `LongShot`） | 50 |
+| 3 | `kd_hs_severe` | 击杀 > 10 且 K/D ≥ 10 且爆头率 ≥ 70%（**重度疑似作弊**） | 100 |
+| 4 | `kd_hs_suspect` | 击杀 ≥ 15 且 K/D ≥ 12 且爆头率 ≥ 60%（**轻度疑似作弊**） | 50 |
+| 5 | `kd_hs_extreme` | 击杀 ≥ 22 且 K/D ≥ 10 且爆头率 ≥ 20%（**刷杀组合**，专抓爆头率不夸张的高 K/D） | 100 |
+| 6 | `headshot_rate_high` | 爆头率 ≥ 60% **且**击杀 ≥ 15 | 100 |
+| 7 | `kd_high` | 击杀 ≥ 20 且 K/D > 7 **且**爆头率 ≥ 40% | 100 |
+| 8 | `kills_high` | 击杀 > 25 **且**爆头率 > 45% **且**K/D ≥ 3.5 | 100 |
 
-### `vac_history`：按条扣分（2026-10 改造）
+### VAC 不再走业力（2026-10-15 改造）
 
-```
-扣分 = (NumberOfVACBans + NumberOfGameBans) × CONFIG.vacBanUnitAmount(50)
-```
+原来的 `vac_history` 规则（`(NumberOfVACBans + NumberOfGameBans) × 50`）**已删除**。VAC / 游戏封禁改由 **Steam 风险检查**（cron `src/cron/region.ts`，**不受满人限制**）处理：
 
-- **一条 = 1 个 VAC 封禁 或 1 个游戏封禁**。
-- `NumberOfGameBans` = Steam 的**游戏封禁**计数（游戏自己 / 反作弊系统封的，例如 CS Overwatch），和 VAC 封禁是两个独立字段。
-- 两个数字都来自**同一个** Steam Web API 接口 `ISteamUser/GetPlayerBans`，落库到 `players.vac_ban_count` / `players.game_ban_count`。
-- 例：`https://vaclist.net/account/76561198229874952` 这个号是 **4 个游戏封禁 + 1 个 VAC 封禁 = 5 条 × 50 = -250**。
-- **VAC 规则白名单**（D1 `settings.vacWhitelist`）：名单内的人**不因封禁记录扣分**（只豁免 `vac_history` 这一条规则，其它规则照常判定）。
+- `NumberOfVACBans + NumberOfGameBans` **0 或 1** → 不处理（**不踢、也不扣业力**）；
+- **≥ `CONFIG.steamBanMinBans`（默认 2）** → **直接踢出**（`kickPlayer`，临时、可重进、不写 bans 表）。
+  2 个 VAC / 2 个游戏封禁 / **1 VAC + 1 游戏封禁** 都算；
+- 由独立开关 `region_vac`（D1 flag，**默认关**）控制，要时在后台面板打开；
+- **VAC 白名单**（D1 `settings.vacWhitelist`）只豁免这一条（赞助商自动并入）；`steamWhitelist` 则豁免**全部** Steam 风险检查（区域/等级/私密/VAC）。
 
-> 改造前是「只要有 VAC 就扣 50」（`vacHistoryAmount`），现改为按条计；配置项 `vacHistoryAmount` 已重命名为 `vacBanUnitAmount`。
->
-> ⚠️ `vac_history` 只走**业力**，而且**只在满人时**判定。另有**独立的 Steam 风控**（cron `region.ts`、**不受满人限制**）：
-> `NumberOfVACBans + NumberOfGameBans >= CONFIG.steamBanMinBans`（默认 2）时**直接永久封禁**。所以
-> **单个 VAC 只会 -50 业力（不会直接封）**；**2 条及以上**（2 个 VAC / 2 个游戏封禁 / 1 VAC + 1 游戏封禁）**无条件封禁**。
+> 注：`players.vac_ban_count` / `players.game_ban_count` 仍由 hook 记录（展示用），但**不再产生业力事件**。
+> 详见 [CONFIG.md §8](CONFIG.md#8-steam-账户风险区域--等级--私密--vac-封禁记录regionts)。
 
 ## Rule 接口
 
@@ -48,6 +42,7 @@ export interface Rule {
   id: string;      // 规则唯一 id，会写进 karma_events 审计表
   label: string;   // 人类可读名（默认会写进封禁理由）
   banReason?: string; // 可选：命中后写进「封禁理由」的文案；不填则用 `${label}: ${reason}`
+  permanentBan?: boolean; // 可选：命中即**真封禁**（banPlayer），不走「业力 ≤ 0 才踢」
   evaluate: (ctx: PlayerContext) => { hit: boolean; amount: number; reason: string };
 }
 ```

@@ -64,8 +64,6 @@
 - [ ] 「过远击杀」只认 `contextTags` 的 `TooFar`/`LongShot`。若 Nightwatch 一直不打这个标签，
       考虑改用 `distance` 数值 + 排除载具类（`kill_class`）判定
 - [ ] hook Worker 的 500 响应仍返回 `stack`，上线前应去掉
-- [ ] `vac_history` 的扣分**每局重置后都会重新触发**（不像 `fired_rules` 那样跨局只扣一次）——
-      当前是设计如此，但如果 Steam 封禁记录长期不变，是否要改成跨局只扣一次？
 
 ## 历史遗留（已不适用）
 

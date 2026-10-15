@@ -78,8 +78,7 @@ docs/           全部文档 → docs/README.md
 
 | 规则 id | 条件 | 扣分 |
 | --- | --- | --- |
-| `frequent_rename` | 30 分钟窗口内改名 ≥ 3 次 | 100 |
-| `vac_history` | Steam 封禁记录 `VACBans + GameBans`，**每条 × 50** | 50 × 条数 |
+| `frequent_rename` | 30 分钟窗口内改名 ≥ 3 次 | 100（且命中即**真封禁**） |
 | `too_far_kill` | 有过远击杀（`contextTags` 命中 `TooFar`/`LongShot`） | 50 |
 | `kd_hs_severe` | 击杀 > 10 且 K/D ≥ 10 且爆头率 ≥ 70% | 100 |
 | `kd_hs_suspect` | 击杀 ≥ 15 且 K/D ≥ 12 且爆头率 ≥ 60% | 50 |
@@ -92,18 +91,16 @@ docs/           全部文档 → docs/README.md
 - **高手白名单**（D1 `settings.whitelist`，后台面板改）规则**照常判定**，只是业力 150（普通 100），多 50 分缓冲。
 - ⚠️ **K/D 在 0 死亡时按 `= 击杀数` 计算**，所以「高击杀 0 死亡」容易同时触发多条规则直接秒封。
 
-**`vac_history` 按条扣分**（2026-10 改造）：
+**VAC / 游戏封禁**（2026-10-15 改造：**已从业力规则里移出**）：
 
-```
-扣分 = (NumberOfVACBans + NumberOfGameBans) × 50
-例：4 个游戏封禁 + 1 个 VAC 封禁 = 5 条 × 50 = -250
-```
+- `NumberOfVACBans + NumberOfGameBans` **0 或 1** → 不处理（不扣业力、不踢）；
+- **≥ 2** → 由 Steam 风险检查（cron `region.ts`、**不受满人限制**）**直接踢出**（临时、可重进），
+  独立开关 `region_vac`（**默认关**，要时在后台面板打开）。
 
 两个数字都来自同一个 Steam 接口 `ISteamUser/GetPlayerBans`（`NumberOfVACBans` 是 VAC 封禁，
-`NumberOfGameBans` 是游戏自己的封禁如 CS Overwatch），落库到 `players.vac_ban_count` / `players.game_ban_count`。
+`NumberOfGameBans` 是游戏自己的封禁如 CS Overwatch），落库到 `players.vac_ban_count` / `players.game_ban_count`（展示用）。
 
-> **另一条独立路径**：Steam 风控（cron `region.ts`、**不受满人限制**）里 `NumberOfVACBans + NumberOfGameBans >= 2`
-> 直接踢出——见 [docs/shared/MECHANISMS.md](docs/shared/MECHANISMS.md#steam-账户风险区域--等级--私密--无资料页--封禁记录)。
+> 详见 [docs/shared/MECHANISMS.md](docs/shared/MECHANISMS.md#steam-账户风险区域--等级--私密--vac-封禁记录)。
 
 ## 满人开关
 

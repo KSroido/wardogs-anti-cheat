@@ -28,7 +28,7 @@
 | 2 | 拉在线玩家列表 | `rcon.getPlayers` | — | — |
 | 3 | **进服处理**：`team`(Picked) 事件 → 私聊须知（5 条，间隔 15s）、赞助商全服欢迎、暖服期一次性悄悄话 | `join.ts` | — | `flags.join_cursor`（逐条抢锁）/ `join_last_sent` / `warmup_tip_sent` / `welcome_sent` |
 | 3.5 | **自动平衡**：`[clan tag]` 归队 + 超编再平衡 | `balance.ts` | ✅ | `flags.balance_plan` / `balance_last_done` |
-| 3.55 | **Steam 账户风险**：区域黑名单 / 等级过低 / 账号私密 / 未创建资料页 / 封禁记录≥2 → 永久封禁 | `region.ts` | — | `players.region_allow` / `actions` / `flags.region_ban_count` |
+| 3.55 | **Steam 账户风险**（4 个独立开关）：区域 / 等级 / 账号私密 / 未创建资料页 → **真封禁**；VAC+游戏封禁 合计≥2 → **踢出** | `region.ts` | — | `players.region_allow` / `actions`（`regionban` / `vackick`）/ `flags.region_ban_count` |
 | 3.56 | **白名单回溯解封**：`steamWhitelist` 里被封过的自动解封 | `region.ts` `steamWhitelistUnban` | — | `actions`（`regionban` → `reverted`） |
 | 3.6 | **暖服奖励**：人数从冷爬到暖跨越 [20,30) → 当天首次给前 20 人发免排卡（**节假日/周末 1 日、工作日含调休 2 日**）+ 只对拿卡者公告 + 每天抽奖一次 | `reserved.ts` | — | `flags.reserved_grant_day` / `reserved_prev_count` / `reserved_daily_grants` / `reserved_draw_day` |
 | 3.7 | **卡车规则播报**：每 `truckNoticeIntervalMinutes`(15) 分钟全服广播一次 | `notice.ts` | — | `flags.truck_notice_at`（**原子抢锁**） |
@@ -75,7 +75,10 @@ npx wrangler tail --config wrangler.cron.jsonc     # 实时日志
 | flag | 值 | 作用 |
 | --- | --- | --- |
 | `auto_balance` | `'0'` | 关闭自动平衡 |
-| `region_check` | `'0'` | 关闭 Steam 区域限制 |
+| `region_country` | `'0'` | 关闭 Steam 风险：区域黑名单（真封禁） |
+| `region_level` | `'0'` | 关闭 Steam 风险：等级过低（真封禁） |
+| `region_privacy` | `'0'` | 关闭 Steam 风险：账号私密 / 未创建资料页（真封禁） |
+| `region_vac` | `'1'` | **打开** Steam 风险：VAC + 游戏封禁 合计 ≥2 踢出（默认关） |
 | `reserved_grant` | `'0'` | 关闭暖服免排卡赠送/抽奖 |
 | `warmup_tip` | `'0'` | 关闭暖服提示悄悄话 |
 | `truck_notice` | `'0'` | 关闭卡车规则定时播报 |
@@ -84,10 +87,10 @@ npx wrangler tail --config wrangler.cron.jsonc     # 实时日志
 
 ```powershell
 # 临时关闭某功能
-npx wrangler d1 execute wardogs-anticheat --remote --command="INSERT INTO flags(key,value,updated_at) VALUES('region_check','0',datetime('now')) ON CONFLICT(key) DO UPDATE SET value='0', updated_at=datetime('now')"
+npx wrangler d1 execute wardogs-anticheat --remote --command="INSERT INTO flags(key,value,updated_at) VALUES('region_country','0',datetime('now')) ON CONFLICT(key) DO UPDATE SET value='0', updated_at=datetime('now')"
 
 # 恢复
-npx wrangler d1 execute wardogs-anticheat --remote --command="UPDATE flags SET value='1', updated_at=datetime('now') WHERE key='region_check'"
+npx wrangler d1 execute wardogs-anticheat --remote --command="UPDATE flags SET value='1', updated_at=datetime('now') WHERE key='region_country'"
 ```
 
 > 编译期总开关在 `src/shared/config.ts`（`autoBalanceEnabled` / `regionCheckEnabled` / `reservedGrantEnabled` / `warmupTipEnabled` / `truckNoticeEnabled` / `mealNoticeEnabled` / `adminLeaveEnabled`），改它要发版；D1 flag 是**运行时**的紧急开关，优先用它。
