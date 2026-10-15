@@ -16,7 +16,7 @@ export const CONFIG = {
   /** VAC 重查间隔（毫秒）：新玩家或超过该间隔才查 Steam */
   vacRecheckMs: 1000 * 60 * 60 * 24,
 
-  /** 「过远击杀」标签关键字：contextTags 里命中任一即视为过远（Nightwatch 打标，忽略大小写） */
+  /** （已废弃）旧版「过远击杀」靠 contextTags 标签，Season 2 起按 distance 数值判定（tooFarMinMeters）。保留仅兼容 */
   tooFarTagKeywords: ["toofar", "longshot"],
   /** Season 2「过远击杀」按距离判定：步兵枪械 distance（米）≥ 该值即过远（`isTooFar`） */
   tooFarMinMeters: 300,
@@ -100,13 +100,18 @@ export const CONFIG = {
   /** 进服私聊开关：false=暂停，true=开启 */
   joinMessageEnabled: true,
   /**
-   * 触发私聊的日志事件类型（不用 join）：**只用 team**。
-   *   team = 游戏加载后选队（Nightwatch UI 显示为 Picked）
-   * 换边（switch）不再触发：同一次加载可能同时产生 team + switch 两条事件，
-   * 两条都会把整套进服须知重发一遍（表现为「每条消息都发两次」）。
-   * 每个事件按 id 去重，只发一次。
+   * 触发私聊的 feed 事件（Season 2 起用实时 `player_joined`，不再轮询 /server-log 的 team 事件）。
+   * ⚠️ feed 没有单独的「选队(Picked/team)」事件 —— 触发点从「加载完选队」提前到「真·进服」，
+   * 玩家在选队界面的那段时间也会收到。可接受（内容是规则须知，早发更好）。
    */
-  joinEventKinds: ["team"],
+  joinEventKinds: ["player_joined"],
+  /**
+   * **进服私聊豁免**：这些人**不发**进服须知（joinMessages 那一堆），发之前先查：
+   *   - 有效预留位 / 赞助商（vipList / welcomeList）默认豁免（自动并入，不用在这里重复加）；
+   *   - 再加上这份硬编码名单（服主等）。
+   * 暖服提示（warmupTipMessage）**不受这份豁免影响**（它本来就排除 VIP，见 join.ts）。
+   */
+  joinMessageExempt: ["76561198322901040"],
   /** 进服私聊内容：按数组顺序分条发送，条与条之间间隔 joinMessageGapSeconds 秒；空数组=不发送 */
   joinMessages: [
    // "欢迎来到WDCN, 本服禁止攻击卡车禁地雷 卡车司机下车后不受保护, 卡车副驾驶有人不受保护, 卡车有撞人意图不受保护, 卡车禁止用于武装渗透等用途 仅可用于运输 卡车司机故意钻空子则永ban司机和副驾驶",
@@ -398,7 +403,8 @@ export const CONFIG = {
   switchGuardLowPopNotice: "人数大于50人后禁止换边",
   /**
    * **每局换队额度**：`match` 号变化后，每个玩家允许换队伍这么多次（默认 1 次）。
-   * 「match 之间不继承」：额度按 D1 `flags.current_match`（hook 收到新对局第一个击杀时更新）记账，换局自动清零。
+   * 「match 之间不继承」：额度按 D1 `flags.match_epoch`（hook 收到 match_state 换局信号时 +1）记账，
+   * 换局自动清零。⚠️ Season 2 同图多局共用 matchId，所以不能用 matchId 分桶。
    * `0` = 关闭这个额外放行。
    */
   switchGuardPerMatchAllowance: 1,

@@ -19,7 +19,7 @@
 
 import { CONFIG } from "../shared/config";
 import * as db from "../shared/db";
-import { broadcast, changeFaction, getServerLog, whisper } from "../shared/rcon";
+import { broadcast, changeFaction, whisper } from "../shared/rcon";
 import type { Env } from "../shared/types";
 import type { PlayerInfo } from "../shared/util";
 
@@ -197,18 +197,16 @@ async function rebalance(env: Env, roster: PlayerInfo[], recentJoins: Set<string
   return moved;
 }
 
-/** 最近 balanceNewJoinMinutes 分钟内 `join` 事件的 steamId 集合 */
+/** 最近 balanceNewJoinMinutes 分钟内**进服**（feed player_joined）的 steamId 集合（Season 2：读 feed_events） */
 async function recentJoinSet(env: Env): Promise<Set<string>> {
   const set = new Set<string>();
-  const res = await getServerLog(env, { kind: "join", take: 100 });
-  if (!res.ok) return set;
-  const o = res.data as Record<string, unknown> | null;
-  const items = o && Array.isArray(o.items) ? (o.items as Array<Record<string, unknown>>) : [];
   const cutoff = Date.now() - CONFIG.balanceNewJoinMinutes * 60_000;
-  for (const it of items) {
-    const at = Date.parse(String(it.at ?? ""));
-    const id = String(it.steamId ?? "");
-    if (id && Number.isFinite(at) && at >= cutoff) set.add(id);
+  // 游标只增不重置，feed_events.id 单调递增 —— 直接倒着往前扫到时间窗边界即可（量小：2 分钟窗口）
+  const cursor = await db.getFeedCursor(env.DB, "player_joined");
+  const rows = await db.listFeedEvents(env.DB, "player_joined", Math.max(0, cursor - 400), 400);
+  for (const r of rows) {
+    const at = Date.parse(r.at);
+    if (Number.isFinite(at) && at >= cutoff) set.add(r.steam_id);
   }
   return set;
 }

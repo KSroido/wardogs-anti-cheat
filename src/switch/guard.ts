@@ -215,9 +215,11 @@ export async function switchGuard(env: Env): Promise<void> {
     if (lowPop) console.log(`[switch] 低人数保护：在线 <= ${CONFIG.switchGuardLowPopMaxPlayers}，本轮不换回（只提示）`);
   }
 
-  // 每局换队额度：match 号变化后每人可换 N 次；按 `flags.current_match` 分桶记账 → **match 之间不继承**。
+  // 每局换队额度：match 号变化后每人可换 N 次；按 **match_epoch**（hook 收到 match_state 换局时 +1）
+  // 分桶记账 → **局与局之间不继承**。⚠️ 不能按 matchId 分桶：Season 2 同图多局共用 matchId，
+  // 按 matchId 记账等于永远不清零（2026-10-15 实测 15:28 PostMatch → 15:29 新局 matchId 未变）。
   const perMatch = Math.max(0, Math.floor(CONFIG.switchGuardPerMatchAllowance));
-  const matchId = (await db.getFlag(env.DB, "current_match")) || "";
+  const matchEpoch = (await db.getFlag(env.DB, "match_epoch")) || "0";
   let usedMap: Record<string, Record<string, number>> = {};
   try {
     const raw = await db.getFlag(env.DB, PER_MATCH_KEY);
@@ -226,8 +228,9 @@ export async function switchGuard(env: Env): Promise<void> {
   } catch {
     usedMap = {};
   }
-  // 换局（或首次见到）：只保留当前 match 的桶，上一局的记账直接丢弃
-  const usedCounts: Record<string, number> = matchId && usedMap[matchId] && typeof usedMap[matchId] === "object" ? { ...usedMap[matchId] } : {};
+  // 换局（或首次见到）：只保留当前 epoch 的桶，上一局的记账直接丢弃
+  const usedCounts: Record<string, number> =
+    matchEpoch && usedMap[matchEpoch] && typeof usedMap[matchEpoch] === "object" ? { ...usedMap[matchEpoch] } : {};
   let usedDirty = false;
 
   // 游标**逐条原子推进**：处理一条之前先把 flag 从「本轮读到的值」改成「这条事件」，抢到才处理。
@@ -266,10 +269,10 @@ export async function switchGuard(env: Env): Promise<void> {
     }
 
     // 每局换队额度：本局还没用满 → 放行（不换回），记一次；用满后再换就换回
-    if (perMatch > 0 && matchId && (usedCounts[e.steamId] ?? 0) < perMatch) {
+    if (perMatch > 0 && matchEpoch && (usedCounts[e.steamId] ?? 0) < perMatch) {
       usedCounts[e.steamId] = (usedCounts[e.steamId] ?? 0) + 1;
       usedDirty = true;
-      console.log(`[switch] 每局换队额度 ${e.playerName} (${e.steamId}) match=${matchId} used=${usedCounts[e.steamId]}/${perMatch}`);
+      console.log(`[switch] 每局换队额度 ${e.playerName} (${e.steamId}) epoch=${matchEpoch} used=${usedCounts[e.steamId]}/${perMatch}`);
       continue;
     }
 
@@ -294,8 +297,8 @@ export async function switchGuard(env: Env): Promise<void> {
 
   if (dirty) await db.setFlag(env.DB, LAST_REVERT_KEY, JSON.stringify(last));
   if (noticeDirty) await db.setFlag(env.DB, LAST_NOTICE_KEY, JSON.stringify(lastNotice));
-  if (usedDirty && matchId) {
-    usedMap = { [matchId]: usedCounts }; // 只留当前局，丢掉旧局的（不继承）
+  if (usedDirty && matchEpoch) {
+    usedMap = { [matchEpoch]: usedCounts }; // 只留当前局（epoch 桶），丢掉旧局的（不继承）
     await db.setFlag(env.DB, PER_MATCH_KEY, JSON.stringify(usedMap));
   }
   if (moved > 0) console.log(`[switch] reverted ${moved} player(s)`);

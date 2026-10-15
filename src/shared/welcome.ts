@@ -1,9 +1,9 @@
-// 新对局欢迎（赞助商）：matchId 变化时，欢迎当前在线的赞助商。
+// 新对局欢迎（赞助商）：换局时（hook 收到 match_state PreMatch / Playing）欢迎当前在线的赞助商。
 //
 // ⚠️ 欢迎广播有**两个入口**，必须靠 claimWelcome() 去重，否则换图时全服播两遍：
 //   A. 这里 welcomeOnNewMatch()：换局瞬间，给当时在线的所有赞助商播（hook Worker 触发）
-//   B. join.ts joinPoll()：每个赞助商「加载完选队(team)」时播（cron Worker 触发）
-//   换图时全员重新选队 → B 必然给每人播一次，紧接着 A 又播一次 = 连发两条。
+//   B. join.ts joinPoll()：每个赞助商「进服(player_joined)」时播（cron Worker 触发）
+//   换图时全员重新进服 → B 必然给每人播一次，紧接着 A 又播一次 = 连发两条。
 //
 // 核心原则：**只有确认名单可信时才允许播报**。
 // 「拉取失败」和「服务器真的没人」是两回事，混淆会误判。resolveOnline 返回 null = 名单不可信 = 本轮跳过。

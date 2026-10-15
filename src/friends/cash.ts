@@ -169,13 +169,13 @@ function tableHead(){
 }
 
 // ---- 把 series 拼成 NW 同款的数据点数组 [{t, total, valkyra, lonestar, manticore, ...}] ----
-function buildSeries(mid){
-  var pts = SERIES.filter(function(s){ return s.match_id===mid; });
-  if(!pts.length) return null;
+// 返回「一段」曲线的数据（series 已按 epoch 分好段，见 buildSegments）。
+function buildSegment(pts){
   var times=[], byAt={};
   pts.forEach(function(s){
-    if(!byAt[s.at]){ byAt[s.at]={}; times.push(s.at); }
-    byAt[s.at][s.faction]=Number(s.cash)||0;
+    var t = s.at || s.minute;
+    if(!byAt[t]){ byAt[t]={}; times.push(t); }
+    byAt[t][s.faction]=Number(s.cash)||0;
   });
   times.sort();
   var facs={};
@@ -193,9 +193,9 @@ function buildSeries(mid){
     out.push({key:f,label:name,color:colorOf(lk.indexOf("valkyra")>=0?"valkyra":lk.indexOf("lonestar")>=0?"lonestar":lk.indexOf("manticore")>=0?"manticore":lk),vals:times.map(function(t){return byAt[t][f]||0;})});
   });
 
-  // 裁掉结尾的「换局塌陷」：新一局开始时玩家 cash 归零，但 hook 可能还没换 current_match，
-  // 于是旧 match_id 会多出几个接近 0 的点（NW 面板不会遇到，因为他只画当前局）。
-  // 规则：从尾部往前，只要「三队合计」低于峰值的 20% 就丢掉（正常局末不会掉到 20% 以下）。
+  // 裁掉结尾的「换局塌陷」：新一局开始时玩家 cash 归零，但旧数据（无 epoch 分段）里
+  // 旧局尾声的高值和新局开头的归零值混在同一段。规则：从尾部往前，只要「三队合计」
+  // 低于该段峰值的 20% 就丢掉（正常局末不会掉到 20% 以下；段首的假山由 buildSegments 切段解决）。
   var totals=out[0].vals, peakTotal=0;
   totals.forEach(function(v){ if(v>peakTotal) peakTotal=v; });
   var cut=times.length-1;
@@ -210,6 +210,56 @@ function buildSeries(mid){
     l.peak=m;
   });
   return {times:times, lines:out};
+}
+
+/**
+ * 把一个 match 的 series 按「局」切段。
+ *
+ * 新数据：每行带 epoch（hook 收到 match_state PreMatch 时 +1），直接按 epoch 分组 ——
+ *   同一 matchId 的第 1 局 / 第 2 局 / … 各自成段，上一局的钱永远不会画进新局。
+ * 旧数据（epoch 全为 0 / 缺失）：按「Total 骤降 >50%」切开 —— 换局瞬间全场归零是唯一会
+ *   掉一半以上的场景（正常局内即使大波人退服也不会）。
+ */
+function buildSegments(mid){
+  var pts = SERIES.filter(function(s){ return s.match_id===mid; });
+  if(!pts.length) return [];
+  var hasEpoch = pts.some(function(s){ return Number(s.epoch)>0; });
+  if(hasEpoch){
+    var byEpoch={};
+    pts.forEach(function(s){ var e=Number(s.epoch)||0; (byEpoch[e]=byEpoch[e]||[]).push(s); });
+    return Object.keys(byEpoch).sort(function(a,b){return Number(a)-Number(b);}).map(function(e){
+      var seg=buildSegment(byEpoch[e]);
+      seg.epoch=Number(e);
+      return seg;
+    });
+  }
+  // 旧数据：按时间排序后，Total 相邻两点骤降 >50% → 断开成新段
+  var all = buildSegment(pts);
+  var totals = all.lines[0].vals, times = all.times;
+  var segs=[], cur={times:[], lines:null};
+  function flush(){
+    if(cur.times.length<2) return; // 单点段没意义（画不出线），丢弃
+    var idx = times.map(function(t){ return cur.times.indexOf(t)>=0; });
+    // 重新按 all 的行切出每条线在该段的值
+    cur.lines = all.lines.map(function(l){
+      return {key:l.key,label:l.label,color:l.color,vals:l.vals.filter(function(v,i){ return idx[i]; })};
+    });
+    // 重新计算首/峰/末
+    cur.lines.forEach(function(l){
+      l.first=l.vals[0]||0; l.last=l.vals[l.vals.length-1]||0;
+      var m=0; l.vals.forEach(function(v){ if(v>m) m=v; }); l.peak=m;
+    });
+    segs.push(cur);
+  }
+  for(var i=0;i<times.length;i++){
+    if(cur.times.length){
+      var prevTot=totals[i-1], thisTot=totals[i];
+      if(prevTot>0 && thisTot < prevTot*0.5){ flush(); cur={times:[], lines:null}; }
+    }
+    cur.times.push(times[i]);
+  }
+  flush();
+  return segs;
 }
 
 // NW 同款图例按钮：当前值（这里给峰值）+ 涨幅；可点隐藏/显示该线
@@ -327,13 +377,19 @@ function render(){
   }
   var meta={}; MATCHES.forEach(function(m){meta[m.match_id]=m;});
 
-  document.getElementById("tables").innerHTML=keys.map(function(mid,gi){
+  // 先把每个 match 的分段曲线算好（一个 matchId 可能含多局：Season 2 同图多局共用 matchId）
+  var segsByMatch={};
+  keys.forEach(function(mid){ segsByMatch[mid]=buildSegments(mid); });
+
+  var html="", chartKeys=[];
+  keys.forEach(function(mid,gi){
     var rows=sortRows(groups[mid]);
     var m=meta[mid]||{};
     var ml=MATCH_LAST[mid]||0;
-    var s=buildSeries(mid);
+    var segs=segsByMatch[mid];
     var start=ts(m.started_at||rows[0].first_seen);
-    var end=ts((s&&s.times.length?s.times[s.times.length-1]:"")||ml);
+    var lastT=(segs.length&&segs[segs.length-1].times.length)?segs[segs.length-1].times[segs[segs.length-1].times.length-1]:"";
+    var end=ts(lastT||ml);
     var body=rows.map(function(r,i){
       var last=Date.parse(r.last_seen||"")||0;
       var left=(ml && last && (ml-last)>180000);
@@ -343,14 +399,28 @@ function render(){
         '<td class="num cash">'+num(r.cash)+'</td>'+
         '<td class="small">'+ts(r.last_seen)+(left?' <span class="left">提前退出</span>':'')+'</td></tr>';
     }).join("");
-    var uid="g"+gi;
-    return '<section>'+
+    // 每段一张图（同 matchId 的第 1 局 / 第 2 局 / …）
+    var chartsHtml;
+    if(!segs.length){
+      chartsHtml='<p class="small">这一局没有阵营曲线数据（该局采样时还没写入 series，或 cash_track 当时关着）。</p>';
+    } else {
+      chartsHtml=segs.map(function(s,si){
+        var uid="g"+gi+"_"+si;
+        chartKeys.push({mid:mid, uid:uid, seg:s});
+        var st=ts(s.times[0]), en=ts(s.times[s.times.length-1]);
+        var label=segs.length>1
+          ? '<span class="meta">'+st+' – '+en+(s.epoch?' · 第 '+(ORD[mid]!==undefined?"":"")+'段(epoch '+s.epoch+')':'')+'</span>'
+          : '<span class="meta">每分钟一个采样点 · 点图例可隐藏/显示线条</span>';
+        return '<div class="card-head"><h3>Cash this match</h3>'+label+'</div>'+
+          legendHtml(s,uid)+'<div class="cash-box"><canvas id="cv-'+uid+'" height="'+CHART_H+'"></canvas><div class="cash-tip" id="tip-'+uid+'"></div></div>';
+      }).join("");
+    }
+    html+='<section>'+
       '<h2>第 '+(ORD[mid]||"?")+' 局 <span class="meta">'+start+' – '+end+' · '+esc(m.map||rows[0].map||"")+' · '+rows.length+' 人 · 最高 '+num(rows[0].cash)+' · 对局 '+esc(shortId(mid))+'</span></h2>'+
-      '<div class="card-head"><h3>Cash this match</h3><span class="hint">每分钟一个采样点 · 点图例可隐藏/显示线条</span></div>'+
-      (s? legendHtml(s,uid)+'<div class="cash-box"><canvas id="cv-'+uid+'" height="'+CHART_H+'"></canvas><div class="cash-tip" id="tip-'+uid+'"></div></div>'
-        : '<p class="small">这一局没有阵营曲线数据（该局采样时还没写入 series，或 cash_track 当时关着）。</p>')+
+      chartsHtml+
       '<table>'+tableHead()+'<tbody>'+body+'</tbody></table></section>';
-  }).join("");
+  });
+  document.getElementById("tables").innerHTML=html;
 
   Array.prototype.forEach.call(document.querySelectorAll("th[data-k]"),function(th){
     th.addEventListener("click",function(){
@@ -372,15 +442,15 @@ function render(){
   });
 
   // 画每张图 + 绑定鼠标交互
-  keys.forEach(function(mid,gi){
-    var s=buildSeries(mid); if(!s) return;
-    var uid="g"+gi;
+  chartKeys.forEach(function(ck){
+    var s=ck.seg;
+    var uid=ck.uid;
     CHARTS[uid]=s;
     drawChart(s,uid);
 
-    var box=document.getElementById("cv-"+uid).parentElement;
     var tip=document.getElementById("tip-"+uid);
     var canvas=document.getElementById("cv-"+uid);
+    if(!canvas) return;
     var pad={l:44,r:72,t:16,b:28};
     s.hoverIndex=null;
     canvas.addEventListener("mousemove",function(e){
@@ -407,7 +477,7 @@ function render(){
   document.getElementById("count").textContent="共 "+kept.length+" 行 / "+keys.length+" 局（本地时间）";
 }
 
-var CHARTS={};   // uid -> buildSeries 的结果（保存 hidden / hoverIndex 状态）
+var CHARTS={};   // uid -> 曲线段数据（保存 hidden / hoverIndex 状态）
 
 function setup(){
   document.getElementById("sel").addEventListener("change",function(){

@@ -14,8 +14,9 @@
 // 为什么不会额外增加 NW 请求：cron 每分钟**本来就在调** `/players`（改名检测 + 自动平衡），
 //   这里只是把那一次响应里的 `cash` 多存一份。
 //
-// 对局 id 用 `flags.current_match`（hook 收到击杀转发时写入的 Nightwatch `matchId`），
+// 对局 id 用 `flags.current_match`（hook 收到 match_state / 击杀时写入的 NW `matchId`），
 //   这样出榜时可以直接和 `kills.match_id` 对上、按 `matchId` 筛对局。
+//   ⚠️ Season 2 实测同图多局共用 matchId —— 换局信号是 hook 的 match_epoch（match_state 驱动）。
 
 import * as db from "../shared/db";
 import type { Env, MatchCashSample, MatchCashSeriesPoint } from "../shared/types";
@@ -23,43 +24,34 @@ import { nowIso, type PlayerInfo } from "../shared/util";
 
 /** 开关（D1 flag）：`"0"` 关闭（默认开） */
 const TRACK_FLAG = "cash_track";
-/** 上一次看到的「三阵营分数之和」，用于换局自检 */
-const PREV_SCORE_FLAG = "cash_prev_score_total";
+/** 本轮已采过的「整分钟」标记（去重：同一分钟两轮 cron 交叠/重跑时只采第一次） */
+const CASH_MINUTE_FLAG = "cash_minute";
 
 /**
  * 采样一轮。
  *
  * @param matchId 当前对局 id（`flags.current_match`）
  * @param map     当前地图（仅用于展示）
- * @param scoreTotal 三阵营分数之和；`null` = 这次 status 没带 `factionScores`（当作没读到，不参与自检）
  */
-async function cashPollInner(
-  env: Env,
-  list: PlayerInfo[],
-  matchId: string,
-  map: string,
-  scoreTotal: number | null
-): Promise<void> {
-  // 开关关掉 → 完全不采样、不写库（连自检也不做）
+async function cashPollInner(env: Env, list: PlayerInfo[], matchId: string, map: string): Promise<void> {
+  // 开关关掉 → 完全不采样、不写库
   if ((await db.getFlag(env.DB, TRACK_FLAG)) === "0") return;
 
-  // 换局自检（**不阻塞采样**）：记分板从「有分」变「清零」= 新一局开始，
-  // 正常情况 hook 会同时把 `flags.current_match` 换成新 matchId。若 matchId 没变，
-  // 说明 hook 的击杀转发断了（例如 hook Worker 挂了），此时两局会被并进同一行 → 记一条错误日志备查。
-  if (scoreTotal !== null) {
-    const prevRaw = await db.getFlag(env.DB, PREV_SCORE_FLAG);
-    const prev = prevRaw === null || prevRaw === "" ? null : Number(prevRaw);
-    if (prev !== null && Number.isFinite(prev) && prev > 0 && scoreTotal === 0) {
-      await db.logError(env.DB, "cash", `scoreboard wiped but current_match is still ${matchId || "(empty)"}`);
-      console.log(`[cash] scoreboard wiped, current_match=${matchId || "(empty)"}`);
-    }
-    if (prevRaw !== String(scoreTotal)) await db.setFlag(env.DB, PREV_SCORE_FLAG, String(scoreTotal));
-  }
+  // 本局的纪元号：hook 收到 feed 的 match_state PreMatch 时 +1（见 src/hook/service.ts）。
+  // Season 2 同图多局共用 matchId，所以「哪一局」= (match_id, epoch)。series 采样按 epoch 分段，
+  // 否则上一局尾声的高额采样会被画进新局曲线的开头（假山 bug）。
+  const epoch = Number((await db.getFlag(env.DB, "match_epoch")) || "0");
 
-  // 还没有对局 id（hook 从没收过击杀）→ 不采样：否则所有局会被并成同一行，数字全错
+  // 还没有对局 id（hook 从没收过任何对局事件）→ 不采样：否则所有局会被并成同一行，数字全错
   if (!matchId) return;
 
+  // 归整到整分钟：同一分钟内两轮 cron 交叠/重跑时，series 写的是同一个键（覆盖，幂等），
+  // 不会像毫秒级时间戳那样产生同一分钟的多个点（锯齿 bug）。
   const at = nowIso();
+  const minute = `${at.slice(0, 16)}`;
+  if (minute === (await db.getFlag(env.DB, CASH_MINUTE_FLAG))) return; // 这一分钟已经采过了
+  await db.setFlag(env.DB, CASH_MINUTE_FLAG, minute);
+
   const rows: MatchCashSample[] = [];
   for (const p of list) {
     if (!p.steamId) continue;
@@ -87,7 +79,7 @@ async function cashPollInner(
     cur.players += 1;
     byFaction.set(f, cur);
   }
-  if (byFaction.size) await db.insertCashSeries(env.DB, matchId, at, [...byFaction.values()]);
+  if (byFaction.size) await db.insertCashSeries(env.DB, matchId, epoch, at, [...byFaction.values()]);
 }
 
 /**
@@ -98,15 +90,9 @@ async function cashPollInner(
  * 报 `too many SQL variables` 直接把那一分钟的 cron 打断）。失败只记一条 `worker_errors`
  * （`source='cash'`）备查，并留在 `wrangler tail` 里。
  */
-export async function cashPoll(
-  env: Env,
-  list: PlayerInfo[],
-  matchId: string,
-  map: string,
-  scoreTotal: number | null
-): Promise<void> {
+export async function cashPoll(env: Env, list: PlayerInfo[], matchId: string, map: string): Promise<void> {
   try {
-    await cashPollInner(env, list, matchId, map, scoreTotal);
+    await cashPollInner(env, list, matchId, map);
   } catch (e) {
     console.log("[cash] poll failed:", e);
     try {

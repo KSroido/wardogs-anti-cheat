@@ -172,11 +172,15 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_feed_events_uniq ON feed_events(type, even
 -- 11) 对局内「阵营总金钱」时间序列（`/cash` 的 CASH THIS MATCH 图）
 --     每分钟每阵营一条：这一刻**当前在场**该阵营玩家的 `cash` 之和（NW 面板同款算法）。
 --     `cash` 会随进出服波动（人走了总额掉），正常现象。
+--     主键带 `epoch`：Season 2 同图多局共用 matchId，「哪一局」由 (match_id, match_epoch) 唯一确定
+--     （epoch 由 hook 收到 match_state PreMatch 时 +1，见 src/hook/service.ts）。
+--     `minute` 是归整到整分钟的采样时间：同一分钟重写即覆盖（cron 重跑/交叠不会产生锯齿点）。
 CREATE TABLE IF NOT EXISTS match_cash_series (
-  match_id TEXT NOT NULL,
-  at       TEXT NOT NULL,
-  faction  TEXT NOT NULL,
-  cash     INTEGER NOT NULL DEFAULT 0,
-  players  INTEGER NOT NULL DEFAULT 0,
-  PRIMARY KEY (match_id, at, faction)
+  match_id  TEXT NOT NULL,
+  epoch     INTEGER NOT NULL DEFAULT 0,
+  minute    TEXT NOT NULL,
+  faction   TEXT NOT NULL,
+  cash      INTEGER NOT NULL DEFAULT 0,
+  players   INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (match_id, epoch, minute, faction)
 );

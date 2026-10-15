@@ -831,24 +831,32 @@ export async function listAllMatchCash(d1: D1Database, sinceDays: number | null 
 }
 
 /**
- * 写入「阵营总金钱」时间序列的一个采样点（同一 `(match_id, at, faction)` 重复写就覆盖）。
+ * 写入「阵营总金钱」时间序列的一个采样点。
  *
- * 参数很少（一个对局最多 3~4 个阵营 × 5 个参数），所以不用分块；但仍然走一条语句 + `batch` 语义。
+ * - `epoch` = 当时的 `flags.match_epoch`：Season 2 同图多局共用 matchId，「哪一局」由
+ *   `(match_id, epoch)` 唯一确定 —— 不带 epoch 的话，上一局尾声的高额采样会画进新局曲线的开头
+ *   （2026-10-16 修的假山 bug）。
+ * - `minute` = `at` 归整到整分钟：同一分钟重跑/两轮交叠时是**覆盖**（幂等），不会产生锯齿点。
+ *
+ * 参数很少（一个对局最多 3~4 个阵营 × 6 个参数），不用分块。
  */
 export async function insertCashSeries(
   d1: D1Database,
   matchId: string,
+  epoch: number,
   at: string,
   points: MatchCashSeriesPoint[]
 ): Promise<void> {
   if (!matchId || !points.length) return;
-  const values = points.map(() => "(?,?,?,?,?)").join(",");
-  const params = points.flatMap((p) => [matchId, at, p.faction, p.cash, p.players]);
+  // 归整到整分钟：'2026-10-15T15:31:47.123Z' → '2026-10-15T15:31:00.000Z'
+  const minute = `${at.slice(0, 16)}:00.000Z`;
+  const values = points.map(() => "(?,?,?,?,?,?)").join(",");
+  const params = points.flatMap((p) => [matchId, epoch, minute, p.faction, p.cash, p.players]);
   await d1
     .prepare(
-      `INSERT INTO match_cash_series (match_id, at, faction, cash, players)
+      `INSERT INTO match_cash_series (match_id, epoch, minute, faction, cash, players)
        VALUES ${values}
-       ON CONFLICT(match_id, at, faction) DO UPDATE SET cash = excluded.cash, players = excluded.players`
+       ON CONFLICT(match_id, epoch, minute, faction) DO UPDATE SET cash = excluded.cash, players = excluded.players`
     )
     .bind(...params)
     .run();
@@ -857,22 +865,23 @@ export async function insertCashSeries(
 /**
  * 取若干对局的阵营金钱曲线（按时间正序），给 `/cash` 画图用。
  *
- * `matchIds` 超过 `SQL_IN_CHUNK - 1` 时**自动分批查询再拼起来**（D1 单语句绑定参数上限实测约 100，
- * 见 `SQL_IN_CHUNK` 注释）—— 30 天的对局数轻松超过 89 局，所以这里必须分批。
+ * `matchIds` 超过 `SQL_IN_CHUNK / 2` 时**自动分批查询再拼起来**（D1 单语句绑定参数上限实测约 100，
+ * 见 `SQL_IN_CHUNK` 注释；这里每行 5 个参数，一批最多 `(match_id, epoch)` 对）。
+ * 按 `(match_id, epoch, minute)` 排序：同一 matchId 的多局各自成段，页面前端按 epoch 分段画。
  */
 export async function listCashSeries(d1: D1Database, matchIds: string[], limit = 50000): Promise<unknown[]> {
   const ids = matchIds.filter(Boolean);
   if (!ids.length) return [];
   const out: unknown[] = [];
-  for (let i = 0; i < ids.length; i += SQL_IN_CHUNK - 1) {
-    const batch = ids.slice(i, i + SQL_IN_CHUNK - 1);
+  for (let i = 0; i < ids.length; i += Math.floor(SQL_IN_CHUNK / 2)) {
+    const batch = ids.slice(i, i + Math.floor(SQL_IN_CHUNK / 2));
     const ph = batch.map(() => "?").join(",");
     const r = await d1
       .prepare(
-        `SELECT match_id, at, faction, cash, players
+        `SELECT match_id, epoch, minute AS at, faction, cash, players
          FROM match_cash_series
          WHERE match_id IN (${ph})
-         ORDER BY at ASC
+         ORDER BY epoch ASC, minute ASC
          LIMIT ?`
       )
       .bind(...batch, limit)
@@ -981,14 +990,33 @@ export async function listFeedEvents(
   }>;
 }
 
-/** 读/写 feed 消费游标（每个 type 一个 flag：`feed_cursor_player_joined` 等） */
+/** 读/写 feed 消费游标（每个 type 一个 flag：`feed_cursor_player_joined` 等）。不存在 = 0 */
 export async function getFeedCursor(d1: D1Database, type: string): Promise<number> {
   const v = await getFlag(d1, `feed_cursor_${type}`);
   const n = Number(v);
   return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
 }
 
+/** 读游标原始值（含 null），给 claimFeedCursor 的 expected 用 */
+async function getFeedCursorRaw(d1: D1Database, type: string): Promise<string | null> {
+  return await getFlag(d1, `feed_cursor_${type}`);
+}
+
 export async function setFeedCursor(d1: D1Database, type: string, id: number): Promise<void> {
   await setFlag(d1, `feed_cursor_${type}`, String(id));
+}
+
+/**
+ * 原子推进 feed 游标（CAS）：`UPDATE flags SET value=next WHERE key=? AND value=expected`。
+ * true = 抢到，这条事件归本轮处理；false = 重叠的另一轮 cron 已抢走。
+ * 游标 flag 不存在时走 initFlag（INSERT ON CONFLICT DO NOTHING），插入失败 = 别人抢先初始化了。
+ */
+export async function claimFeedCursor(d1: D1Database, type: string, expected: number, next: number): Promise<boolean> {
+  const key = `feed_cursor_${type}`;
+  const expRaw = await getFeedCursorRaw(d1, type);
+  // 调用方持有的 owned 与库里当前值不一致（已被并发改过）→ 本轮持有的游标已过期，直接放弃
+  const cur = expRaw === null ? 0 : Number(expRaw);
+  if (Number.isFinite(cur) && cur !== expected) return false;
+  return await claimOrInit(d1, key, expRaw, String(next));
 }
 

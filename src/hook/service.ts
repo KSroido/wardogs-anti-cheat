@@ -145,13 +145,18 @@ export async function ingest(request: Request, env: Env, ctx: ExecutionContext):
       }
       continue;
     }
-    // 对局状态：PreMatch = 新一局开始（哪怕 matchId 没变，实测同图多局共用 matchId）→ 重置
+    // 对局状态：PreMatch = 新一局开始（哪怕 matchId 没变，实测同图多局共用 matchId）→ 重置；
+    // PostMatch = 本局结束（只标记，下一局任何信号都算新局）
     if (type === "match_state") {
       const state = pick<string>(ev, "state", "State", "");
       const matchId = pick<string>(ev, "matchId", "MatchId", "");
-      const mapName = pick<string>(ev, "mapName", "MapName", "");
-      if (matchId && (state === "MatchState.PreMatch" || state.startsWith("MatchState.Playing"))) {
-        await maybeResetMatch(env, matchId, mapName);
+      if (!matchId) continue;
+      if (state === "MatchState.PreMatch") {
+        await maybeResetMatch(env, matchId, "pre");
+      } else if (state.startsWith("MatchState.Playing")) {
+        await maybeResetMatch(env, matchId, "playing");
+      } else if (state === "MatchState.PostMatch" || state.startsWith("MatchState.PostMatch.")) {
+        await maybeResetMatch(env, matchId, "post");
       }
       continue;
     }
@@ -164,31 +169,93 @@ export async function ingest(request: Request, env: Env, ctx: ExecutionContext):
   return json({ ok: true, processed: events.length });
 }
 
-async function maybeResetMatch(env: Env, newMatchId: string, mapName = ""): Promise<void> {
+/** 「本局 phase」标记 flag：值 `<kind>@<matchId>@<唯一戳>`，kind ∈ pre / playing / post / kill */
+const PHASE_KEY = "match_phase";
+/** 每局递增的纪元数；同图多局共用 matchId，换边守卫的「每局额度」用 epoch 分桶（不继承） */
+const EPOCH_KEY = "match_epoch";
+
+/** phase 标记解析：`pre@ca1c...@1760...` → ["pre", "ca1c...", "1760..."]；空/旧格式 → ["", "", ""] */
+function parsePhase(raw: string | null): [string, string, string] {
+  if (!raw) return ["", "", ""];
+  const p1 = raw.indexOf("@");
+  if (p1 <= 0) return ["", "", ""];
+  const p2 = raw.indexOf("@", p1 + 1);
+  if (p2 < 0) return ["", "", ""];
+  return [raw.slice(0, p1), raw.slice(p1 + 1, p2), raw.slice(p2 + 1)];
+}
+
+/**
+ * 新一局判定 + 全服重置（业力 / player_stats / name_changes / 每局进度）。
+ *
+ * ⚠️ Season 2 实测：**同一张图的多局共用同一个 matchId**（matchId 只在换图时变），
+ * 所以旧逻辑「matchId 变了才重置」在换图之外的局与局之间从不触发 = 业力跨局累积（bug）。
+ * 现在以 feed 的 `match_state` 为权威信号，phase 状态机：
+ *
+ *   PostMatch ──▶ PreMatch(重置) ──▶ Playing(已重置则只推进) ──▶ PostMatch ──▶ …
+ *      ▲                                                                │
+ *      └────── 同一局内重复的 match_state / 迟到的旧局击杀 都不再触发重置 ◀┘
+ *
+ *   - `PreMatch`（每局恰好一条）→ 重置；
+ *   - `Playing` → PreMatch 被漏转发时兜底重置；正常情况只推进 phase；
+ *   - `PostMatch` → 只推进 phase（标记「本局已结束」→ 下一局任何 boundary 都算新局）；
+ *   - kill 事件 → 仅冷启动引导（见下），日常不参与换局。
+ *
+ * 并发安全：current_match 对同图多局是**不变的**，靠它做条件更新挡不住并发
+ * （两个并发请求看到同样的旧值，UPDATE 都会命中）。phase 里放了唯一戳，
+ * CAS 到唯一戳只有一个请求能成功 —— 这是真正的互斥点。
+ */
+async function maybeResetMatch(env: Env, newMatchId: string, boundary: "pre" | "playing" | "post" | "kill"): Promise<void> {
   if (!newMatchId) return;
   const KEY = "current_match";
-  // Season 2 实测：**同一张图的多局共用同一个 matchId**（matchId 只在换图时变），
-  // 所以「matchId 变了才重置」的旧逻辑在换图之外的局与局之间从不触发 = 业力/统计跨局累积（bug）。
-  // 现在以 feed 的 match_state 为准：新一局的 PreMatch / Playing 事件到来就重置。
-  // 仍保留 matchId 变化触发（兼容旧格式/兜底），并抢锁防并发转发重复重置。
+  const phaseRaw = await db.getFlag(env.DB, PHASE_KEY);
+  const [kind, phaseMatch] = parsePhase(phaseRaw);
   const current = await db.getFlag(env.DB, KEY);
-  if (current === newMatchId) {
-    const state = (await db.getFlag(env.DB, "match_state_flag")) || "";
-    if (state === "playing") return; // 本局已处理过，不重复重置
+
+  // PostMatch：本局结束。只推进 phase（别人读它判断「下一局是新局」），绝不重置、不播报。
+  if (boundary === "post") {
+    if (kind === "post" && phaseMatch === newMatchId) return; // 已标记过
+    const stamp = `post@${newMatchId}@${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    await db.claimOrInit(env.DB, PHASE_KEY, phaseRaw, stamp);
+    return;
   }
-  const won = await db.claimOrInit(env.DB, KEY, current, newMatchId);
-  if (!won) return; // 输的请求只是本局的后续事件，不要重置、不要播报
-  await db.setFlag(env.DB, "match_state_flag", "playing");
-  if (mapName) await db.setFlag(env.DB, "current_map", mapName);
+
+  // 判定「这是不是新一局的第一眼」
+  let isNew: boolean;
+  if (boundary === "pre") {
+    // 同一局的 PreMatch 重复转发 → 跳过；上一局刚 PostMatch 过（kind=post）→ 必然重置
+    isNew = !(kind === "pre" && phaseMatch === newMatchId);
+  } else if (boundary === "playing") {
+    if (!kind && !phaseMatch) {
+      // 部署后第一次收到 Playing（PreMatch 在部署前就发过了）：只认领 phase、不重置 ——
+      // 别把正在打的对局清了。phase 此前为空、没有并发者，无条件写安全。
+      await db.setFlag(env.DB, PHASE_KEY, `playing@${newMatchId}@${Date.now()}`);
+      if (current !== newMatchId) await db.setFlag(env.DB, KEY, newMatchId);
+      return;
+    }
+    isNew = !((kind === "pre" || kind === "playing") && phaseMatch === newMatchId);
+  } else {
+    // kill：仅冷启动引导。phase 已存在（S2 模式）→ match_state 全权负责，kill 一律不重置
+    //（防止换图瞬间「旧局迟到的击杀」把刚重置的新局又清一遍）；phase 为空（从未见过 match_state，
+    // 旧格式 feed）→ 退回「matchId 变了就重置」的旧行为兜底。
+    isNew = !phaseMatch && current !== newMatchId;
+  }
+  if (!isNew) return;
+
+  // 唯一戳 = 真正的互斥点（见函数头注释）
+  const stamp = `${boundary}@${newMatchId}@${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  if (!(await db.claimOrInit(env.DB, PHASE_KEY, phaseRaw, stamp))) return; // 另一个并发请求已重置
+  await db.setFlag(env.DB, KEY, newMatchId);
+  const epoch = Number((await db.getFlag(env.DB, EPOCH_KEY)) || "0") + 1;
+  await db.setFlag(env.DB, EPOCH_KEY, String(epoch));
   await db.resetMatch(env.DB);
   // 新对局：欢迎在线的赞助商（与 joinPoll 共用去重表，不会和那边重复播）
   await welcomeOnNewMatch(env);
 }
 
 async function processKill(env: Env, ctx: ExecutionContext, k: KillEvent): Promise<void> {
-  // 每局重置：matchId 变化时重置所有玩家业力与统计
+  // 每局重置：match_state 是权威信号（ingest 里处理）；这里只做 kill 兜底（旧格式 / match_state 缺失）
   if (k.matchId) {
-    await maybeResetMatch(env, k.matchId);
+    await maybeResetMatch(env, k.matchId, "kill");
   }
 
   const at = k.at || new Date().toISOString();

@@ -97,7 +97,8 @@ export function extractMapName(data: unknown): string {
 /**
  * 从 /status 响应里取**三个阵营分数之和**。
  * 返回 `null` = 这次响应里根本没有 `factionScores`（**不是** 0 分，别当成换局）。
- * 用途：分数从有到无 = 记分板被清空 = 新一局（Nightwatch 面板自己也是这么判的）。
+ * ⚠️ 旧用途是「记分板清零 = 换局自检」，Season 2 起已废弃（match_state 是权威信号，
+ * 且同图多局共用 matchId，记分板法判断不了同图换局）。现在没有调用方，仅保留备用。
  */
 export function extractScoreTotal(data: unknown): number | null {
   const o = (data ?? {}) as Record<string, unknown>;
