@@ -26,16 +26,17 @@
 | --- | --- | --- | --- | --- |
 | 1 | 查服务器状态 → 写 `server_full`（人数 ≥ 90） | `rcon.getStatus` | — | 写 `flags.server_full` |
 | 2 | 拉在线玩家列表 | `rcon.getPlayers` | — | — |
-| 3 | **进服处理**：`team`(Picked) 事件 → 私聊须知（5 条，间隔 15s）、赞助商全服欢迎、暖服期一次性悄悄话 | `join.ts` | — | `flags.join_cursor`（逐条抢锁）/ `join_last_sent` / `warmup_tip_sent` / `welcome_sent` |
-| 3.5 | **自动平衡**：`[clan tag]` 归队 + 超编再平衡 | `balance.ts` | ✅ | `flags.balance_plan` / `balance_last_done` |
+| 3 | **进服处理（Season 2：feed 事件）**：消费 `feed_events` 的 `player_joined` → 私聊须知（7 条，间隔 15s，**服主/赞助商/有效预留位豁免**）、赞助商全服欢迎、暖服期一次性悄悄话 | `join.ts` | — | `flags.feed_cursor_player_joined`（逐条抢锁）/ `join_last_sent` / `warmup_tip_sent` / `welcome_sent` |
+| 3.05 | **下线事件游标**：`player_left` 事件推进游标（防堆积）；`adminLeaveWatch` 名单里的人下线 → 全服播报（**当前默认关闭** `adminLeaveEnabled:false`） | `leave.ts` | — | `flags.feed_cursor_player_left`（逐条抢锁）/ `leave_last_sent` |
+| 3.5 | **自动平衡**：`[clan tag]` 归队 + 超编再平衡（「新进服」判定也读 feed 事件） | `balance.ts` | ✅ | `flags.balance_plan` / `balance_last_done` |
 | 3.55 | **Steam 账户风险**（5 个独立开关）：区域 / 等级 / 账号私密 / 未创建资料页 → **真封禁**；VAC+游戏封禁 合计≥3 → **踢出** | `region.ts` | — | `players.region_allow` / `actions`（`regionban` / `vackick`）/ `flags.region_ban_count` |
 | 3.56 | **白名单回溯解封**：`steamWhitelist` 里被封过的自动解封 | `region.ts` `steamWhitelistUnban` | — | `actions`（`regionban` → `reverted`） |
-| 3.57 | **对局赚钱统计**：把在线玩家的**本局入账**（NW `/players` 的 `cash`）按 `(match_id, steam_id)` 取 **MAX** 落库，同时按阵营汇总成时间序列 → `/cash` 每局一张「CASH THIS MATCH」图 + 逐人榜（**中途退出不丢**） | `cash.ts` | — | `match_cash` / `match_cash_series` 表 / `flags.cash_prev_score_total` |
+| 3.57 | **对局赚钱统计**：把在线玩家的**本局入账**（NW `/players` 的 `cash`）按 `(match_id, steam_id)` 取 **MAX** 落库，同时按阵营汇总成时间序列 → `/cash` 每局一张「CASH THIS MATCH」图 + 逐人榜（**中途退出不丢**）。换局信号是 hook 的 `flags.match_epoch`（match_state 驱动），不再看记分板 | `cash.ts` | — | `match_cash` / `match_cash_series` 表 / `flags.cash_prev_epoch` |
 | 3.6 | **暖服奖励**：人数从冷爬到暖跨越 [20,30) → 当天首次给前 20 人发免排卡（**节假日/周末 1 日、工作日含调休 2 日**）+ 只对拿卡者公告 + 每天抽奖一次 | `reserved.ts` | — | `flags.reserved_grant_day` / `reserved_prev_count` / `reserved_daily_grants` / `reserved_draw_day` |
 | 3.7 | **卡车规则播报**：每 `truckNoticeIntervalMinutes`(15) 分钟全服广播一次 | `notice.ts` | — | `flags.truck_notice_at`（**原子抢锁**） |
 | 3.75 | **饭点提醒**：北京时间 11:30 / 17:30 各广播一次（每天每点一次，含宽限补发） | `notice.ts` `mealNotice` | — | `flags.meal_notice_last`（**原子抢锁**） |
-| 3.8 | **管理员下线提醒**：监测 `adminLeaveWatch` 名单的 `leave` 事件 → 全服播报（**当前默认关闭** `adminLeaveEnabled:false`） | `leave.ts` | — | `flags.leave_cursor`（逐条抢锁） |
-| 3.9 | **换边守卫**：调独立 `wardogs-anticheat-switch`（service binding `env.SWITCH`）→ 检测玩家自己换边并换回 + 私聊 | `jobs.ts` → `switch/index.ts` | — | `flags.switch_cursor` / `switch_heartbeat` / `switch_last_revert` |
+| 3.8 | **管理员下线提醒**：监测 `adminLeaveWatch` 名单的 `player_left` 事件 → 全服播报（**当前默认关闭** `adminLeaveEnabled:false`；关着也照常推进游标防堆积） | `leave.ts` | — | `flags.feed_cursor_player_left`（逐条抢锁）/ `leave_last_sent` |
+| 3.9 | **换边守卫**：调独立 `wardogs-anticheat-switch`（service binding `env.SWITCH`）→ 检测玩家自己换边并换回 + 私聊（**每局换队额度按 `flags.match_epoch` 分桶**，Season 2 同图多局共用 matchId） | `jobs.ts` → `switch/index.ts` | — | `flags.switch_cursor` / `switch_heartbeat` / `switch_last_revert` / `switch_match_used` |
 | 4 | **改名检测**：满人时把在线玩家名与 `players` 比对，换名记入 `name_changes` | `db.syncOnlineNames` | ✅ | `players.name` / `name_changes` |
 
 > 有个例外的异步路径：**hook Worker 也会调 `welcomeOnNewMatch`**（`matchId` 变化时欢迎在线赞助商），所以欢迎广播在两个 Worker 里都可能出现调用点。
@@ -103,8 +104,8 @@ npx wrangler d1 execute wardogs-anticheat --remote --command="UPDATE flags SET v
 | 现象 | 查什么 |
 | --- | --- |
 | 完全不干活 | 日志里有 `[cron] 未配置 …跳过本轮` → 去补密钥；否则看 `worker_errors` |
-| 进服私聊没发 | ① Nightwatch `/api/server-log` 有没有 `kind=team` 事件；② `flags.join_cursor` / `join_last_sent`；③ 单轮上限 `joinMessageMaxPerRun=15`，人多会排队分几轮发 |
-| 私聊发了两遍 | 已修的三个原因：① `joinEventKinds` 曾包含 `switch`，一次加载产生 team+switch 两条事件（现已只用 `team`）；② cron 重叠的两轮读到同一个 `join_cursor`，同一批事件处理两遍（现已逐条 `claimFlag` 抢锁）；③ 一次加载连发两条 `team`（现已用 `joinEventRepeatGuardMinutes=3` 挡掉）。见 [../shared/MECHANISMS.md](../shared/MECHANISMS.md) |
+| 进服私聊没发 | ① `feed_events` 表有没有新的 `player_joined` 行（`SELECT COUNT(*) FROM feed_events WHERE type='player_joined' AND datetime(at) >= datetime('now','-1 hour')`）；② `flags.feed_cursor_player_joined` / `join_last_sent`；③ 单轮上限 `joinMessageMaxPerRun=50`，人多会排队分几轮发；④ 该玩家是否在豁免名单（`joinMessageExempt` / 赞助商 / 有效预留位——**他们本来就不发**） |
+| 私聊发了两遍 | 已修的三个原因：① 旧版 `joinEventKinds` 曾包含 `switch`（现已改 feed 的 `player_joined`，一人一条）；② cron 重叠的两轮读到同一个游标，同一批事件处理两遍（现已逐条 `claimFeedCursor` 抢锁）；③ 几秒内重复进服（现已用 `joinEventRepeatGuardMinutes=3` 挡掉）。见 [../shared/MECHANISMS.md](../shared/MECHANISMS.md) |
 | 赞助商欢迎发了两遍 | 两个入口（换局 `welcomeOnNewMatch` + 进服 `joinPoll`）撞车。查 `flags.welcome_sent` 有没有记录；确认两边播前都调了 `claimWelcome()` |
 | 自动平衡通知发两遍 / 换边执行两遍 | `flags.balance_plan` 建计划与消费计划都要抢锁；确认 [../../src/cron/balance.ts](../../src/cron/balance.ts) 的 `executePlan` 开头还在 `claimFlag` 清空计划 |
 | 暖服奖励发卡两次 / 公告两遍 | `flags.reserved_prev_count` 判定跨越后要先抢锁；确认 [../../src/cron/reserved.ts](../../src/cron/reserved.ts) 抢锁写在发卡之前 |

@@ -45,8 +45,10 @@ npx wrangler d1 execute wardogs-anticheat --remote --command="SELECT key, value,
 | `server_full` | cron | `1`/`0` 在线人数 ≥ `serverFullThreshold`(90)。**击杀业力判定、改名检测、自动平衡都依赖它** | ❌ 每分钟覆盖 |
 | `current_match` | hook | 当前 `matchId`，变化即重置全服业力/统计。**抢锁式重置**（并发转发时只有一个请求会重置） | ❌ |
 | `nw_server_id` / `nw_token` / `nw_token_expires` | 两边 | Nightwatch serverId 与 JWT 缓存（24h 有效，过期自动重登） | ❌ 自动维护 |
-| `join_cursor` | cron | 进服日志游标（已处理到哪条）。**逐条原子推进**：处理一条前先用条件更新抢锁，重叠的两轮 cron 只有一个能抢到 | ❌ 改了会漏发/重发 |
-| `leave_cursor` | cron | 下线日志游标（管理员下线提醒用）。同样是逐条原子推进 | ❌ 改了会漏播/重播 |
+| `feed_cursor_player_joined` | cron | feed `player_joined` 消费游标（纯数字 id）。**逐条原子推进**：处理一条前先用条件更新抢锁，重叠的两轮 cron 只有一个能抢到 | ❌ 改了会漏发/重发 |
+| `feed_cursor_player_left` | cron | feed `player_left` 消费游标（`leave.ts` 推进；admin_leave 关着时也只推游标防堆积） | ❌ 同上 |
+| `match_phase` | hook | 对局 phase 状态机（`pre/playing/post@matchId@戳`）。换局重置的互斥点 | ❌ 改了会重复/漏重置 |
+| `match_epoch` | hook | 对局纪元（每局 +1，match_state 驱动）。换边「每局额度」、赚钱曲线分段、赚钱统计自检都用它分桶 | ❌ |
 | `leave_last_sent` | cron | 每个 steamId 上次「下线播报」时间（毫秒），供冷却窗口用 | ❌ |
 | `join_last_sent` | cron | 每个 steamId 上次发私聊/欢迎的时间（毫秒），供两个去重窗口用 | ❌ |
 | `warmup_tip_sent` | cron | 暖服提示当天已发名单 `{"YYYY-MM-DD":[steamId...]}`，跨天自动只留当天 | ❌ |
@@ -157,7 +159,7 @@ npx wrangler tail --config wrangler.cron.jsonc     # cron
 | `flags.server_full` 不刷新 | `GET /diagnose` 的 `nwBreaker` + `worker_errors` | ① `nwBreaker.live.until` 在未来 = 正对**游戏服那类接口**退避（NW 限流 / `auth_locked_out`，等冷却或处理 NW/游戏服侧鉴权）；② cron 没部署 / 密钥缺失 / D1 迁移没跑 |
 | **NW 被打成 `auth_locked_out`** | `worker_errors` 的 `breaker(...) tripped` 行 | 说明限流/锁死已触发熔断退避（正常，别慌）；根因多为**换域名后旧 token 作废**或游戏服连不上 → 处理 NW/游戏服侧（详见 [NIGHTWATCH_API.md](NIGHTWATCH_API.md#熔断-429--auth_locked_out-退避)） |
 | 报 `too many SQL variables` | `worker_errors` 里那条来源 | 动态 `IN (...)` 列表超过 **D1 单条语句 100 个绑定参数**上限（如 `whitelist ∪ 赞助商 ∪ 有效预留位` 随预留卡累积增长）→ 用 `db` 里的分块 helper（`batchUpdateInSteamIds`）拆成多块 + 一次 `batch` 提交 |
-| **进服私聊发了两遍** | `config.ts` `joinEventKinds` | 必须是 `["team"]`。历史 bug：含 `switch` 时一次加载产生两条事件 → 已修 |
+| **进服私聊发了两遍** | `config.ts` `joinEventKinds` | 现必须是 `["player_joined"]`（Season 2 feed 事件）。历史 bug：旧版 `/server-log` 轮询时代含 `switch` 会重发 → 已随 feed 改造消失 |
 | 卡车播报同一窗口发两遍 | `[notice] truck broadcast ok` 行数 | 一个 15 分钟窗口只能出现 1 行；出现多行说明抢锁被改坏了（必须用 `db.claimFlag`） |
 | 玩家没被踢但业力到 0 | `actions` 表 | `status='pending'` 且 `executed_at` 为空 → NW 登录/封禁调用失败，看 `worker_errors` |
 | **区域误封** | `players.region_allow` | 面板 `/dashboard` 把 `steamWhitelist` 加人 → cron **自动回溯解封**（`steamWhitelistUnban`，每分钟，幂等）；也可手动 `DELETE /bans/{steamId}` |

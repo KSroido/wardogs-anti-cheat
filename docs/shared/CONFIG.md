@@ -63,20 +63,21 @@
 | 配置项 | 当前值 | 含义 |
 | --- | --- | --- |
 | `joinMessageEnabled` | `true` | 进服私聊总开关 |
-| `joinEventKinds` | `["team"]` | 触发事件类型：**只用 `team`**（加载后选队，NW UI 显示 Picked）。⚠️ 曾是 `["team","switch"]`，一次加载常同时产生 team + switch 两条事件 → 整套须知被重发一遍（表现为「每条都发两次」），故去掉 `switch` |
-| `joinMessages` | 5 条 | 每个玩家进服时**分条私聊**的内容；每条发一条 whisper，按数组顺序、中间间隔 `joinMessageGapSeconds` 秒 |
+| `joinEventKinds` | `["player_joined"]` | Season 2 起消费 **feed 的实时 `player_joined` 事件**（`feed_events` 表），不再轮询 NW `/server-log` 的 team 事件。触发点从「加载完选队(Picked)」提前到「真·进服」 |
+| `joinMessageExempt` | `["76561198322901040"]`（服主） | **不发进服须知**的名单（发之前先查）。赞助商（vipList/welcomeList）与**有效预留位**自动并入豁免，不用在这里重复加。VIP/赞助商的**欢迎广播照发**，只是不发那 7 条须知 |
+| `joinMessages` | 7 条 | 每个玩家进服时**分条私聊**的内容；每条发一条 whisper，按数组顺序、中间间隔 `joinMessageGapSeconds` 秒 |
 | `joinMessageGapSeconds` | `15` | 分条间隔秒数（用 `ctx.waitUntil` 后台延迟发送，不阻塞 cron）；`0`=连发 |
 | `joinMessageCooldownMinutes` | `0` | 同一玩家两次私聊的最小间隔；`0`=不限制（每次进服都发）。>0 可防重连刷屏 |
-| `joinEventRepeatGuardMinutes` | `3` | **同一次「加载」产生的重复事件**去重窗口。一次加载可能连着产生两条 `team`（重新选队 / 换完阵营又换回来），会把整套 5 条须知重发一遍。取 3 分钟：重新选队都在几秒内完成，真的退服重进（>3 分钟）不受影响。`0`=不限制 |
+| `joinEventRepeatGuardMinutes` | `3` | **几秒内重复进服**去重窗口（退出马上重进、换边重连等）。`0`=不限制 |
 | `joinMessageMaxAgeMinutes` | `30` | 进服事件超过该时长不再补发（Worker 停机过久防一次性刷屏）；`0`=不限制 |
 | `joinMessageMaxPerRun` | `50` | 单轮 cron 最多给多少人发（防服务器重启瞬间几十人进服打爆子请求上限）；剩余下一轮继续 |
 
 > 去重分三层，缺一层就会「时不时发两遍」：
-> 1. **事件 id 精确去重** —— 日志不刷新也不会重发（游标 `flags.join_cursor`）。
-> 2. **游标逐条原子推进** —— 处理一条之前先用 `db.claimFlag` 把游标抢到手。Cloudflare cron **不会**等上一轮跑完，满人时一轮几十秒，两轮重叠后双方原本会读到同一个旧游标、把同一批进服事件处理两遍。
-> 3. **同一次加载的重复事件窗口** —— `joinEventRepeatGuardMinutes`（见上）。
+> 1. **事件 id 精确去重** —— `feed_events` 表 `UNIQUE(type, event_id)`，Nightwatch 重发同一 POST 直接入不进去。
+> 2. **游标逐条原子推进** —— 处理一条之前先用 `db.claimFeedCursor` 把 `flags.feed_cursor_player_joined` 抢到手。Cloudflare cron **不会**等上一轮跑完，满人时一轮几十秒，两轮重叠后双方原本会读到同一个旧游标、把同一批进服事件处理两遍。
+> 3. **重复进服窗口** —— `joinEventRepeatGuardMinutes`（见上）。
 >
-> `cause=staff`（管理员操作 / 自动平衡换队）**跳过**规则私聊。
+> Season 2 feed 没有「管理员换队」事件（`cause=staff` 那套判定随之消失）；自动平衡的换队不会再触发进服私聊（feed 的 player_joined 只在真人进服时发）。
 
 ### 4.1 管理员下线提醒（`leave.ts`）
 
@@ -87,8 +88,9 @@
 | `adminLeaveAnnounce` | `管理已下线, 反作弊插件持续运行中 有问题请加群597583175发截图和录屏 公屏禁止鉴挂!` | 检测到名单里的人下线时，全服播报这句 |
 | `adminLeaveRepeatGuardMinutes` | `5` | 同一玩家两次下线播报的最小间隔；一次下线产生多条 leave 事件时合并成只播一次。`0`=不限制 |
 
-> 与进服私聊同源（读 `/api/server-log` 的 `leave` 事件），游标 `flags.leave_cursor` **逐条原子推进**、按事件 id 精确去重。
+> 与进服私聊同源（消费 feed 的 `player_left` 事件），游标 `flags.feed_cursor_player_left` **逐条原子推进**。
 > **首次运行只落游标、不回补历史**（避免重启刷屏）。只播报名单内的 steamId，其它人的 leave 只推进游标。
+> ⚠️ 功能关着时也照常推进游标（防 `feed_events` 无限堆积），只是不播报。
 
 ## 5. 暖服提示（`join.ts`，悄悄话）
 

@@ -97,7 +97,6 @@ async function consumeType(
   ctx: ExecutionContext | undefined,
   type: "player_joined",
   opts: {
-    onlineCount: number;
     sent: Record<string, number>;
     tipOn: boolean;
     tipSent: Set<string>;
@@ -203,7 +202,6 @@ export async function joinPoll(env: Env, ctx?: ExecutionContext, onlineCount = 0
   const tipDirty = { v: false };
 
   const opts = {
-    onlineCount,
     sent,
     tipOn,
     tipSent,

@@ -28,33 +28,59 @@
 
 > 非满人不判定是**防误伤**：暖服 / 换图瞬间玩家集中进服，统计会失真。
 
-## 每局重置（`matchId` 变化即重置）
+## 每局重置（Season 2：`match_state` 驱动的 phase 状态机）
 
-`service.ts` `maybeResetMatch()`：新击杀事件的 `matchId` 与 `flags.current_match` 不同 → 重置**所有**玩家的
-karma（回到 `initialKarmaFor()`）、`player_stats`、`fired_rules`，并欢迎在线赞助商。
+`service.ts` `maybeResetMatch()`：换局信号到来 → 重置**所有**玩家的 karma（回到 `initialKarmaFor()`）、
+`player_stats`、`fired_rules`，并欢迎在线赞助商；同时 `flags.match_epoch` +1。
 
 > 重置是全服一次操作，别改成「按玩家重置」，否则换局后老数据会串。
 
-## 进服私聊：为什么只监听 `team` 事件
+**⚠️ 为什么不能再用 matchId（2026-10-15 实测）**：**同一张图的多局共用同一个 matchId**
+（matchId 只在换图时变 —— 10-05 那张图一个 matchId 跨了 13 小时 = 好几局）。
+旧版「matchId 变了才重置」于是只在换图时触发，**同图局与局之间从不重置** = 业力/K-D 跨局累积。
 
-**历史 bug（已修）**：`joinEventKinds` 原来是 `["team","switch"]`。同一次加载**常同时**产生
-`team`（Picked，选队）+ `switch`（换边）两条日志事件 → `sendJoinMessage` 被调用两次，
-两条「间隔 15 秒」的后台任务**并行**发出 → **每条消息都发两遍**。
+**现在的信号源**：feed 的 `match_state` 事件，phase 状态机（`flags.match_phase`，值
+`<kind>@<matchId>@<唯一戳>`）：
 
-（与 audit log 里两条相隔 1 秒的记录特征吻合。）
+| 事件 | 处置 |
+| --- | --- |
+| `MatchState.PreMatch`（每局恰好一条） | **重置**；同局重复转发跳过 |
+| `MatchState.Playing[.KOTH]` | phase 为空（部署后首见）→ 只认领不重置（别清了正在打的局）；PreMatch 被漏转发 → 兜底重置；正常只推进 phase |
+| `MatchState.PostMatch` | 只标记 phase（本局已结束 → 下一局任何信号都算新局），绝不重置 |
+| `killed` 事件 | **仅冷启动引导**：phase 为空（从未见过 match_state，旧格式 feed）时退回「matchId 变了就重置」；phase 已存在则 kill 一律不触发（防换图瞬间旧局迟到的击杀把刚重置的新局又清一遍） |
 
-现在：`joinEventKinds: ["team"]`（`config.ts`），只用 Picked 事件。Worker tail 日志确认单轮只发一次。
+**并发安全（踩过的坑）**：`current_match` 对同图多局是**不变的**，拿它做条件更新挡不住并发 ——
+两个并发请求读到同样的旧值，`UPDATE ... WHERE value=旧值` **都会命中**。所以互斥点在
+`match_phase` 的**唯一戳 CAS**：只有把 phase 从「我读到的原值」改成「我生成的唯一戳」的那个请求
+才执行重置，另一个必然失败。这就是 `db.claimOrInit(PHASE_KEY, ...)` 那一行。
+
+**`match_epoch` 的下游用户**（「每局」语义都按 epoch 分桶，**别改回 matchId**）：
+- 换边守卫「每局换队额度」（`switch_match_used`）—— 按 matchId 分桶等于永不清零；
+- `/cash` 阵营曲线分段（`match_cash_series.epoch`，迁移 0011）—— 上一局的钱不会画进新局开头；
+- 赚钱统计换局自检（`cash_prev_epoch`）—— 替代已废弃的「记分板清零」猜测。
+
+## 进服私聊：现在消费 feed 的 `player_joined`（Season 2）
+
+**历史 bug（已修）**：旧版轮询 NW `/server-log` 时，`joinEventKinds` 原来是 `["team","switch"]`。
+同一次加载**常同时**产生 `team`（Picked，选队）+ `switch`（换边）两条日志事件 → `sendJoinMessage`
+被调用两次，两条「间隔 15 秒」的后台任务**并行**发出 → **每条消息都发两遍**。
+
+**Season 2 改版（2026-10-16）**：feed 直接给实时 `player_joined` / `player_left` 事件
+（hook 落 `feed_events` 表），`join.ts` 不再轮询 `/server-log` —— 上面那个 team+switch 双发
+的根因随事件源一起消失了。触发点从「加载完选队」提前到「真·进服」。
+
+**进服须知豁免（`joinMessageExempt` + 自动并入）**：服主（硬编码）/ 赞助商（vipList + welcomeList）/
+**有效预留位**（`flags.reserved_valid`）**不发那 7 条须知**；VIP/赞助商的欢迎广播照发。
 
 **其余去重/限流机制**：
 
 | 机制 | 存储 | 作用 |
 | --- | --- | --- |
-| 事件 id 去重 | — | 按 Nightwatch 事件 id 精确去重，**日志不刷新也不会重发** |
-| 游标（逐条原子推进） | `flags.join_cursor` | 处理一条之前先用 `db.claimFlag` 抢锁推进游标。**cron 不会等上一轮跑完**，满人时一轮几十秒；不抢锁的话重叠的两轮会把同一批事件处理两遍（又是「发两遍」） |
-| 单次加载重复事件 | `flags.join_last_sent` | `joinEventRepeatGuardMinutes`（3 分钟）——一次加载连发两条 `team` 时只处理第一条 |
+| 事件 id 去重 | `feed_events` UNIQUE(type, event_id) | Nightwatch 重发同一 POST 直接入不进去，**不重发** |
+| 游标（逐条原子推进） | `flags.feed_cursor_player_joined` | 处理一条之前先用 `db.claimFeedCursor` 抢锁推进游标。**cron 不会等上一轮跑完**，满人时一轮几十秒；不抢锁的话重叠的两轮会把同一批事件处理两遍（又是「发两遍」） |
+| 重复进服窗口 | `flags.join_last_sent` | `joinEventRepeatGuardMinutes`（3 分钟）——几秒内退出重进只处理第一次 |
 | 每人冷却 | `flags.join_last_sent` | `joinMessageCooldownMinutes`（当前 0 = 不限制，即真的退服重进照发） |
-| 单轮上限 | `joinMessageMaxPerRun` = 15 | 防服务器重启瞬间几十人进服打爆子请求上限/超时 |
-| `cause=staff` | — | 管理员操作 / 自动平衡换队触发的事件**跳过**规则私聊 |
+| 单轮上限 | `joinMessageMaxPerRun` = 50 | 防服务器重启瞬间几十人进服打爆子请求上限/超时 |
 
 > 抢锁的代价：万一抢到锁之后进程被杀掉，这一条事件不会再补发（游标已经过去了）。
 > **丢一条提示远比给同一个人发两遍好** —— 这是刻意的取舍，不要改回「先判断后写」。
@@ -105,7 +131,7 @@ else {
 | --- | --- | --- |
 | `notice.ts` 卡车播报 | `truck_notice_at` | 播之前，失败回滚 |
 | `notice.ts` 饭点提醒 | `meal_notice_last` | 播之前，失败回滚（按「日期+饭点」去重） |
-| `join.ts` 进服游标 | `join_cursor` | 每条事件处理之前（逐条） |
+| `join.ts` 进服游标 | `feed_cursor_player_joined` | 每条事件处理之前（逐条） |
 | `welcome.ts` 赞助商欢迎 | `welcome_sent` | 播之前（跨两个 Worker / 两个入口） |
 | `service.ts` 每局重置 | `current_match` | `resetMatch()` 之前 —— 否则并发转发会重置两遍，**把对方刚写的本局统计清空** |
 | `balance.ts` 自动平衡 | `balance_plan` | 建计划之前 + 执行计划之前（消费计划） |

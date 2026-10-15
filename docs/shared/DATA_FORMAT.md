@@ -2,6 +2,11 @@
 
 > 面向开发组：本文档说明 Nightwatch 转发过来的原始数据长什么样、如何鉴权、以及字段如何映射到 D1。
 > 修改字段映射只动 `src/hook/service.ts` 的 `toKill()`；改表结构走 `migrations/`（见 [DEPLOY.md](DEPLOY.md#d1-数据库)）。
+>
+> ⚠️ **Season 2 改版（2026-10-15 实测）**：feed 从「只有 killed」变成四种事件
+> `killed` / `player_joined` / `player_left` / `match_state`，字段见 §2/§2.5；
+> killed 新增 `killerFaction` / `victimFaction` / `teamkill` / `distance`；
+> `contextTags` 变**稀疏**（只在非默认时出现），**不再打 Suicide / TooFar / LongShot**。
 
 ## 1. 转发与鉴权（如何 POST）
 
@@ -26,43 +31,98 @@ Content-Type: application/json
 
 ```jsonc
 {
-  "serverId": "gl3-sgp17-ln",      // 服务器 id（在外层，会被继承到每条事件）
-  "serverName": "gl3-sgp17-ln",    // 服务器名
+  "serverId": "d2aad916-85e0-405b-ae62-b66620bd5751",  // 服务器 id（在外层，会被继承到每条事件）
+  "serverName": "#0【WDCN】禁武装载具|…",                // 服务器名
   "events": [ /* 一到多条事件 */ ]
 }
 ```
 
-每条事件（`type` 目前只见 `"killed"`）：
+### 2.1 `killed`（击杀；Season 2 实测样例）
 
 ```jsonc
 {
   "eventId": "7B14763D-E915-4179-843E-DD3691EE0AA8",  // 事件唯一 id（可用于去重）
-  "type": "killed",                                    // 事件类型
-  "eventTime": 13082.2763671875,                       // 比赛内时间（秒，非绝对时间戳）
-  "matchId": "f13be6ef-bb24-4cb3-b1bf-be98876396c8",   // 对局 id
-  "mapName": "Europe",                                 // 地图
-  "killerName": "Mozhe",                               // 击杀者名
-  "killerId": "-b6ee-61dacb5c8db6",                    // 击杀者游戏内 id（非 steamid）
-  "killerSteamId": "76561199099148860",                // 击杀者 steamid
-  "victimName": "閃電",
-  "victimId": "-bec9-731fdf3a0c5c",
-  "victimSteamId": "76561199529269826",
-  "cause": "Id.Item.SR_04",                            // 武器/致死原因
-  "distance": 848.16949462890625,                      // 距离数值（暂不落库，见 §4）
-  "contextTags": [                                     // 语义标签（重要，见 §3）
-    "Meta.Progression.Context.Player.KillContext.Headshot",
-    "Meta.PlayerKillFlag.Player.Local.Kill",
-    "Meta.PlayerKillFlag.Player.Local.Death"
+  "type": "killed",
+  "eventTime": 1600.7406005859375,                     // 比赛内时间（秒，非绝对时间戳）
+  "matchId": "ca1cf54b-fc01-488b-b838-c3109226eac2",   // 对局 id ⚠️ 同图多局共用，换图才变！
+  "mapName": "Kavkazi",                                // 地图
+  "killerName": "老北京烤肉",
+  "killerId": "-8db2-1ced27243c54",                    // 击杀者游戏内 id（非 steamid）
+  "killerSteamId": "76561199153472969",                // 击杀者 steamid
+  "killerFaction": "Manticore",                        // ★ Season 2 新增：阵营
+  "victimName": "[让我看看] 芙兰的水晶",
+  "victimId": "-ae75-bf05dc27a915",
+  "victimSteamId": "76561198290169068",
+  "victimFaction": "Lonestar",                         // ★ Season 2 新增：阵营
+  "teamkill": false,                                   // ★ Season 2 新增：同阵营击杀
+  "cause": "Id.Item.AK74M",                            // 武器/致死原因
+  "distance": 5260.35,                                 // ★ Season 2 新增：距离，单位**厘米**（5260cm = 52.6m）
+  "contextTags": [                                     // ★ Season 2 起**稀疏**：只在非默认时出现
+    "Meta.Progression.Context.Player.KillContext.Headshot"
   ]
 }
 ```
+
+**变体**：
+- **自杀 / 环境死亡**：**没有 killer 系字段**（只有 victim 系 + `victimFaction`，且通常没有 `cause`/`distance`/`contextTags`）。Season 2 **不再打 `Meta.PlayerKillFlag.Player.Suicide` 标签** —— 我们按「有 victim 没有 killer」判定自杀（`toKill()`）。
+- `contextTags` 实测 7 天里只出现过：`Headshot` / `Falling` / `VehicleExplosion` / `Penetration` / `RoadKill` / `WeaponMelee` / `Ricochet` / `Backblast` 和 `Meta.PlayerKillFlag.Player.Local.Kill/Death`。**`TooFar` / `LongShot` / `Suicide` 从不出现**（过远击杀改按 `distance` 数值判定，见 §3）。
+
+### 2.2 `player_joined` / `player_left`（实时进出服；Season 2 新增）
+
+```jsonc
+{
+  "eventId": "91A4A801-5432-4985-9AE4-A63FDE31DC76",
+  "type": "player_joined",                 // 或 "player_left"
+  "eventTime": 2491.0665507093072,
+  "matchId": "ca1cf54b-fc01-488b-b838-c3109226eac2",
+  "mapName": "Kavkazi",
+  "playerName": "深渊巨口--姚晨",
+  "playerId": "-bef7-929b96170495",
+  "playerSteamId": "76561198166114723",
+  "players": 98                            // ★ 该事件发生时的当前在线人数
+}
+```
+
+hook 收到后落 D1 `feed_events` 表（UNIQUE(type, event_id) 防重发），cron Worker 沿游标消费：
+`player_joined` → 进服私聊 / 赞助商欢迎 / 暖服提示（`src/cron/join.ts`）；
+`player_left` → 管理员下线播报（`src/cron/leave.ts`，默认关）+ 自动平衡的「新进服」判定（`src/cron/balance.ts`）。
+替代了旧版对 Nightwatch `/api/server-log?kind=team/leave` 的轮询。
+
+### 2.3 `match_state`（对局状态；Season 2 新增）
+
+```jsonc
+{
+  "eventId": "964B7D1E-D355-4464-81D0-BCED52A84708",
+  "type": "match_state",
+  "eventTime": 124.0853923112154,
+  "matchId": "ca1cf54b-fc01-488b-b838-c3109226eac2",
+  "mapName": "Kavkazi",
+  "state": "MatchState.Playing.KOTH"
+}
+```
+
+实测 `state` 全集（一局的生命周期，**顺序**）：
+
+| state | 出现时机 | 我们的处置 |
+| --- | --- | --- |
+| `MatchState.PreMatch` | 换图后的第一局；此后**每局开始**也各发一条 | **全服重置**（业力/统计/每局进度）+ 赞助商欢迎 |
+| `MatchState.PreMatch.WaitingForWorldLoad` | PreMatch 子状态 | 忽略 |
+| `MatchState.PreMatch.WaitingForPlayers(.PlayerCount)` | 等人阶段 | 忽略 |
+| `MatchState.Playing[.KOTH]` | 本局正式开打 | PreMatch 漏转发时兜底重置；正常只推进 phase |
+| `MatchState.PostMatch` | 本局结束 | 只标记 phase（下一局任何信号都算新局） |
+
+> ⚠️ **关键实测**：同一张图的第 1 / 第 2 / 第 3 局**共用同一个 matchId**（matchId 只在换图时变）。
+> 旧版「matchId 变了才重置」因此只在换图时触发 = 业力跨局累积（bug）。
+> 现在 hook 以 match_state 驱动 phase 状态机（`src/hook/service.ts` `maybeResetMatch`），
+> 并维护 `flags.match_epoch`（每局 +1）供「每局」语义的模块分桶（换边额度、赚钱榜曲线）。
 
 > 字段名是 **camelCase**，但前端同时兼容 PascalCase（`KillerName` 等）。我们的 `util.pick()` 两种都读，
 > 所以 hub 端大小写变了也不会崩。
 
 ## 3. contextTags 语义（判定全靠它）
 
-目前实际出现的标签全集：
+**Season 2 起 `contextTags` 是稀疏的**：只在「非默认」时出现（11330 条 killed 里只有 2476 条带 Headshot）。
+目前实际出现的标签全集（7 天实测）：
 
 | 标签 | 含义 |
 | --- | --- |
@@ -72,20 +132,22 @@ Content-Type: application/json
 | `Meta.Progression.Context.Player.KillContext.RoadKill` | 载具碾压 |
 | `Meta.Progression.Context.Player.KillContext.VehicleExplosion` | 载具爆炸 |
 | `Meta.Progression.Context.Player.KillContext.Falling` | 坠落 |
+| `Meta.Progression.Context.Player.KillContext.Ricochet` | 跳弹 |
+| `Meta.Progression.Context.Player.KillContext.Backblast` | 后喷 |
 | `Meta.PlayerKillFlag.Player.Local.Kill` | 记为击杀 |
 | `Meta.PlayerKillFlag.Player.Local.Death` | 记为死亡 |
-| `Meta.PlayerKillFlag.Player.Suicide` | 自杀 |
 
-**「过远击杀」标签**：距离判定不看 `distance` 数值，而是看 contextTags 里是否出现「过远」标签。
-匹配关键字见 `src/shared/config.ts` 的 `tooFarTagKeywords`，默认 `toofar / longshot`（忽略大小写、子串匹配）。
-Nightwatch 的标签名是 **`TooFar`** 和 **`LongShot`**（同等权重，各扣 50 分），例如
-`Meta.Progression.Context.Player.KillContext.TooFar`。
-当前线上数据里还没有出现过这类标签，所以 `too_far_kill` 规则暂时不生效。
+**已消失的标签**（旧格式有、新格式从不出现）：
 
-> 补充：Nightwatch **同时**会在事件里带一个 `distance` 数值字段（单位=厘米，6306 条样本里 5732 条有值，
-> 范围 0.58m ~ 6204m）。目前**不落库、不参与判定**，只保留在 `raw_events` 的原始 JSON 里。
-> 分布：0–150m 约 62%，300m 以上约 20%，500–700m 集中出现（载具/炮击）。如果将来 `TooFar` 标签一直不来，
-> 可以考虑改用 `distance` + 排除载具类（`kill_class`）来做判定。
+| 标签 | 旧含义 | 现在怎么判 |
+| --- | --- | --- |
+| `Meta.PlayerKillFlag.Player.Suicide` | 自杀 | 按「有 victim 没有 killer」判定（`toKill()`） |
+| `Meta.Progression.Context.Player.KillContext.TooFar` / `LongShot` | 过远击杀 | **改按 `distance` 数值判定**：步兵类（`kill_class=infantry`）且 distance ≥ `CONFIG.tooFarMinMeters`（默认 300m）即过远（`isTooFar()`）。载具/建筑排除（坦克炮本来射程远） |
+
+> `distance` 单位是**厘米**（实测：AK74M 5260 = 52.6m、坦克炮 67445 = 674m），
+> 落库前换算成米存 `kills.distance_m`（迁移 0009）。
+> 新格式上线后可以拿真实分布校准 `tooFarMinMeters`：
+> `SELECT kill_class, MIN(distance_m), AVG(distance_m), MAX(distance_m) FROM kills WHERE at >= '2026-10-16' GROUP BY kill_class`
 
 ## 4. 字段映射（raw → 内部 → D1）
 
@@ -93,18 +155,21 @@ Nightwatch 的标签名是 **`TooFar`** 和 **`LongShot`**（同等权重，各�
 | --- | --- | --- | --- |
 | `killerName` | `killer` | `killer` | |
 | `killerSteamId` | `killerSteamId` | `killer_steam_id` | |
+| `killerFaction` | `killerFaction` | `killer_faction` | **Season 2 直接给**，不再从 /players 补 |
 | `victimName` | `victim` | `victim` | |
 | `victimSteamId` | `victimSteamId` | `victim_steam_id` | |
+| `victimFaction` | `victimFaction` | `victim_faction` | 同上 |
+| `teamkill` | `teamkill` | （暂不落库，只在 raw 里） | 同阵营击杀；后续可做 TK 规则 |
 | `cause` | `weapon` / `cause` | `weapon` / `cause` | |
 | `mapName` | `map` | `map` | |
-| `matchId` | `matchId` | `match_id` | |
+| `matchId` | `matchId` | `match_id` | ⚠️ 同图多局共用；「哪一局」看 `flags.match_epoch` |
 | `eventTime` | `matchSeconds` | `match_seconds` | 比赛内秒数 |
 | `serverId`/`serverName`（外层） | `serverId`/`serverName` | `server_id`/`server_name` | 继承到每条事件 |
 | `contextTags` 含 Headshot | `headshot` | `headshot` | 0/1 |
-| `contextTags` 含 Suicide | `suicide` | `suicide` | 0/1 |
-| `contextTags` 含 `TooFar` / `LongShot` | `tooFar` | `too_far` | 0/1 |
+| （无 killer 字段） | `suicide` | `suicide` | 0/1；Season 2 自杀判定 |
+| ~~contextTags 含 TooFar/LongShot~~ → `distance` ≥ 300m 且步兵 | `tooFar` | `too_far` | 0/1；见 §3 |
 | `cause` 前缀 | `killClass` | `kill_class` | 见 §5 |
-| `distance` | ~~不再落库~~ | ~~`distance_m` 已删~~ | 只保留原始 JSON 在 `raw_events`（详见 §3 补充） |
+| `distance`（厘米） | `distanceM`（米） | `distance_m` | **Season 2 落库**（迁移 0009）；1cm = 0.01m |
 
 ## 5. 击杀分类（载具 vs 步兵）
 
@@ -160,9 +225,28 @@ Nightwatch 的标签名是 **`TooFar`** 和 **`LongShot`**（同等权重，各�
 - `body` 里的内容就是 §2 那个信封（`{serverId, serverName, events:[...]}`），原始 JSON 完整保留，后续字段理解错了也能从这重放。
 - `headers` 里的 `authorization` 是鉴权来源（见 §1）。
 
+### 7.1.1 raw_events 的清理（运维）
+
+raw_events / feed_events 都只进不出。线上库 137MB+，大部分是 raw_events。
+定期清老的（保留 30 天够排错用）：
+
+```powershell
+npx wrangler d1 execute wardogs-anticheat --remote --command="DELETE FROM raw_events WHERE datetime(at) < datetime('now','-30 days')"
+npx wrangler d1 execute wardogs-anticheat --remote --command="DELETE FROM feed_events WHERE datetime(at) < datetime('now','-30 days')"
+```
+
 ### 7.2 kills（归一化击杀）
 
-`id, at, match_id, match_seconds, server_id, server_name, map, killer, killer_steam_id, killer_faction, victim, victim_steam_id, victim_faction, weapon, cause, kill_class, too_far, headshot, hit_part, suicide, note, raw`
+`id, at, match_id, match_seconds, server_id, server_name, map, killer, killer_steam_id, killer_faction, victim, victim_steam_id, victim_faction, weapon, cause, kill_class, too_far, headshot, hit_part, suicide, note, raw, distance_m`
+
+### 7.2.1 feed_events（实时进出服事件，Season 2 新增）
+
+`id, at, type(player_joined/player_left/…), event_id, steam_id, player_name, match_id, players`
+
+- hook 落库（`ingest`），cron 消费（`join.ts` / `leave.ts` / `balance.ts`）；
+- `UNIQUE(type, event_id)`：Nightwatch 重发同一 POST 时直接丢掉；
+- 消费游标：`flags.feed_cursor_<type>`（纯数字 id，逐条 CAS 推进）；
+- 只进不出：表会一直涨。清理见下方「运维」。
 
 ### 7.3 players（玩家主表）
 
