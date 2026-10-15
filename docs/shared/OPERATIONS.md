@@ -70,7 +70,7 @@ npx wrangler d1 execute wardogs-anticheat --remote --command="SELECT key, value,
 | `region_level` | 人 | `'0'` = 关闭「等级过低」检查（真封禁） | ✅ **开关** |
 | `region_privacy` | 人 | `'0'` = 关闭「账号私密」检查（真封禁） | ✅ **开关** |
 | `region_noprofile` | 人 | `'0'` = 关闭「未创建资料页」检查（真封禁） | ✅ **开关** |
-| `region_vac` | 人 | `'1'` = 打开「VAC + 游戏封禁 合计 ≥2」踢出（**默认关**，只有 `'1'` 才开） | ✅ **开关** |
+| `region_vac` | 人 | `'1'` = 打开「VAC + 游戏封禁 合计 ≥3」踢出（**默认关**，只有 `'1'` 才开） | ✅ **开关** |
 | `reserved_grant` | 人 | `'0'` = 关闭暖服免排卡赠送/抽奖 | ✅ **开关** |
 | `warmup_tip` | 人 | `'0'` = 关闭暖服提示悄悄话 | ✅ **开关** |
 | `truck_notice` | 人 | `'0'` = 关闭卡车规则定时播报 | ✅ **开关** |
@@ -109,11 +109,11 @@ npx wrangler d1 execute wardogs-anticheat --remote --command="INSERT INTO flags(
 # 例：爆头率阈值从 60% 改成 70%，看会多命中多少人
 npx wrangler d1 execute wardogs-anticheat --remote --command="SELECT COUNT(*) AS total, SUM(CASE WHEN kills>=15 AND headshot_percent>=60 THEN 1 ELSE 0 END) AS hit_60, SUM(CASE WHEN kills>=15 AND headshot_percent>=70 THEN 1 ELSE 0 END) AS hit_70 FROM player_stats"
 
-# 例：VAC 检查（VAC+游戏封禁 合计 ≥2 踢出）会命中多少人
-npx wrangler d1 execute wardogs-anticheat --remote --command="SELECT COUNT(*) AS players, SUM(CASE WHEN COALESCE(vac_ban_count,0)+COALESCE(game_ban_count,0) >= 2 THEN 1 ELSE 0 END) AS hit_2plus FROM players"
+# 例：VAC 检查（VAC+游戏封禁 合计 ≥3 踢出）会命中多少人
+npx wrangler d1 execute wardogs-anticheat --remote --command="SELECT COUNT(*) AS players, SUM(CASE WHEN COALESCE(vac_ban_count,0)+COALESCE(game_ban_count,0) >= 3 THEN 1 ELSE 0 END) AS hit_3plus FROM players"
 ```
 
-> VAC 检查（`region_vac`）**不受满人限制**，在 Steam 风险检查那一轮里判定：合计 ≥2 → **直接踢出**
+> VAC 检查（`region_vac`）**不受满人限制**，在 Steam 风险检查那一轮里判定：合计 ≥3 → **直接踢出**
 > （临时、可重进）并复位该玩家状态；重进被再次看到就再踢。它已**不走业力**，所以没有「每局重置后重新扣分」的问题。
 
 ## 排错手册

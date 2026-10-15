@@ -3,7 +3,7 @@
 //   `region_level`     Steam 等级 <= steamLevelBanMax（默认 1，新号）→ **永久封禁**；
 //   `region_privacy`   账号整个私密（visibility=1）→ **永久封禁**；
 //   `region_noprofile` 从未创建资料页（profilestate=0）→ **永久封禁**；
-//   `region_vac`       VAC + 游戏封禁合计 >= steamBanMinBans（默认 2）→ **踢出**（kick，临时；默认关）。
+//   `region_vac`       VAC + 游戏封禁合计 >= steamBanMinBans（默认 3）→ **踢出**（kick，临时；默认关）。
 // 前四类是**真 ban**（`banPlayer` → POST /bans，写 NW bans 表）；VAC 只踢、不写 bans 表、也不扣业力。
 // 前四个开关默认**开**，`region_vac` 默认**关**（要时在后台面板手动打开）。
 // 查不到区域/等级/可见性/profilestate/封禁记录一律按「无风险」放过（不误伤）。

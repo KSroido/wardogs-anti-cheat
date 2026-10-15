@@ -23,7 +23,7 @@
 | `renameWindowMinutes` | `30` | 改名检测时间窗口（分钟） |
 | `renameCountThreshold` | `3` | 窗口内改名 ≥ 该值 → 扣 `renameAmount` |
 | `renameAmount` | `100` | 频繁改名扣分 |
-| `vacWhitelist` | 存 D1 `settings` | **VAC 白名单**：只豁免 **VAC 检查**（`region_vac`，VAC+游戏封禁合计 ≥2 的踢出）。与 `whitelist` / `steamWhitelist` 相互独立（后台面板改）。**赞助商（vipList/welcomeList）自动并入** |
+| `vacWhitelist` | 存 D1 `settings` | **VAC 白名单**：只豁免 **VAC 检查**（`region_vac`，VAC+游戏封禁合计 ≥3 的踢出）。与 `whitelist` / `steamWhitelist` 相互独立（后台面板改）。**赞助商（vipList/welcomeList）自动并入** |
 | `tooFarKillAmount` | `50` | 过远击杀扣分 |
 | `tooFarTagKeywords` | `["toofar","longshot"]` | 「过远击杀」标签关键字（Nightwatch 在 `contextTags` 里打标，忽略大小写） |
 | `headshotPercentThreshold` | `60` | 爆头率阈值 %（≥） |
@@ -167,7 +167,7 @@
 | `steamLevelBanMax` | `1` | Steam 等级 `<= 1`（0 级/1 级新号）→ 封禁。**查不到等级（`-1`）不处理**；设为负数关闭等级判定 | `region_level` |
 | `steamBanPrivateProfile` | `true` | `communityvisibilitystate === 1`（整个账号私密、资料不可见）→ 封禁 | `region_privacy` |
 | `steamBanNoProfile` | `true` | `profilestate === 0`（**从未创建 Steam 个人资料页**，常见于机器号/小号）→ 封禁。查不到（`-1`）不处理 | `region_noprofile` |
-| `steamBanMinBans` | `2` | **Steam 封禁记录合计** `NumberOfVACBans + NumberOfGameBans >= 2` → **踢出**（2 个 VAC / 2 个游戏封禁 / 1 VAC + 1 游戏封禁都算）。`0` 或 `1` 条不处理，`<=0` 关闭 | `region_vac` |
+| `steamBanMinBans` | `3` | **Steam 封禁记录合计** `NumberOfVACBans + NumberOfGameBans >= 3` → **踢出**（3 个 VAC / 3 个游戏封禁 / 2 VAC + 1 游戏封禁都算）。不足 3 条不处理，`<=0` 关闭 | `region_vac` |
 | `vacWhitelist` | 存 D1 `settings` | **只豁免 VAC 这一类**（后台面板改）。**赞助商自动并入** | `region_vac` |
 | `steamWhitelist` | 存 D1 `settings` | Steam 风险**专用**白名单：五类**全部豁免**（不查 Steam、不处理，并把 `region_allow` 复位为 1）。命中者若**此前已被封**会被自动回溯解封（后台面板改） | — |
 | `steamWhitelistUnbanEnabled` | `true` | 白名单**回溯解封**：cron 每分钟把 `steamWhitelist` 里已被 `regionban` 封过的自动 `DELETE /bans/{steamId}`（幂等，标记 `reverted` 后不再重复） | — |
@@ -284,9 +284,9 @@ headshotPercentThreshold: 70,
 welcomeList: ["76561198242579804", "76561198144091246", "76561198995860944", "新steamId"],
 ```
 
-**改 VAC 踢出门槛（合计 ≥2 → ≥3）**
+**改 VAC 踢出门槛（合计 ≥3 → ≥4）**
 ```ts
-steamBanMinBans: 3,
+steamBanMinBans: 4,
 ```
 
 **改进服私聊的间隔（15s → 5s）**

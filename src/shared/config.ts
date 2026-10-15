@@ -221,10 +221,10 @@ export const CONFIG = {
   steamBanNoProfile: true,
   /**
    * Steam 封禁记录**合计**阈值：`NumberOfVACBans + NumberOfGameBans >= 该值` → **踢出**（开关 `region_vac`）。
-   * 默认 2 = 2 个 VAC、或 2 个游戏封禁、或 1 VAC + 1 游戏封禁。`<=0` 关闭。
-   * 0 或 1 条封禁一律不处理（不踢，也**不扣业力** —— VAC 已从业力规则里移出）。
+   * 默认 3 = 3 个 VAC、或 2 VAC + 1 游戏封禁、或 3 个游戏封禁……。`<=0` 关闭。
+   * 不足该条数一律不处理（不踢，也**不扣业力** —— VAC 已从业力规则里移出）。
    */
-  steamBanMinBans: 2,
+  steamBanMinBans: 3,
   /** `region_vac`（Steam 封禁记录合计 >= steamBanMinBans）命中时的**踢出**理由 */
   vacKickReason: "检测到steam封禁记录（VAC/游戏封禁）为了局内其他玩家体验已自动踢出",
 

@@ -12,8 +12,8 @@ import { json } from "../shared/util";
 
 export const LIST_META: { key: db.SettingKey; label: string; hint: string }[] = [
   { key: "whitelist", label: "业力白名单（Kinja）", hint: "初始业力 150 + 自动平衡跳过；规则照常判定" },
-  { key: "vacWhitelist", label: "VAC 白名单", hint: "只豁免 VAC 检查（VAC + 游戏封禁 合计 ≥2 的踢出）" },
-  { key: "steamWhitelist", label: "Steam 风险白名单", hint: "豁免全部 Steam 风险检查（区域/等级/私密/VAC）+ 自动回溯解封" },
+  { key: "vacWhitelist", label: "VAC 白名单", hint: "只豁免 VAC 检查（VAC + 游戏封禁 合计 ≥3 的踢出）" },
+  { key: "steamWhitelist", label: "Steam 风险白名单", hint: "豁免全部 Steam 风险检查（区域/等级/私密/无资料页/VAC）+ 自动回溯解封" },
   { key: "vipList", label: "VIP", hint: "不发进服私聊规则，只发全服欢迎广播" },
   { key: "welcomeList", label: "赞助商（欢迎广播）", hint: "进服/新局时全服欢迎" },
   { key: "adminLeaveWatch", label: "管理下线监测名单", hint: "这些人的 leave 事件会全服播报" },
@@ -25,7 +25,7 @@ export const SWITCH_FLAGS: { key: string; label: string; defaultOff?: boolean }[
   { key: "region_level", label: "Steam 风险：等级过低（真封禁）" },
   { key: "region_privacy", label: "Steam 风险：账号私密（真封禁）" },
   { key: "region_noprofile", label: "Steam 风险：未创建资料页（真封禁）" },
-  { key: "region_vac", label: "Steam 风险：VAC+游戏封禁 合计≥2（踢出）", defaultOff: true },
+  { key: "region_vac", label: "Steam 风险：VAC+游戏封禁 合计≥3（踢出）", defaultOff: true },
   { key: "auto_balance", label: "自动平衡" },
   { key: "reserved_grant", label: "暖服免排卡赠送/抽奖" },
   { key: "warmup_tip", label: "暖服提示悄悄话" },

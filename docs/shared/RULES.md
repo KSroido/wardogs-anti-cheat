@@ -26,14 +26,14 @@
 
 原来的 `vac_history` 规则（`(NumberOfVACBans + NumberOfGameBans) × 50`）**已删除**。VAC / 游戏封禁改由 **Steam 风险检查**（cron `src/cron/region.ts`，**不受满人限制**）处理：
 
-- `NumberOfVACBans + NumberOfGameBans` **0 或 1** → 不处理（**不踢、也不扣业力**）；
-- **≥ `CONFIG.steamBanMinBans`（默认 2）** → **直接踢出**（`kickPlayer`，临时、可重进、不写 bans 表）。
-  2 个 VAC / 2 个游戏封禁 / **1 VAC + 1 游戏封禁** 都算；
+- `NumberOfVACBans + NumberOfGameBans` **不足 `steamBanMinBans`（默认 3）** → 不处理（**不踢、也不扣业力**）；
+- **≥ `CONFIG.steamBanMinBans`（默认 3）** → **直接踢出**（`kickPlayer`，临时、可重进、不写 bans 表）。
+  3 个 VAC / 3 个游戏封禁 / **2 VAC + 1 游戏封禁** 都算；
 - 由独立开关 `region_vac`（D1 flag，**默认关**）控制，要时在后台面板打开；
-- **VAC 白名单**（D1 `settings.vacWhitelist`）只豁免这一条（赞助商自动并入）；`steamWhitelist` 则豁免**全部** Steam 风险检查（区域/等级/私密/VAC）。
+- **VAC 白名单**（D1 `settings.vacWhitelist`）只豁免这一条（赞助商自动并入）；`steamWhitelist` 则豁免**全部** Steam 风险检查（区域/等级/私密/无资料页/VAC）。
 
 > 注：`players.vac_ban_count` / `players.game_ban_count` 仍由 hook 记录（展示用），但**不再产生业力事件**。
-> 详见 [CONFIG.md §8](CONFIG.md#8-steam-账户风险区域--等级--私密--vac-封禁记录regionts)。
+> 详见 [CONFIG.md §8](CONFIG.md#8-steam-账户风险区域--等级--私密--无资料页--vac-封禁记录regionts)。
 
 ## Rule 接口
 

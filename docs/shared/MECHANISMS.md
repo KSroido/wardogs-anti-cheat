@@ -154,7 +154,7 @@ else {
 - 载具类名不算：`cause` 以 `vehicle.` / `id.vehicle.` 开头直接排除（防 `MineLayer` 之类的载具被误判）。
 - 已知 tag：`atmine`=ATMine 地雷、`sr_04`=AMR 50、`mmgl`=MGL-40 榴弹发射器（`Launcher_04` 是 9K333 Verba，别混）。
 
-## Steam 账户风险（区域 / 等级 / 私密 / VAC 封禁记录）
+## Steam 账户风险（区域 / 等级 / 私密 / 无资料页 / VAC 封禁记录）
 
 每分钟对在线玩家用 Steam 查五类风险（区域/可见性/`profilestate` 走 `GetPlayerSummaries`，等级走 `GetSteamLevel`，VAC/游戏封禁走 `GetPlayerBans`；均按 `regionCacheTtlMs` 缓存 6h）。**不在 `steamWhitelist`**、且对应**独立开关**（`region_country` / `region_level` / `region_privacy` / `region_noprofile` / `region_vac`，前四个默认开、`region_vac` 默认关）打开、且命中：
 
@@ -162,7 +162,7 @@ else {
 - **等级** `<= steamLevelBanMax`（默认 1，即 0 级/1 级新号）→ **真封禁**（`steamLevelCheckMaxPerRun` 限流，冷启动分轮次查）；
 - **账号整个私密**（`communityvisibilitystate === 1`，`steamBanPrivateProfile` / `region_privacy`）→ **真封禁**；
 - **从未创建个人资料页**（`profilestate === 0`，`steamBanNoProfile` / `region_noprofile`）→ **真封禁**；
-- **Steam 封禁记录合计** `NumberOfVACBans + NumberOfGameBans >= steamBanMinBans`（默认 2，含 1 VAC + 1 游戏封禁）→ **踢出**（`kickPlayer`，临时、可重进、不写 bans 表、不扣业力）；`vacWhitelist` 豁免这一条；
+- **Steam 封禁记录合计** `NumberOfVACBans + NumberOfGameBans >= steamBanMinBans`（默认 3，如 2 VAC + 1 游戏封禁）→ **踢出**（`kickPlayer`，临时、可重进、不写 bans 表、不扣业力）；`vacWhitelist` 豁免这一条；
 - **查不到即放过**：没挂区域 / 等级查不到（`-1`）/ 可见性未知（`0`）/ `profilestate` 查不到（`-1`）/ 封禁记录查不到 → 一律按无风险处理，保持默认 `region_allow=1`；
 - **按开关省请求**：`region_country`/`region_level`/`region_privacy`/`region_noprofile` 全关时不查 `GetPlayerSummaries` / `GetSteamLevel`；`region_vac` 关时不查 `GetPlayerBans`；
 - `steamWhitelist` 里的 steamid **豁免全部五类**：不查 Steam、不处理，并复位 `region_allow=1`；
