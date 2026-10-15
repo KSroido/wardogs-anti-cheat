@@ -97,6 +97,18 @@ export interface MatchCashSample {
   at: string;
 }
 
+/**
+ * 对局内**阵营总金钱**时间序列的一个点（每分钟每阵营一条，`/cash` 的 CASH THIS MATCH 图用）。
+ *
+ * `cash` = 这一刻**当前在场**该阵营所有玩家 `cash` 之和（会随进出服波动，NW 面板同款算法）；
+ * `players` = 这一刻该阵营被采样到的人数。
+ */
+export interface MatchCashSeriesPoint {
+  faction: string;
+  cash: number;
+  players: number;
+}
+
 // 判定规则使用的玩家上下文
 export interface PlayerContext {
   steamId: string;

@@ -199,3 +199,12 @@ Nightwatch 的标签名是 **`TooFar`** 和 **`LongShot`**（同等权重，各�
   —— **幂等**（取最大值），`first_seen` 只在插入时写、之后不覆盖。
 - `samples` = 被采样到的次数；**人离场后不再增长**（页面据此标「提前退出」，但成绩照算）。
 - `match_id` 同 `kills.match_id`（都来自 NW 的 `matchId`），可跨表对齐。
+
+### 7.9 match_cash_series（对局内「阵营总金钱」时间序列，`/cash` 的 CASH THIS MATCH 图）
+
+`match_id, at, faction, cash, players`，主键 `(match_id, at, faction)`
+
+- 每分钟每阵营一条：`cash` = 这一刻**当前在场**该阵营所有玩家的 `cash` 之和（`players` = 该阵营此刻的人数）。
+  **算法和 Nightwatch 面板自己一样**（按阵营求和），所以 `cash` 会随玩家进出服上下波动 —— 正常现象。
+- 页面上的 `Total` 线 = 三个阵营之和（**不是**全服所有人之和：没有阵营名的玩家不计入，和 NW 的 Total 口径一致）。
+- 同一 `(match_id, at, faction)` 重复写就覆盖（同一分钟重跑幂等）。

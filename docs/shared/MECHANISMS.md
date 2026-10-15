@@ -197,6 +197,9 @@ else {
 - 换局自检：`factionScores` 之和从 >0 变 0 = 记分板清空 = 新一局；若此时 `flags.current_match` 没变，
   说明 hook 没收到新局的击杀转发，写一条 `worker_errors`（`source='cash'`）提醒，**不阻塞采样**。
 - 运行时开关 `cash_track`（D1 flag，**默认开**，`'0'` 关闭）。表结构见 `migrations/0008_match_cash.sql`。
+- **同时存一份阵营时间序列**（`match_cash_series`，每分钟每阵营一条）：把这一刻**当前在场**的玩家按阵营
+  求和 → `/cash` 每局那张「CASH THIS MATCH」图（Total = 三队之和，和 NW 面板口径一致）。
+  曲线会随进出服波动（人走了总额会掉），这是 NW 同款算法，不是 bug。
 - **失败不影响主流程**：整轮采样包在 `try` 里，D1 写失败也只记一条 `worker_errors`（`source='cash'`），
   不会打断同一分钟的暖服发卡 / 卡车播报 / 饭点提醒（统计不是关键路径）。
 

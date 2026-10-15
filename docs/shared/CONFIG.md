@@ -281,11 +281,13 @@
 | `cash_track`（D1 flag） | **默认开** | `'0'` 关闭采样（`/cash` 不再更新，历史保留）。**没有任何编译期开关** |
 | `CASH_ROWS_PER_STMT`（`db.ts`） | `9` | upsert 时每条 SQL 塞几行（**D1 单语句绑定参数上限实测约 100**；9 行 × 10 参数 = 90。调大会 `too many SQL variables`） |
 | 采样频率 | 每 1 分钟 | 复用 cron 已有的 `/players` 请求，**不额外打 NW 接口** |
-| 表 | `match_cash` | 主键 `(match_id, steam_id)`；`cash = MAX(旧值, 新值)` 幂等聚合 |
+| 表 | `match_cash` | 逐人：主键 `(match_id, steam_id)`；`cash = MAX(旧值, 新值)` 幂等聚合 |
+| 表 | `match_cash_series` | 每队：主键 `(match_id, at, faction)`，每分钟每阵营一条（当前在场求和）→ 页面那张 CASH THIS MATCH 图 |
 
 > `cash` = NW `/players` 的字段 = **本局赚到的钱**（局内入账，不是存款/余额），局内递增、换局归零
 > → 每人每局取**最大值**。**中途退出的人不丢**（增量 upsert，最后一份样本留着，成绩照算）。
-> 评奖按 `?match=<matchId>` 筛一局即可，不受时间窗口限制。
+> 页面按对局分块：每块一张「CASH THIS MATCH」图（三队 + 合计的曲线）+ 逐人榜；每局标了开始/结束时间
+> 和「第 N 局」（按时间从早到晚编号），方便人工核对是哪一场。
 
 ## 15. 常用改动示例
 

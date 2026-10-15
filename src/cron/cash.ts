@@ -18,7 +18,7 @@
 //   这样出榜时可以直接和 `kills.match_id` 对上、按 `matchId` 筛对局。
 
 import * as db from "../shared/db";
-import type { Env, MatchCashSample } from "../shared/types";
+import type { Env, MatchCashSample, MatchCashSeriesPoint } from "../shared/types";
 import { nowIso, type PlayerInfo } from "../shared/util";
 
 /** 开关（D1 flag）：`"0"` 关闭（默认开） */
@@ -74,6 +74,20 @@ async function cashPollInner(
     });
   }
   if (rows.length) await db.upsertMatchCash(env.DB, rows);
+
+  // 同一份数据再按阵营汇总一次，存成时间序列 → `/cash` 那张「CASH THIS MATCH」图
+  // （三队各自的总额 + 三队合计；算法和 NW 面板自己一样：按当前在场的人求和）。
+  // 没有阵营名的（空串）不计入 —— NW 的 Total 也是「三个队相加」，不是「全服相加」。
+  const byFaction = new Map<string, MatchCashSeriesPoint>();
+  for (const p of list) {
+    const f = (p.faction || "").trim();
+    if (!f) continue;
+    const cur = byFaction.get(f) ?? { faction: f, cash: 0, players: 0 };
+    cur.cash += p.cash;
+    cur.players += 1;
+    byFaction.set(f, cur);
+  }
+  if (byFaction.size) await db.insertCashSeries(env.DB, matchId, at, [...byFaction.values()]);
 }
 
 /**

@@ -1,7 +1,7 @@
 // D1 数据访问层（所有 SQL 集中在这里）
 
 import { CONFIG } from "./config";
-import type { KillEvent, MatchCashSample, PlayerRow, RuleHit, StatsRow } from "./types";
+import type { KillEvent, MatchCashSample, MatchCashSeriesPoint, PlayerRow, RuleHit, StatsRow } from "./types";
 import { nowIso } from "./util";
 
 /**
@@ -782,13 +782,93 @@ export async function listCashMatches(d1: D1Database, limit = 50): Promise<unkno
 export async function listMatchCash(d1: D1Database, matchId: string, limit = 200): Promise<unknown[]> {
   const r = await d1
     .prepare(
-      `SELECT steam_id, name, faction, cash, samples, first_seen, last_seen
+      `SELECT match_id, map, steam_id, name, faction, cash, samples, first_seen, last_seen
        FROM match_cash
        WHERE match_id = ?
        ORDER BY cash DESC
        LIMIT ?`
     )
     .bind(matchId, limit)
+    .all();
+  return r.results ?? [];
+}
+
+/**
+ * **所有对局的所有人**（给 `/cash` 页面用：一张表、前端自己筛某一局/排序）。
+ * 每行带 `match_id` / `map`，所以「哪一局」这一列由页面直接展示。
+ */
+export async function listAllMatchCash(d1: D1Database, limit = 5000): Promise<unknown[]> {
+  const r = await d1
+    .prepare(
+      `SELECT match_id, map, steam_id, name, faction, cash, samples, first_seen, last_seen
+       FROM match_cash
+       ORDER BY cash DESC
+       LIMIT ?`
+    )
+    .bind(limit)
+    .all();
+  return r.results ?? [];
+}
+
+/**
+ * 写入「阵营总金钱」时间序列的一个采样点（同一 `(match_id, at, faction)` 重复写就覆盖）。
+ *
+ * 参数很少（一个对局最多 3~4 个阵营 × 5 个参数），所以不用分块；但仍然走一条语句 + `batch` 语义。
+ */
+export async function insertCashSeries(
+  d1: D1Database,
+  matchId: string,
+  at: string,
+  points: MatchCashSeriesPoint[]
+): Promise<void> {
+  if (!matchId || !points.length) return;
+  const values = points.map(() => "(?,?,?,?,?)").join(",");
+  const params = points.flatMap((p) => [matchId, at, p.faction, p.cash, p.players]);
+  await d1
+    .prepare(
+      `INSERT INTO match_cash_series (match_id, at, faction, cash, players)
+       VALUES ${values}
+       ON CONFLICT(match_id, at, faction) DO UPDATE SET cash = excluded.cash, players = excluded.players`
+    )
+    .bind(...params)
+    .run();
+}
+
+/**
+ * 取若干对局的阵营金钱曲线（按时间正序），给 `/cash` 画图用。
+ * `matchIds` 会按 `SQL_IN_CHUNK - 1` 截断（占位符 + `LIMIT` 的 1 个参数不能超上限）。
+ */
+export async function listCashSeries(d1: D1Database, matchIds: string[], limit = 8000): Promise<unknown[]> {
+  const ids = matchIds.filter(Boolean).slice(0, SQL_IN_CHUNK - 1);
+  if (!ids.length) return [];
+  const ph = ids.map(() => "?").join(",");
+  const r = await d1
+    .prepare(
+      `SELECT match_id, at, faction, cash, players
+       FROM match_cash_series
+       WHERE match_id IN (${ph})
+       ORDER BY at ASC
+       LIMIT ?`
+    )
+    .bind(...ids, limit)
+    .all();
+  return r.results ?? [];
+}
+
+/** 取若干对局的逐人入账（给 `/cash` 的「全部对局」视图：只拉最近几局，够看就行） */
+export async function listMatchCashForMatches(d1: D1Database, matchIds: string[], limit = 5000): Promise<unknown[]> {
+  const ids = matchIds.filter(Boolean).slice(0, SQL_IN_CHUNK - 1);
+  if (!ids.length) return [];
+  const ph = ids.map(() => "?").join(",");
+  const r = await d1
+    .prepare(
+      `SELECT match_id, map, steam_id, name, faction, cash, samples, first_seen, last_seen
+       FROM match_cash
+       WHERE match_id IN (${ph})
+       ORDER BY cash DESC
+       LIMIT ?`
+    )
+    .bind(...ids, limit)
     .all();
   return r.results ?? [];
 }
