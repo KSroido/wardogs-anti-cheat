@@ -18,7 +18,7 @@
 | --- | --- | --- | --- | --- |
 | `wardogs-anticheat`（hook） | `src/hook/index.ts` / `wrangler.jsonc` | **接收 Nightwatch 击杀转发**：归一化 → 落库 → 业力判定 → 封禁/公告；另有 GET 后台查询接口 | NW 主动 POST 到 `https://wardogs.ksroido.art` | [docs/hook/](docs/hook/README.md) |
 | `wardogs-anticheat-cron` | `src/cron/cron.ts` / `wrangler.cron.jsonc` | **每分钟轮询**：改名检测 / 进服私聊 / 赞助商广播 / 自动平衡 / Steam 风险检查 / 暖服奖励 / 卡车播报 / 饭点提醒 | cron `*/1 * * * *` | [docs/cron/](docs/cron/README.md) |
-| `wardogs-anticheat-friends` | `src/friends/index.ts` / `wrangler.friends.jsonc` | **后台工具**：`/friends` 部队好友排查 + `/dashboard` 后台面板（白名单增删改查 + 开关） | Route `wardogs.ksroido.art/friends*` + `/dashboard*` | [docs/friends/](docs/friends/README.md) |
+| `wardogs-anticheat-friends` | `src/friends/index.ts` / `wrangler.friends.jsonc` | **后台工具**：`/friends` 部队好友排查 + `/dashboard` 后台面板（白名单增删改查 + 开关）+ `/cash` 对局赚钱榜 | Route `wardogs.ksroido.art/friends*` + `/dashboard*` + `/cash*` | [docs/friends/](docs/friends/README.md) |
 | `wardogs-anticheat-switch` | `src/switch/index.ts` / `wrangler.switch.jsonc` | **换边守卫**：检测玩家自己换边 → 自动换回并私聊「禁止换边」（由主 cron 经 service binding 每分钟驱动） | 主 cron `env.SWITCH.fetch()` | [docs/switch/](docs/switch/README.md) |
 
 **为什么拆开**：转发必须「来一条立刻处理、绝不能丢」，不能被耗时的定时任务或慢查询拖慢；而定时任务满人时子请求多（几百次）、`/friends` 一次要逐个查几十个 Steam 好友列表、换边守卫要保证每分钟稳定跑——混在一个 Worker 里会互相抢配额、被拖慢。详见 [docs/cron/README.md](docs/cron/README.md#为什么拆成两个-worker)。
@@ -61,6 +61,7 @@ src/
   join.ts       进服处理（私聊须知 + 赞助商广播 + 暖服提示）
   balance.ts    自动平衡（[clan tag] 归队 + 超编再平衡）
   region.ts     Steam 账户风险（区域/等级/私密/无资料页 → 永久封禁；封禁记录≥3 → 踢出；白名单回溯解封）
+  cash.ts       对局赚钱统计（每分钟采样 NW /players 的 cash = 本局入账，落 D1 match_cash）
   reserved.ts   暖服奖励（免排卡 + 每日抽奖）
   notice.ts     定时全服播报（卡车规则，原子抢锁）
   welcome.ts    新对局欢迎在线赞助商
@@ -93,9 +94,9 @@ docs/           全部文档 → docs/README.md
 
 **VAC / 游戏封禁**（2026-10-15 改造：**已从业力规则里移出**）：
 
-- `NumberOfVACBans + NumberOfGameBans` **0 或 1** → 不处理（不扣业力、不踢）；
-- **≥ 2** → 由 Steam 风险检查（cron `region.ts`、**不受满人限制**）**直接踢出**（临时、可重进），
-  独立开关 `region_vac`（**默认关**，要时在后台面板打开）。
+- `NumberOfVACBans + NumberOfGameBans` **≤ 2** → 不处理（不扣业力、不踢）；
+- **≥ 3** → 由 Steam 风险检查（cron `region.ts`、**不受满人限制**）**直接踢出**（临时、可重进），
+  独立开关 `region_vac`（**默认关**，要时在后台面板打开）；门槛见 `config.steamBanMinBans`。
 
 两个数字都来自同一个 Steam 接口 `ISteamUser/GetPlayerBans`（`NumberOfVACBans` 是 VAC 封禁，
 `NumberOfGameBans` 是游戏自己的封禁如 CS Overwatch），落库到 `players.vac_ban_count` / `players.game_ban_count`（展示用）。
@@ -121,6 +122,7 @@ docs/           全部文档 → docs/README.md
 | `GET /karma` | 业力扣分审计 |
 | `GET /friends` | **部队好友排查页面**（HTML）：输入部队 tag，列出「本队成员的好友里，当前在本局、但没有该 tag」的玩家（共同好友越多越可疑）。鉴权支持 `?token=<ADMIN_TOKEN>` |
 | `GET /dashboard` | **后台面板**（HTML）：白名单增删改查 + 功能开关（存 D1）。**必须** `?token=<ADMIN_TOKEN>` |
+| `GET /cash` | **对局赚钱榜**（HTML）：每局逐人「本局入账」（读 D1 `match_cash`），可按 `?match=<matchId>` 筛一局；JSON 在 `/cash/api`。鉴权同 `/friends` |
 | `GET /diagnose` | 诊断：NW 面板 bans 表 vs 我们已执行封禁对账 + ban-sync 四开关（需 `FORWARD_TOKEN`） |
 
 > 路径末尾的 `/` 会被去掉；`GET /` 之外的所有 GET 接口配了 `ADMIN_TOKEN` 时需带 `Authorization: Bearer <ADMIN_TOKEN>`（`/friends` 也可用 `?token=`，`/diagnose` 用的是 `FORWARD_TOKEN`）。

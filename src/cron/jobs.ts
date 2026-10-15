@@ -4,8 +4,16 @@ import { CONFIG } from "../shared/config";
 import * as db from "../shared/db";
 import { getPlayers, getStatus } from "../shared/rcon";
 import type { Env } from "../shared/types";
-import { extractPlayerCount, extractPlayerList, hasPlayersArray, nowIso } from "../shared/util";
+import {
+  extractMapName,
+  extractPlayerCount,
+  extractPlayerList,
+  extractScoreTotal,
+  hasPlayersArray,
+  nowIso
+} from "../shared/util";
 import { balancePoll } from "./balance";
+import { cashPoll } from "./cash";
 import { joinPoll } from "./join";
 import { leavePoll } from "./leave";
 import { mealNotice, truckNotice } from "./notice";
@@ -51,6 +59,20 @@ export async function runMinuteJob(env: Env, ctx?: ExecutionContext): Promise<vo
 
   // 3.56) 白名单回溯解封（steamWhitelist 里被封过的自动解封）——不依赖 list，照常
   await steamWhitelistUnban(env);
+
+  // 3.57) 对局赚钱统计（每局每人「本局入账」的最大值）——依赖 list，拿不到就跳过。
+  //       对局 id 取 `flags.current_match`（hook 收击杀时写的 NW matchId），
+  //       这样出榜能按 matchId 筛，并和 `kills.match_id` 对得上。
+  if (list) {
+    const matchId = (await db.getFlag(env.DB, "current_match")) || "";
+    await cashPoll(
+      env,
+      list,
+      matchId,
+      status.ok ? extractMapName(status.data) : "",
+      status.ok ? extractScoreTotal(status.data) : null
+    );
+  }
 
   // 3.6) 暖服奖励：人数跨越阈值判定 + 更新「上一轮人数」游标——依赖 list，拿不到就跳过
   if (list) await dailyReservedSlots(env, list);

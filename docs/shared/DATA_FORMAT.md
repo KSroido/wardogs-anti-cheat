@@ -187,3 +187,15 @@ Nightwatch 的标签名是 **`TooFar`** 和 **`LongShot`**（同等权重，各�
 ### 7.7 actions（踢出/封禁队列）
 
 `id, at, steam_id, name, action, reason, status(pending/…), executed_at`
+
+### 7.8 match_cash（对局赚钱统计，`/cash` 页面）
+
+`match_id, steam_id, name, faction, map, cash, samples, first_seen, last_seen, updated_at`，主键 `(match_id, steam_id)`
+
+- 来源：Nightwatch `/api/servers/{id}/players` 的 `cash` 字段 —— **本局赚到的钱**（局内入账，
+  **不是**存款/余额），局内单调递增、换局归零。
+- 写库：cron 每分钟一次（`cashPoll`，开关 `cash_track` 默认开），
+  `ON CONFLICT(match_id, steam_id) DO UPDATE SET cash = MAX(match_cash.cash, excluded.cash), samples = samples + 1`
+  —— **幂等**（取最大值），`first_seen` 只在插入时写、之后不覆盖。
+- `samples` = 被采样到的次数；**人离场后不再增长**（页面据此标「提前退出」，但成绩照算）。
+- `match_id` 同 `kills.match_id`（都来自 NW 的 `matchId`），可跨表对齐。

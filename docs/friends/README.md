@@ -1,22 +1,23 @@
-# Worker 3：后台工具 Worker（friends + dashboard）
+# Worker 3：后台工具 Worker（friends + dashboard + cash）
 
 | 项 | 值 |
 | --- | --- |
 | Worker 名 | `wardogs-anticheat-friends` |
 | 入口 | [`src/friends/index.ts`](../../src/friends/index.ts) |
-| 页面逻辑 | [`src/friends/page.ts`](../../src/friends/page.ts)（好友排查）、[`src/friends/dashboard.ts`](../../src/friends/dashboard.ts)（后台面板） |
+| 页面逻辑 | [`src/friends/page.ts`](../../src/friends/page.ts)（好友排查）、[`src/friends/dashboard.ts`](../../src/friends/dashboard.ts)（后台面板）、[`src/friends/cash.ts`](../../src/friends/cash.ts)（对局赚钱榜） |
 | 配置 | [`wrangler.friends.jsonc`](../../wrangler.friends.jsonc) |
-| 路由 | Route `wardogs.ksroido.art/friends*` + `wardogs.ksroido.art/dashboard*`（比 hook 的 Custom Domain 更具体，命中本 Worker） |
+| 路由 | Route `wardogs.ksroido.art/friends*` + `wardogs.ksroido.art/dashboard*` + `wardogs.ksroido.art/cash*`（比 hook 的 Custom Domain 更具体，命中本 Worker） |
 | 触发方式 | **只有 HTTP**，没有 cron |
 | D1 | `wardogs-anticheat`（四个 Worker 共用） |
 | 部署 | `npm run deploy:friends` → `wrangler deploy --config wrangler.friends.jsonc`（CI 自动） |
 
-## 两个页面
+## 三个页面
 
 | 页面 | 路径 | 鉴权 | 作用 |
 | --- | --- | --- | --- |
 | 部队好友排查 | `https://wardogs.ksroido.art/friends` | `ADMIN_TOKEN`（**可选**，未配则开放） | 输入部队 tag → 查成员好友里「在局但非本队 tag」的玩家 |
 | **后台面板** | `https://wardogs.ksroido.art/dashboard` | **必须** `ADMIN_TOKEN`（能改 D1） | 白名单增删改查 + 功能开关（存 D1 `settings`/`flags`） |
+| 对局赚钱榜 | `https://wardogs.ksroido.art/cash` | `ADMIN_TOKEN`（**可选**，同 `/friends`） | 每局逐人「本局入账」排名（读 D1 `match_cash`），可按 `matchId` 筛 |
 
 > ⚠️ **白名单已迁到 D1**（`settings` 表）：`whitelist` / `vacWhitelist` / `steamWhitelist` / `vipList` / `welcomeList` / `adminLeaveWatch` / `steamBlockedCodes` 不再写在 `config.ts`，改由后台面板增删，约 1 分钟内在跑的功能生效。
 > 🎁 **赞助商 + 有效预留位默认豁免所有检测**：`vipList` + `welcomeList` 里的人，以及**当前有有效预留位**（`expiresAtUtc` 为空=永久 或 未过期）的人，判定时自动并入 `whitelist` / `vacWhitelist` / `steamWhitelist`（`db.getExemptList`，**运行时并集、不复制数据**）。
@@ -31,7 +32,7 @@
 拆开后互不抢配额，它也保持单一职责。
 
 > **路由优先级**：hook Worker 挂的是 Custom Domain（整个 `wardogs.ksroido.art`）；本 Worker 挂的是**更具体的 Route**
-> `wardogs.ksroido.art/friends*` 和 `wardogs.ksroido.art/dashboard*`。Cloudflare 按「更具体的 Route 优先」把这两条命中本 Worker，其余走 hook。
+> `wardogs.ksroido.art/friends*`、`wardogs.ksroido.art/dashboard*` 和 `wardogs.ksroido.art/cash*`。Cloudflare 按「更具体的 Route 优先」把这三条命中本 Worker，其余走 hook。
 
 ## 功能
 
@@ -65,13 +66,27 @@
 | `/dashboard/api/switches/<key>` | POST | 同上 | body `{ value: "0"|"1" }` → 写 `flags` |
 
 - 名单 key：`whitelist` / `vacWhitelist` / `steamWhitelist` / `vipList` / `welcomeList` / `adminLeaveWatch` / `steamBlockedCodes` / `bannedWeapons`（禁止武器名单，渲染在页面**最下面的输入框**）。
-- 开关 key：`region_country` / `region_level` / `region_privacy` / `region_noprofile` / `region_vac`（VAC 检查，默认关）/ `auto_balance` / `reserved_grant` / `warmup_tip` / `truck_notice` / `meal_notice` / `admin_leave` / `switch_guard` / `weapon_ban`（禁止武器规则总开关）。
+- 开关 key：`region_country` / `region_level` / `region_privacy` / `region_noprofile` / `region_vac`（VAC 检查，默认关）/ `cash_track`（对局赚钱统计，默认开）/ `auto_balance` / `reserved_grant` / `warmup_tip` / `truck_notice` / `meal_notice` / `admin_leave` / `switch_guard` / `weapon_ban`（禁止武器规则总开关）。
 - `bannedWeapons`：`cause` 关键字列表（一行一个/空格分隔）。命中即踢出使用者；**留空 = 回退到 `config.ts` 的 `mineBanKeywords` 默认值**。已知 tag：`atmine`=地雷、`sr_04`=AMR 50、`mmgl`=MGL-40。
 - **改动约 1 分钟内生效**（各 Worker 每次请求/每轮 cron 开头读一次 D1）。
 - `/dashboard` **强制要求 ADMIN_TOKEN**（能改生产行为）；没配 → 一律 401。
 
-### 配 ADMIN_TOKEN
+## 对局赚钱榜（`/cash`）
 
+读 D1 `match_cash` 表（**cron 每分钟采样**，见 [../cron/README.md](../cron/README.md) 的 3.57）。
+
+| 路由 | 方法 | 鉴权 | 说明 |
+| --- | --- | --- | --- |
+| `/cash` | GET | `ADMIN_TOKEN`（**可选**，同 `/friends`） | 页面：近期对局 + 某一局的逐人入账榜；支持 `?match=<matchId>` 直接定位（可分享给合作方） |
+| `/cash/api` | GET | 同上 | `{ matches: [...] }`（每局：人数 / 榜首入账 / 起止时间） |
+| `/cash/api?match=<matchId>` | GET | 同上 | `{ match, rows: [...] }`（该局逐人：`cash` / `samples` / `first_seen` / `last_seen`） |
+
+- `cash` = Nightwatch `/players` 的字段，**本局赚到的钱**（局内入账，**不是**存款/余额），局内单调递增、换局归零
+  → 每局每人取**最大值**（见 `migrations/0008_match_cash.sql` 的注释）。
+- **中途退出的人不会丢**：增量采样，人走后他最后一份样本仍在库里；`samples` 不再增长 = 已离场，页面会标「提前退出」，**成绩照算**。
+- 为「每局赚钱最多的玩家」这类活动准备：按 `matchId` 筛一局即可，不受活动时间窗口限制。
+
+### 配 ADMIN_TOKEN
 ```bash
 gh secret set ADMIN_TOKEN --repo KSroido/wardogs-anti-cheat   # 交互输入一个随机长串
 # 然后触发一次 Deploy（Sync friends secrets 会把它写进 friends Worker），或

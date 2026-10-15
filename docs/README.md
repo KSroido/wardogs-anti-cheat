@@ -7,7 +7,7 @@ docs/
   README.md               ← 你在这里：总览 + 索引
   hook/README.md          ← 【Worker 1】转发 Worker：接收 Nightwatch 击杀事件
   cron/README.md          ← 【Worker 2】定时 Worker：每分钟轮询任务
-  friends/README.md       ← 【Worker 3】好友排查 Worker：/friends 页面
+  friends/README.md       ← 【Worker 3】后台工具 Worker：/friends 好友排查 + /dashboard 面板 + /cash 赚钱榜
   switch/README.md        ← 【Worker 4】换边守卫 Worker：检测换边并换回
   shared/
     CONFIG.md             ← config.ts 全量配置表（改阈值/文案/名单看这里）
@@ -30,7 +30,8 @@ docs/
 
 - **hook**：Nightwatch 主动 POST 击杀事件进来 → 落库 → 判定业力 → 封禁/公告。**来一条立刻处理，绝不能丢**。
 - **cron**：Cloudflare 每分钟触发一次 → 改名检测 / 进服私聊 / 赞助商广播 / 自动平衡 / Steam 风险检查 / 暖服奖励 / 卡车播报 / 饭点提醒。**耗时、子请求多**。
-- **friends**：`GET /friends`（Route `wardogs.ksroido.art/friends*`）→ 部队好友排查 HTML 页。**慢查询、子请求多**，所以也和 hook 分开。
+- **friends**：`GET /friends`（好友排查）、`GET /dashboard`（后台面板）、`GET /cash`（对局赚钱榜，JSON 在 `/cash/api`）
+  → Route `wardogs.ksroido.art/friends*` + `/dashboard*` + `/cash*`。**慢查询、子请求多**，所以也和 hook 分开。
 - **switch**：每分钟检测玩家自己换边 → 自动换回 + 私聊「禁止换边」。职责单一，独立跑不被主 cron 拖慢。
 - 四者**共用**同一套业务模块（`config/db/rcon/rules/...`）和**同一个 D1 库**。
 - 日常开发改动几乎都会**同时影响多个 Worker**，CI 会全部部署。

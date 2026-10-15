@@ -1,16 +1,18 @@
 // Worker 3：后台工具（`wardogs-anticheat-friends`）—— 独立于 hook / cron 的第三个 Worker。
 //
-// 现在挂两个页面（同一个 Worker，两条更具体的 Route，见 wrangler.friends.jsonc）：
+// 现在挂三个页面（同一个 Worker，三条更具体的 Route，见 wrangler.friends.jsonc）：
 //   - `/friends`  部队好友排查（抓窥屏/串通）—— 慢查询、子请求多，所以和 hook 分开
 //   - `/dashboard` 后台面板：白名单增删改查 + 功能开关（存 D1 settings/flags）
+//   - `/cash`     对局赚钱榜（每局逐人「本局入账」，读 D1 match_cash）
 //
 // 鉴权：
-//   - `/friends`：`ADMIN_TOKEN`（可选）；未配则不鉴权（仅开发期）
+//   - `/friends` / `/cash`：`ADMIN_TOKEN`（可选）；未配则不鉴权（仅开发期）
 //   - `/dashboard`：**必须**配 `ADMIN_TOKEN` 且带对 token（能改 D1，强制锁）
 
 import * as db from "../shared/db";
 import type { Env } from "../shared/types";
 import { json } from "../shared/util";
+import { cashApi, cashPage } from "./cash";
 import { dashboardApi, dashboardPage } from "./dashboard";
 import { friendsPage } from "./page";
 
@@ -40,6 +42,13 @@ export default {
         return await dashboardApi(env, request);
       }
 
+      // 对局赚钱榜 API（只读；与 /friends 一样 ADMIN_TOKEN 可选）
+      if (path === "/cash/api" || path.startsWith("/cash/api/")) {
+        const token = adminToken(request, url, env);
+        if (env.ADMIN_TOKEN && token !== env.ADMIN_TOKEN) return unauthorized();
+        return await cashApi(env, request);
+      }
+
       if (request.method !== "GET") return json({ error: "method not allowed" }, 405);
       if (path === "/") return json({ ok: true, service: "wardogs-anticheat-friends" });
 
@@ -49,6 +58,14 @@ export default {
         const ok = !env.ADMIN_TOKEN || token === env.ADMIN_TOKEN;
         if (!ok) return unauthorized();
         return await friendsPage(env, url.searchParams.get("tag"), token);
+      }
+
+      // 对局赚钱榜页面（ADMIN_TOKEN 可选，同 /friends）
+      if (path === "/cash") {
+        const token = adminToken(request, url, env);
+        const ok = !env.ADMIN_TOKEN || token === env.ADMIN_TOKEN;
+        if (!ok) return unauthorized();
+        return cashPage(token ?? "");
       }
 
       // 后台面板页面（强制鉴权）

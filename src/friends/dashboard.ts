@@ -26,6 +26,7 @@ export const SWITCH_FLAGS: { key: string; label: string; defaultOff?: boolean }[
   { key: "region_privacy", label: "Steam 风险：账号私密（真封禁）" },
   { key: "region_noprofile", label: "Steam 风险：未创建资料页（真封禁）" },
   { key: "region_vac", label: "Steam 风险：VAC+游戏封禁 合计≥3（踢出）", defaultOff: true },
+  { key: "cash_track", label: "对局赚钱统计（每局逐人入账 → /cash）" },
   { key: "auto_balance", label: "自动平衡" },
   { key: "reserved_grant", label: "暖服免排卡赠送/抽奖" },
   { key: "warmup_tip", label: "暖服提示悄悄话" },
@@ -128,7 +129,7 @@ function renderReserved(ids){
   const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>后台面板</title><style>${STYLE}</style></head>
 <body><main>
 <h1>Wardogs 后台面板</h1>
-<p class="sub"><a class="top" href="/friends${token ? "?token=" + encodeURIComponent(token) : ""}">→ 部队好友排查</a>　·　改动写入 D1，约 1 分钟内对在跑的功能生效</p>
+<p class="sub"><a class="top" href="/friends${token ? "?token=" + encodeURIComponent(token) : ""}">→ 部队好友排查</a>　·　<a class="top" href="/cash${token ? "?token=" + encodeURIComponent(token) : ""}">→ 对局赚钱榜</a>　·　改动写入 D1，约 1 分钟内对在跑的功能生效</p>
 <section><h2>功能开关</h2><div id="switches">加载中…</div></section>
 <section><h2>白名单 / 名单</h2><p class="hint">🎁 <b>赞助商</b>（VIP / 赞助商两个名单）和<b>当前有有效预留位</b>的人<b>默认豁免所有检测</b>（业力 / VAC / Steam 风险 / 换边），不用往下面重复加。</p><div id="lists">加载中…</div></section>
 <section><h2>有效预留位（只读）</h2><div id="reserved">加载中…</div></section>

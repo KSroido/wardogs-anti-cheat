@@ -272,7 +272,22 @@
 > 注：判定用的是 `db.getExemptList` —— `whitelist`/`steamWhitelist` 里**自动并入赞助商（vipList/welcomeList）和当前有效预留位**。
 > ⚠️ cron 最小 1 分钟 → 换边后最多约 60 秒才被换回。
 
-## 14. 常用改动示例
+## 14. 对局赚钱统计（`GET /cash`，独立 friends Worker）
+
+`src/cron/cash.ts` `cashPoll()` 采样 + `src/friends/cash.ts` 页面。入口 `https://wardogs.ksroido.art/cash`（Route → `wardogs-anticheat-friends`）；JSON 在 `/cash/api`。见 [friends/README.md](../friends/README.md)、[MECHANISMS.md](MECHANISMS.md#对局赚钱统计cash)。
+
+| 配置项 / 开关 | 当前值 | 含义 |
+| --- | --- | --- |
+| `cash_track`（D1 flag） | **默认开** | `'0'` 关闭采样（`/cash` 不再更新，历史保留）。**没有任何编译期开关** |
+| `CASH_ROWS_PER_STMT`（`db.ts`） | `20` | upsert 时每条 SQL 塞几行（D1 单语句绑定参数上限约 270，这里留足余量） |
+| 采样频率 | 每 1 分钟 | 复用 cron 已有的 `/players` 请求，**不额外打 NW 接口** |
+| 表 | `match_cash` | 主键 `(match_id, steam_id)`；`cash = MAX(旧值, 新值)` 幂等聚合 |
+
+> `cash` = NW `/players` 的字段 = **本局赚到的钱**（局内入账，不是存款/余额），局内递增、换局归零
+> → 每人每局取**最大值**。**中途退出的人不丢**（增量 upsert，最后一份样本留着，成绩照算）。
+> 评奖按 `?match=<matchId>` 筛一局即可，不受时间窗口限制。
+
+## 15. 常用改动示例
 
 **爆头率阈值 60% → 70%**
 ```ts

@@ -36,7 +36,7 @@
 
 > ⚠️ 路径**末尾的 `/` 会被自动去掉**（`/players/` 等同 `/players`）。
 > `ADMIN_TOKEN` 未设置时绝大部分 GET 查询接口**不鉴权**（只建议开发期这么用）；`/diagnose` 用的是 `FORWARD_TOKEN`。
-> `/friends`（部队好友排查页）**不在本 Worker**，是独立第三个 Worker（Route `wardogs.ksroido.art/friends*`）——见 [../friends/README.md](../friends/README.md)。
+> `/friends`（部队好友排查页）、`/dashboard`（后台面板）、`/cash`（对局赚钱榜）**不在本 Worker**，是独立第三个 Worker（Route `wardogs.ksroido.art/friends*` + `/dashboard*` + `/cash*`）——见 [../friends/README.md](../friends/README.md)。
 > 转发鉴权 `FORWARD_TOKEN` **未设置时也不校验** —— 上线前务必设置。
 > 数据格式与字段映射见 [../shared/DATA_FORMAT.md](../shared/DATA_FORMAT.md)。
 

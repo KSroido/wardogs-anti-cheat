@@ -1,7 +1,7 @@
 // D1 数据访问层（所有 SQL 集中在这里）
 
 import { CONFIG } from "./config";
-import type { KillEvent, PlayerRow, RuleHit, StatsRow } from "./types";
+import type { KillEvent, MatchCashSample, PlayerRow, RuleHit, StatsRow } from "./types";
 import { nowIso } from "./util";
 
 /**
@@ -710,3 +710,83 @@ export async function listKarmaEvents(d1: D1Database, limit = 100): Promise<unkn
     .all();
   return r.results ?? [];
 }
+
+// ---------- 对局赚钱统计（match_cash：每局每人「本局入账」的最大值）----------
+
+/**
+ * 每个玩家一行 10 个绑定参数，而 D1 单条语句的绑定参数上限约 270（见 `SQL_IN_CHUNK` 注释），
+ * 所以一块最多 20 行（200 个参数），块与块之间用 `batch` 一次性提交。
+ */
+const CASH_ROWS_PER_STMT = 20;
+
+/**
+ * 批量写入一局的入账采样（**幂等**）：同一 `(match_id, steam_id)` 重复写只取较大值。
+ *
+ * 为什么按 `MAX` 而不是直接覆盖：`cash` 是本局入账、只增不减，取最大值等价于「最后一次采样」，
+ * 但**不怕乱序 / 重放**；而且换局瞬间新局的低值样本就算被误算进上一局，也改不了上一局的 max。
+ * `samples` 累加（用来识别「中途退出」：停止增长 = 人走了），`first_seen` 只在插入时写。
+ */
+export async function upsertMatchCash(d1: D1Database, rows: MatchCashSample[]): Promise<void> {
+  if (!rows.length) return;
+  const stmts: D1PreparedStatement[] = [];
+  for (let i = 0; i < rows.length; i += CASH_ROWS_PER_STMT) {
+    const chunk = rows.slice(i, i + CASH_ROWS_PER_STMT);
+    const values = chunk.map(() => "(?,?,?,?,?,?,?,?,?,?)").join(",");
+    const params = chunk.flatMap((r) => [r.matchId, r.steamId, r.name, r.faction, r.map, r.cash, 1, r.at, r.at, r.at]);
+    stmts.push(
+      d1
+        .prepare(
+          `INSERT INTO match_cash
+             (match_id, steam_id, name, faction, map, cash, samples, first_seen, last_seen, updated_at)
+           VALUES ${values}
+           ON CONFLICT(match_id, steam_id) DO UPDATE SET
+             name       = excluded.name,
+             faction    = excluded.faction,
+             map        = excluded.map,
+             cash       = MAX(match_cash.cash, excluded.cash),
+             samples    = match_cash.samples + 1,
+             last_seen  = excluded.last_seen,
+             updated_at = excluded.updated_at`
+        )
+        .bind(...params)
+    );
+  }
+  await d1.batch(stmts);
+}
+
+/** 对局列表（按开始时间倒序）：每局的人数、最高入账、地图、起止时间 */
+export async function listCashMatches(d1: D1Database, limit = 50): Promise<unknown[]> {
+  const r = await d1
+    .prepare(
+      `SELECT match_id,
+              MAX(map)          AS map,
+              COUNT(*)          AS players,
+              MAX(cash)         AS top_cash,
+              MIN(first_seen)   AS started_at,
+              MAX(last_seen)    AS last_seen,
+              MAX(updated_at)   AS updated_at
+       FROM match_cash
+       GROUP BY match_id
+       ORDER BY started_at DESC
+       LIMIT ?`
+    )
+    .bind(limit)
+    .all();
+  return r.results ?? [];
+}
+
+/** 一局的赚钱榜（按入账倒序） */
+export async function listMatchCash(d1: D1Database, matchId: string, limit = 200): Promise<unknown[]> {
+  const r = await d1
+    .prepare(
+      `SELECT steam_id, name, faction, cash, samples, first_seen, last_seen
+       FROM match_cash
+       WHERE match_id = ?
+       ORDER BY cash DESC
+       LIMIT ?`
+    )
+    .bind(matchId, limit)
+    .all();
+  return r.results ?? [];
+}
+

@@ -133,3 +133,22 @@ CREATE TABLE IF NOT EXISTS worker_errors (
   source  TEXT,
   message TEXT
 );
+
+-- 10) 对局赚钱统计（`/cash`）：每局每人「本局入账」的最大值
+--     `cash` = Nightwatch /players 的 cash 字段 = 本局赚到的钱（不是存款），局内递增、换局归零。
+--     cron 每分钟采样 upsert（取 MAX，幂等）；中途退出的人最后一份样本仍保留。
+CREATE TABLE IF NOT EXISTS match_cash (
+  match_id   TEXT NOT NULL,
+  steam_id   TEXT NOT NULL,
+  name       TEXT,
+  faction    TEXT,
+  map        TEXT,
+  cash       INTEGER NOT NULL DEFAULT 0,
+  samples    INTEGER NOT NULL DEFAULT 0,
+  first_seen TEXT,
+  last_seen  TEXT,
+  updated_at TEXT,
+  PRIMARY KEY (match_id, steam_id)
+);
+CREATE INDEX IF NOT EXISTS idx_match_cash_match ON match_cash(match_id, cash DESC);
+CREATE INDEX IF NOT EXISTS idx_match_cash_last  ON match_cash(last_seen);

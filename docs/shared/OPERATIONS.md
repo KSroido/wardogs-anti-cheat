@@ -71,6 +71,7 @@ npx wrangler d1 execute wardogs-anticheat --remote --command="SELECT key, value,
 | `region_privacy` | 人 | `'0'` = 关闭「账号私密」检查（真封禁） | ✅ **开关** |
 | `region_noprofile` | 人 | `'0'` = 关闭「未创建资料页」检查（真封禁） | ✅ **开关** |
 | `region_vac` | 人 | `'1'` = 打开「VAC + 游戏封禁 合计 ≥3」踢出（**默认关**，只有 `'1'` 才开） | ✅ **开关** |
+| `cash_track` | 人 | `'0'` = 关闭「对局赚钱统计」采样（**默认开**；关掉后 `/cash` 不再更新，历史保留） | ✅ **开关** |
 | `reserved_grant` | 人 | `'0'` = 关闭暖服免排卡赠送/抽奖 | ✅ **开关** |
 | `warmup_tip` | 人 | `'0'` = 关闭暖服提示悄悄话 | ✅ **开关** |
 | `truck_notice` | 人 | `'0'` = 关闭卡车规则定时播报 | ✅ **开关** |
@@ -96,7 +97,7 @@ npx wrangler d1 execute wardogs-anticheat --remote --command="INSERT INTO flags(
 ```
 
 > 开关只对 **cron Worker 的定时任务**生效（`region_country` / `region_level` / `region_privacy` /
-> `region_noprofile` / `region_vac` / `auto_balance` / `truck_notice` /
+> `region_noprofile` / `region_vac` / `cash_track` / `auto_balance` / `truck_notice` /
 > `meal_notice` / `admin_leave` / `switch_guard` / `reserved_grant` / `warmup_tip`）。
 > **禁止武器硬规则**（地雷 / AMR 50 / 榴弹）在 **hook Worker** 里，但有运行时开关 `weapon_ban`（面板「功能开关」区，`0` = 关）；
 > **业力判定没有运行时开关** —— 要停只能改 `config.ts` 发版。

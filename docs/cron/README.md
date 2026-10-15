@@ -30,6 +30,7 @@
 | 3.5 | **自动平衡**：`[clan tag]` 归队 + 超编再平衡 | `balance.ts` | ✅ | `flags.balance_plan` / `balance_last_done` |
 | 3.55 | **Steam 账户风险**（5 个独立开关）：区域 / 等级 / 账号私密 / 未创建资料页 → **真封禁**；VAC+游戏封禁 合计≥3 → **踢出** | `region.ts` | — | `players.region_allow` / `actions`（`regionban` / `vackick`）/ `flags.region_ban_count` |
 | 3.56 | **白名单回溯解封**：`steamWhitelist` 里被封过的自动解封 | `region.ts` `steamWhitelistUnban` | — | `actions`（`regionban` → `reverted`） |
+| 3.57 | **对局赚钱统计**：把在线玩家的**本局入账**（NW `/players` 的 `cash`）按 `(match_id, steam_id)` 取 **MAX** 落库 → `/cash` 页面看榜（**中途退出不丢**） | `cash.ts` | — | `match_cash` 表 / `flags.cash_prev_score_total` |
 | 3.6 | **暖服奖励**：人数从冷爬到暖跨越 [20,30) → 当天首次给前 20 人发免排卡（**节假日/周末 1 日、工作日含调休 2 日**）+ 只对拿卡者公告 + 每天抽奖一次 | `reserved.ts` | — | `flags.reserved_grant_day` / `reserved_prev_count` / `reserved_daily_grants` / `reserved_draw_day` |
 | 3.7 | **卡车规则播报**：每 `truckNoticeIntervalMinutes`(15) 分钟全服广播一次 | `notice.ts` | — | `flags.truck_notice_at`（**原子抢锁**） |
 | 3.75 | **饭点提醒**：北京时间 11:30 / 17:30 各广播一次（每天每点一次，含宽限补发） | `notice.ts` `mealNotice` | — | `flags.meal_notice_last`（**原子抢锁**） |
@@ -80,6 +81,7 @@ npx wrangler tail --config wrangler.cron.jsonc     # 实时日志
 | `region_privacy` | `'0'` | 关闭 Steam 风险：账号私密（真封禁） |
 | `region_noprofile` | `'0'` | 关闭 Steam 风险：未创建资料页（真封禁） |
 | `region_vac` | `'1'` | **打开** Steam 风险：VAC + 游戏封禁 合计 ≥3 踢出（默认关） |
+| `cash_track` | `'0'` | 关闭「对局赚钱统计」采样（默认开；关掉后 `/cash` 不再有新数据，已有数据保留） |
 | `reserved_grant` | `'0'` | 关闭暖服免排卡赠送/抽奖 |
 | `warmup_tip` | `'0'` | 关闭暖服提示悄悄话 |
 | `truck_notice` | `'0'` | 关闭卡车规则定时播报 |

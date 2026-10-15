@@ -63,6 +63,12 @@ export interface PlayerInfo {
   faction: string;
   kills: number;
   deaths: number;
+  /**
+   * **本局局内入账**（Nightwatch /players 的 `cash` 字段）。
+   * 注意：**不是**玩家身上的存款/余额，而是这一局赚到的钱，局内单调递增、换局归零。
+   * 所以「一局赚了多少」直接取该局的**最大值**即可（见 `match_cash` 表）。
+   */
+  cash: number;
 }
 
 /** 解析 /players 响应（Nightwatch / Qonzer 的 {players:[...]} 结构） */
@@ -77,8 +83,32 @@ export function extractPlayerList(data: unknown): PlayerInfo[] {
       name: String(p.name ?? ""),
       faction: String(p.faction ?? ""),
       kills: Number(p.kills ?? 0) || 0,
-      deaths: Number(p.deaths ?? 0) || 0
+      deaths: Number(p.deaths ?? 0) || 0,
+      cash: Number(p.cash ?? p.Cash ?? 0) || 0
     }));
+}
+
+/** 从 /status 响应里取当前地图名（拿不到返回空串） */
+export function extractMapName(data: unknown): string {
+  const o = (data ?? {}) as Record<string, unknown>;
+  return String(o.map ?? o.Map ?? "");
+}
+
+/**
+ * 从 /status 响应里取**三个阵营分数之和**。
+ * 返回 `null` = 这次响应里根本没有 `factionScores`（**不是** 0 分，别当成换局）。
+ * 用途：分数从有到无 = 记分板被清空 = 新一局（Nightwatch 面板自己也是这么判的）。
+ */
+export function extractScoreTotal(data: unknown): number | null {
+  const o = (data ?? {}) as Record<string, unknown>;
+  const arr = o.factionScores;
+  if (!Array.isArray(arr)) return null;
+  let sum = 0;
+  for (const f of arr) {
+    if (f == null || typeof f !== "object") continue;
+    sum += Number((f as Record<string, unknown>).score ?? 0) || 0;
+  }
+  return sum;
 }
 
 /**

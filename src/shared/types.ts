@@ -82,6 +82,21 @@ export interface StatsRow {
   updated_at: string;
 }
 
+/**
+ * 一局里某个玩家的**局内入账**采样（`match_cash` 表）。
+ * `cash` 是 Nightwatch `/players` 的 `cash` 字段 = 本局赚到的钱（不是存款），局内单调递增、换局归零；
+ * 入库时按 `MAX(旧值, 新值)` 合并，所以**幂等**，中途退出的人最后一份样本也留着。
+ */
+export interface MatchCashSample {
+  matchId: string;
+  steamId: string;
+  name: string;
+  faction: string;
+  map: string;
+  cash: number;
+  at: string;
+}
+
 // 判定规则使用的玩家上下文
 export interface PlayerContext {
   steamId: string;

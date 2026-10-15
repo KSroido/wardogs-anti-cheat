@@ -181,6 +181,26 @@ else {
 > 等 ban-sync 开关为 `false` 时，面板解封与游戏服 `DefaultBannedPlayerIds` 可能不同步，必要时在面板
 > 用「Unban everywhere」或走游戏服 RCON 再解一次。
 
+## 对局赚钱统计（`/cash`）
+
+`cash.ts` `cashPoll()`，每分钟 cron 采样一次（**复用已有的 `/players` 请求，不额外打 NW 接口**），**与满人无关**：
+
+- 取 Nightwatch `/api/servers/{id}/players` 里每个人的 `cash` 字段 —— 它是**本局赚到的钱**（局内入账），
+  **不是**玩家存款/余额，也不是总资产；局内单调递增、**换局归零**。
+- 所以「这一局谁赚了多少」= 该局内此人 `cash` 的**最大值**。写库时按 `(match_id, steam_id)` 做
+  `cash = MAX(match_cash.cash, excluded.cash)`：**幂等**，乱序/重复采样都不会算错；
+  换局瞬间新局的低值样本即便被误算进上一局，也改不了上一局的 max（不会虚高）。
+- `match_id` 用 `flags.current_match`（hook 收到击杀转发时写入的 NW `matchId`），所以能和 `kills.match_id` 对上，
+  并按 `matchId` 筛任意一局 → 活动评奖不受时间窗口限制。
+- **中途退出的人不会丢**：增量 upsert，人走了他最后一份样本仍在库里，照常参与排名；
+  `samples` 不再增长 = 已离场（`/cash` 页面标「提前退出」，**成绩照算**）。
+- 换局自检：`factionScores` 之和从 >0 变 0 = 记分板清空 = 新一局；若此时 `flags.current_match` 没变，
+  说明 hook 没收到新局的击杀转发，写一条 `worker_errors`（`source='cash'`）提醒，**不阻塞采样**。
+- 运行时开关 `cash_track`（D1 flag，**默认开**，`'0'` 关闭）。表结构见 `migrations/0008_match_cash.sql`。
+
+> ⚠️ **是指标不是钱包**：玩家在局内买卖/花掉的钱不影响这个数（只看入账），所以它是「赚钱能力」的度量，
+> 不是「结算后带出来的余额」。
+
 ## 暖服奖励（免排卡）
 
 `reserved.ts` `dailyReservedSlots()`，每分钟 cron 判断，**与满人无关**：
