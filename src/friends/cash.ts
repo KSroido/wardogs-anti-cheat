@@ -409,7 +409,7 @@ function render(){
         chartKeys.push({mid:mid, uid:uid, seg:s});
         var st=ts(s.times[0]), en=ts(s.times[s.times.length-1]);
         var label=segs.length>1
-          ? '<span class="meta">'+st+' – '+en+(s.epoch?' · 第 '+(ORD[mid]!==undefined?"":"")+'段(epoch '+s.epoch+')':'')+'</span>'
+          ? '<span class="meta">'+st+' – '+en+'</span>'
           : '<span class="meta">每分钟一个采样点 · 点图例可隐藏/显示线条</span>';
         return '<div class="card-head"><h3>Cash this match</h3>'+label+'</div>'+
           legendHtml(s,uid)+'<div class="cash-box"><canvas id="cv-'+uid+'" height="'+CHART_H+'"></canvas><div class="cash-tip" id="tip-'+uid+'"></div></div>';
