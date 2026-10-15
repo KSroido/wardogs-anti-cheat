@@ -33,7 +33,7 @@ const PREV_SCORE_FLAG = "cash_prev_score_total";
  * @param map     当前地图（仅用于展示）
  * @param scoreTotal 三阵营分数之和；`null` = 这次 status 没带 `factionScores`（当作没读到，不参与自检）
  */
-export async function cashPoll(
+async function cashPollInner(
   env: Env,
   list: PlayerInfo[],
   matchId: string,
@@ -74,4 +74,31 @@ export async function cashPoll(
     });
   }
   if (rows.length) await db.upsertMatchCash(env.DB, rows);
+}
+
+/**
+ * 对外入口：**把整轮采样包在 try 里**。
+ *
+ * ⚠️ 统计不是关键路径 —— 哪怕 D1 写失败（例如分块参数超限、D1 抖动），也绝不能把整轮 cron 拖死，
+ * 后面的暖服发卡 / 卡车播报 / 饭点提醒都得照常跑（2026-10-15 就吃过一次：`upsertMatchCash`
+ * 报 `too many SQL variables` 直接把那一分钟的 cron 打断）。失败只记一条 `worker_errors`
+ * （`source='cash'`）备查，并留在 `wrangler tail` 里。
+ */
+export async function cashPoll(
+  env: Env,
+  list: PlayerInfo[],
+  matchId: string,
+  map: string,
+  scoreTotal: number | null
+): Promise<void> {
+  try {
+    await cashPollInner(env, list, matchId, map, scoreTotal);
+  } catch (e) {
+    console.log("[cash] poll failed:", e);
+    try {
+      await db.logError(env.DB, "cash", `cashPoll failed: ${e instanceof Error ? e.message : String(e)}`);
+    } catch {
+      // 连记日志都失败（D1 挂了）：只留在 wrangler tail 里
+    }
+  }
 }
