@@ -23,7 +23,8 @@ export const LIST_META: { key: db.SettingKey; label: string; hint: string }[] = 
 export const SWITCH_FLAGS: { key: string; label: string; defaultOff?: boolean }[] = [
   { key: "region_country", label: "Steam 风险：区域黑名单（真封禁）" },
   { key: "region_level", label: "Steam 风险：等级过低（真封禁）" },
-  { key: "region_privacy", label: "Steam 风险：账号私密 / 未创建资料页（真封禁）" },
+  { key: "region_privacy", label: "Steam 风险：账号私密（真封禁）" },
+  { key: "region_noprofile", label: "Steam 风险：未创建资料页（真封禁）" },
   { key: "region_vac", label: "Steam 风险：VAC+游戏封禁 合计≥2（踢出）", defaultOff: true },
   { key: "auto_balance", label: "自动平衡" },
   { key: "reserved_grant", label: "暖服免排卡赠送/抽奖" },

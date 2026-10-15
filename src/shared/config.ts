@@ -192,13 +192,14 @@ export const CONFIG = {
   mineBanAnnounce: "{name} 因使用禁止的武器被封禁 加群查看细则+申诉",
 
   // ---------- Steam 账户风险（区域 / 等级 / 私密 / 无资料页 / VAC+游戏封禁）----------
-  // 四类**独立开关**（D1 flags，后台面板可改）：
-  //   `region_country`（区域黑名单）/ `region_level`（等级过低）/ `region_privacy`（账号私密 + 未创建资料页）
-  //   / `region_vac`（VAC + 游戏封禁合计 >= steamBanMinBans）。前三个默认**开**，`region_vac` 默认**关**。
-  // 前三类命中 → **永久封禁**（真 ban：`banPlayer` → POST /bans，写进 NW bans 表）；
+  // 五类**独立开关**（D1 flags，后台面板可改）：
+  //   `region_country`（区域黑名单）/ `region_level`（等级过低）/ `region_privacy`（账号私密）
+  //   / `region_noprofile`（未创建资料页）/ `region_vac`（VAC + 游戏封禁合计 >= steamBanMinBans）。
+  //   前四个默认**开**，`region_vac` 默认**关**。
+  // 前四类命中 → **永久封禁**（真 ban：`banPlayer` → POST /bans，写进 NW bans 表）；
   // `region_vac` 命中 → **踢出**（kick，临时、可重进，不写 bans 表）。
 
-  /** Steam 风险检查总开关（编译期）；运行时用上面的 4 个 D1 flag 分别开关 */
+  /** Steam 风险检查总开关（编译期）；运行时用上面的 5 个 D1 flag 分别开关 */
   regionCheckEnabled: true,
   /**
    * 白名单**回溯解封**：`settings.steamWhitelist` 里的玩家若此前已被本检查（`regionban`）处理过，

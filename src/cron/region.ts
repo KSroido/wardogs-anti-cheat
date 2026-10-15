@@ -1,10 +1,11 @@
-﻿// Steam 账户风险检查：对**不在 steamWhitelist** 的在线玩家做四类判定，各有**独立开关**（D1 flags）：
-//   `region_country`  区域在 steamBlockedCodes 黑名单里（泰/柬/印/缅/菲/印尼/俄）→ **永久封禁** + region_allow=0；
-//   `region_level`    Steam 等级 <= steamLevelBanMax（默认 1，新号）→ **永久封禁**；
-//   `region_privacy`  账号整个私密（visibility=1）或从未创建资料页（profilestate=0）→ **永久封禁**；
-//   `region_vac`      VAC + 游戏封禁合计 >= steamBanMinBans（默认 2）→ **踢出**（kick，临时；默认关）。
-// 前三类是**真 ban**（`banPlayer` → POST /bans，写 NW bans 表）；VAC 只踢、不写 bans 表、也不扣业力。
-// 前三个开关默认**开**，`region_vac` 默认**关**（要时在后台面板手动打开）。
+﻿// Steam 账户风险检查：对**不在 steamWhitelist** 的在线玩家做五类判定，各有**独立开关**（D1 flags）：
+//   `region_country`   区域在 steamBlockedCodes 黑名单里（泰/柬/印/缅/菲/印尼/俄）→ **永久封禁** + region_allow=0；
+//   `region_level`     Steam 等级 <= steamLevelBanMax（默认 1，新号）→ **永久封禁**；
+//   `region_privacy`   账号整个私密（visibility=1）→ **永久封禁**；
+//   `region_noprofile` 从未创建资料页（profilestate=0）→ **永久封禁**；
+//   `region_vac`       VAC + 游戏封禁合计 >= steamBanMinBans（默认 2）→ **踢出**（kick，临时；默认关）。
+// 前四类是**真 ban**（`banPlayer` → POST /bans，写 NW bans 表）；VAC 只踢、不写 bans 表、也不扣业力。
+// 前四个开关默认**开**，`region_vac` 默认**关**（要时在后台面板手动打开）。
 // 查不到区域/等级/可见性/profilestate/封禁记录一律按「无风险」放过（不误伤）。
 // 消息策略：封禁默认静默；每 regionAnnounceEvery 个封禁才广播一次 regionAnnounceTemplate（VAC 踢出不广播）
 
@@ -57,7 +58,7 @@ async function maybeAnnounce(env: Env, name: string): Promise<void> {
  * 白名单**回溯解封**：`steamWhitelist` 里的玩家若此前已被本检查（action=`regionban`）封过，
  * 直接 `DELETE /api/servers/{id}/bans/{steamId}` 解封，并把记录标记 `reverted`（幂等，不再重复解封）。
  *
- * - 独立于 regionCheck：不查 Steam、不受 4 个 `region_*` flag 影响（即使所有检查都关了也要能解封）。
+ * - 独立于 regionCheck：不查 Steam、不受 5 个 `region_*` flag 影响（即使所有检查都关了也要能解封）。
  * - 需要在**线玩家列表**之外驱动：被封的玩家根本不在线，所以这里从 D1 `actions` 表反查。
  * - 解封成功（或对方已不在封禁列表 = 404）即标记 reverted，并**复位玩家数据**
  *   （`resetPlayerAfterBan` + `region_allow=1`）；失败写 worker_errors，下轮重试。
@@ -89,18 +90,20 @@ export async function regionCheck(env: Env, list: PlayerInfo[]): Promise<void> {
   if (!CONFIG.regionCheckEnabled) return;
   if (!env.STEAM_API_KEY) return;
 
-  // 四类**独立开关**（D1 flags）：前三个默认开（未设置或非 "0" 即开），region_vac 默认关（只有 "1" 才开）
-  const [fCountry, fLevel, fPrivacy, fVac] = await Promise.all([
+  // 五类**独立开关**（D1 flags）：前四个默认开（未设置或非 "0" 即开），region_vac 默认关（只有 "1" 才开）
+  const [fCountry, fLevel, fPrivacy, fNoProfile, fVac] = await Promise.all([
     db.getFlag(env.DB, "region_country"),
     db.getFlag(env.DB, "region_level"),
     db.getFlag(env.DB, "region_privacy"),
+    db.getFlag(env.DB, "region_noprofile"),
     db.getFlag(env.DB, "region_vac")
   ]);
   const countryOn = fCountry !== "0";
   const levelOn = fLevel !== "0";
   const privacyOn = fPrivacy !== "0";
+  const noProfileOn = fNoProfile !== "0";
   const vacOn = fVac === "1";
-  if (!countryOn && !levelOn && !privacyOn && !vacOn) return;
+  if (!countryOn && !levelOn && !privacyOn && !noProfileOn && !vacOn) return;
 
   const players = list.filter((p) => p.steamId);
   if (players.length === 0) return;
@@ -114,8 +117,8 @@ export async function regionCheck(env: Env, list: PlayerInfo[]): Promise<void> {
   }
   if (targets.length === 0) return;
 
-  // 按开关决定查什么，省掉没用的 Steam 请求：前三类要资料，VAC 要封禁记录
-  const needProfiles = countryOn || levelOn || privacyOn;
+  // 按开关决定查什么，省掉没用的 Steam 请求：前四类要资料，VAC 要封禁记录
+  const needProfiles = countryOn || levelOn || privacyOn || noProfileOn;
   const ids = targets.map((p) => p.steamId);
   const [profiles, bans] = await Promise.all([
     needProfiles ? getSteamProfiles(env.STEAM_API_KEY, ids) : Promise.resolve(new Map<string, SteamProfile>()),
@@ -139,13 +142,13 @@ export async function regionCheck(env: Env, list: PlayerInfo[]): Promise<void> {
     const profilestate = prof?.profilestate ?? -1;
     const banRecords = bi ? bi.vacBanCount + bi.gameBanCount : 0;
 
-    // 前三类（命中即**真封禁**，理由统一走 regionBanReason）
+    // 前四类（命中即**真封禁**，理由统一走 regionBanReason）
     const regionBlocked = countryOn && !!region && blocked.has(region);
     const levelBlocked = levelOn && levelMax >= 0 && level >= 0 && level <= levelMax;
     const privateBlocked = privacyOn && CONFIG.steamBanPrivateProfile && visibility === 1;
-    const noProfileBlocked = privacyOn && CONFIG.steamBanNoProfile && profilestate === 0;
+    const noProfileBlocked = noProfileOn && CONFIG.steamBanNoProfile && profilestate === 0;
     const banHit = regionBlocked || levelBlocked || privateBlocked || noProfileBlocked;
-    // 第四类 VAC（命中即**踢出**；vacWhitelist 豁免这一条）
+    // 第五类 VAC（命中即**踢出**；vacWhitelist 豁免这一条）
     const vacHit = vacOn && minBans > 0 && banRecords >= minBans && !vacWl.has(p.steamId);
 
     // 没有任何风险 → 若区域已知且合规，复位 region_allow（条件更新，值没变不写库）
@@ -177,7 +180,7 @@ export async function regionCheck(env: Env, list: PlayerInfo[]): Promise<void> {
           await db.logError(env.DB, "region", `regionban ${p.steamId} failed: ${r.status}`);
         }
         console.log(
-          `[region] ban ${p.name} (${p.steamId}) country=${regionBlocked} level=${levelBlocked} privacy=${privateBlocked || noProfileBlocked} region=${region} lvl=${level} visibility=${visibility} profile=${profilestate} -> ${r.status}`
+          `[region] ban ${p.name} (${p.steamId}) country=${regionBlocked} level=${levelBlocked} private=${privateBlocked} noprofile=${noProfileBlocked} region=${region} lvl=${level} visibility=${visibility} profile=${profilestate} -> ${r.status}`
         );
       }
     } else {

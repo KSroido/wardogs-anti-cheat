@@ -68,7 +68,8 @@ npx wrangler d1 execute wardogs-anticheat --remote --command="SELECT key, value,
 | `auto_balance` | 人 | `'0'` = 关闭自动平衡 | ✅ **开关** |
 | `region_country` | 人 | `'0'` = 关闭「区域黑名单」检查（真封禁） | ✅ **开关** |
 | `region_level` | 人 | `'0'` = 关闭「等级过低」检查（真封禁） | ✅ **开关** |
-| `region_privacy` | 人 | `'0'` = 关闭「账号私密 / 未创建资料页」检查（真封禁） | ✅ **开关** |
+| `region_privacy` | 人 | `'0'` = 关闭「账号私密」检查（真封禁） | ✅ **开关** |
+| `region_noprofile` | 人 | `'0'` = 关闭「未创建资料页」检查（真封禁） | ✅ **开关** |
 | `region_vac` | 人 | `'1'` = 打开「VAC + 游戏封禁 合计 ≥2」踢出（**默认关**，只有 `'1'` 才开） | ✅ **开关** |
 | `reserved_grant` | 人 | `'0'` = 关闭暖服免排卡赠送/抽奖 | ✅ **开关** |
 | `warmup_tip` | 人 | `'0'` = 关闭暖服提示悄悄话 | ✅ **开关** |
@@ -90,12 +91,12 @@ npx wrangler d1 execute wardogs-anticheat --remote --command="UPDATE flags SET v
 
 # 批量关掉所有定时功能（出故障时最快的止血手段）
 npx wrangler d1 execute wardogs-anticheat --remote --command="INSERT INTO flags(key,value,updated_at) VALUES('auto_balance','0',datetime('now')) ON CONFLICT(key) DO UPDATE SET value='0', updated_at=datetime('now')"
-npx wrangler d1 execute wardogs-anticheat --remote --command="UPDATE flags SET value='0', updated_at=datetime('now') WHERE key IN ('region_country','region_level','region_privacy','region_vac')"
+npx wrangler d1 execute wardogs-anticheat --remote --command="UPDATE flags SET value='0', updated_at=datetime('now') WHERE key IN ('region_country','region_level','region_privacy','region_noprofile','region_vac')"
 npx wrangler d1 execute wardogs-anticheat --remote --command="INSERT INTO flags(key,value,updated_at) VALUES('truck_notice','0',datetime('now')) ON CONFLICT(key) DO UPDATE SET value='0', updated_at=datetime('now')"
 ```
 
 > 开关只对 **cron Worker 的定时任务**生效（`region_country` / `region_level` / `region_privacy` /
-> `region_vac` / `auto_balance` / `truck_notice` /
+> `region_noprofile` / `region_vac` / `auto_balance` / `truck_notice` /
 > `meal_notice` / `admin_leave` / `switch_guard` / `reserved_grant` / `warmup_tip`）。
 > **禁止武器硬规则**（地雷 / AMR 50 / 榴弹）在 **hook Worker** 里，但有运行时开关 `weapon_ban`（面板「功能开关」区，`0` = 关）；
 > **业力判定没有运行时开关** —— 要停只能改 `config.ts` 发版。
@@ -225,7 +226,7 @@ Actions → Fix ban reasons → Run workflow
 
 ```powershell
 # 1) 关掉所有跟玩家互动多的定时任务（业力判定在 hook 里，关不掉）
-#    → auto_balance=0, region_country=0, region_level=0, region_privacy=0, region_vac=0,
+#    → auto_balance=0, region_country=0, region_level=0, region_privacy=0, region_noprofile=0, region_vac=0,
 #      truck_notice=0, meal_notice=0, admin_leave=0, switch_guard=0, reserved_grant=0, warmup_tip=0
 # 2) 进服私聊只有编译期开关：config.ts 的 joinMessageEnabled: false → commit + push
 # 3) 禁止武器硬规则：运行时开关 flag `weapon_ban=0`（面板或 D1，立刻生效）；彻底停用改 config.ts mineBanEnabled: false

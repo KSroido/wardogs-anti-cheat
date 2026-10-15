@@ -65,7 +65,7 @@
 | `/dashboard/api/switches/<key>` | POST | 同上 | body `{ value: "0"|"1" }` → 写 `flags` |
 
 - 名单 key：`whitelist` / `vacWhitelist` / `steamWhitelist` / `vipList` / `welcomeList` / `adminLeaveWatch` / `steamBlockedCodes` / `bannedWeapons`（禁止武器名单，渲染在页面**最下面的输入框**）。
-- 开关 key：`region_country` / `region_level` / `region_privacy` / `region_vac`（VAC 检查，默认关）/ `auto_balance` / `reserved_grant` / `warmup_tip` / `truck_notice` / `meal_notice` / `admin_leave` / `switch_guard` / `weapon_ban`（禁止武器规则总开关）。
+- 开关 key：`region_country` / `region_level` / `region_privacy` / `region_noprofile` / `region_vac`（VAC 检查，默认关）/ `auto_balance` / `reserved_grant` / `warmup_tip` / `truck_notice` / `meal_notice` / `admin_leave` / `switch_guard` / `weapon_ban`（禁止武器规则总开关）。
 - `bannedWeapons`：`cause` 关键字列表（一行一个/空格分隔）。命中即踢出使用者；**留空 = 回退到 `config.ts` 的 `mineBanKeywords` 默认值**。已知 tag：`atmine`=地雷、`sr_04`=AMR 50、`mmgl`=MGL-40。
 - **改动约 1 分钟内生效**（各 Worker 每次请求/每轮 cron 开头读一次 D1）。
 - `/dashboard` **强制要求 ADMIN_TOKEN**（能改生产行为）；没配 → 一律 401。
