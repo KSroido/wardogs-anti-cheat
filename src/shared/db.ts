@@ -764,7 +764,11 @@ export async function upsertMatchCash(d1: D1Database, rows: MatchCashSample[]): 
  * `/cash` 页面用 **30 天**：一次把近一个月的局全拉出来，前端自己分块渲染。
  */
 export async function listCashMatches(d1: D1Database, sinceDays: number | null = 30, limit = 2000): Promise<unknown[]> {
-  const where = sinceDays ? `WHERE datetime(MIN(first_seen)) >= datetime('now', '-${Math.floor(sinceDays)} days')` : "";
+  // ⚠️ 按「每局的开始时间」过滤必须放 HAVING：`MIN(first_seen)` 是聚合值，WHERE 里用聚合会直接
+  // `misuse of aggregate: MIN()`（SQLite 不允许，2026-10-15 踩过）。
+  const having = sinceDays
+    ? `HAVING datetime(MIN(first_seen)) >= datetime('now', '-${Math.floor(sinceDays)} days')`
+    : "";
   const r = await d1
     .prepare(
       `SELECT match_id,
@@ -775,8 +779,8 @@ export async function listCashMatches(d1: D1Database, sinceDays: number | null =
               MAX(last_seen)    AS last_seen,
               MAX(updated_at)   AS updated_at
        FROM match_cash
-       ${where}
        GROUP BY match_id
+       ${having}
        ORDER BY started_at DESC
        LIMIT ?`
     )
@@ -805,8 +809,12 @@ export async function listMatchCash(d1: D1Database, matchId: string, limit = 200
  * 每行带 `match_id` / `map`，所以「哪一局」由页面直接展示。
  */
 export async function listAllMatchCash(d1: D1Database, sinceDays: number | null = 30, limit = 20000): Promise<unknown[]> {
+  // 同 listCashMatches：聚合过滤放 HAVING（子查询里 GROUP BY match_id）
   const where = sinceDays
-    ? `WHERE match_id IN (SELECT match_id FROM match_cash GROUP BY match_id HAVING datetime(MIN(first_seen)) >= datetime('now', '-${Math.floor(sinceDays)} days'))`
+    ? `WHERE match_id IN (
+         SELECT match_id FROM match_cash GROUP BY match_id
+         HAVING datetime(MIN(first_seen)) >= datetime('now', '-${Math.floor(sinceDays)} days')
+       )`
     : "";
   const r = await d1
     .prepare(
