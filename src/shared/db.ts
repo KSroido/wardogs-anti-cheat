@@ -172,8 +172,8 @@ export async function insertKill(d1: D1Database, k: KillEvent, at: string): Prom
       `INSERT INTO kills (
          at, match_id, match_seconds, server_id, server_name, map,
          killer, killer_steam_id, killer_faction, victim, victim_steam_id, victim_faction,
-         weapon, cause, kill_class, too_far, headshot, hit_part, suicide, note, raw
-       ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+         weapon, cause, kill_class, too_far, headshot, hit_part, suicide, note, raw, distance_m
+       ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
     )
     .bind(
       at,
@@ -196,7 +196,8 @@ export async function insertKill(d1: D1Database, k: KillEvent, at: string): Prom
       k.hitPart ?? "",
       k.suicide ? 1 : 0,
       k.note ?? "",
-      k.raw ? JSON.stringify(k.raw) : null
+      k.raw ? JSON.stringify(k.raw) : null,
+      k.distanceM ?? null
     )
     .run();
 }
@@ -902,5 +903,92 @@ export async function listMatchCashForMatches(d1: D1Database, matchIds: string[]
     out.push(...(r.results ?? []));
   }
   return out;
+}
+
+// ---------- Kill feed 实时事件（feed_events 表；hook 写、cron 消费） ----------
+
+export interface FeedEventRow {
+  type: string;
+  eventId: string;
+  steamId: string;
+  playerName: string;
+  matchId: string;
+  players: number | null;
+}
+
+/**
+ * 批量落 feed 实时事件（player_joined / player_left …）。
+ *
+ * `event_id` 上有 UNIQUE 索引：Nightwatch 重发同一个 POST 时 `ON CONFLICT DO NOTHING`
+ * 直接丢掉，不会重复入库 → 下游游标消费也就天然幂等。单条语句只写 7 个参数，
+ * 但一次 POST 可能带几十条事件 → 照 `upsertMatchCash` 的先例按 90 参数分块。
+ */
+const FEED_ROWS_PER_STMT = 12; // 12 行 × 7 参数 = 84，< 100
+
+export async function insertFeedEvents(d1: D1Database, rows: FeedEventRow[]): Promise<void> {
+  if (!rows.length) return;
+  const at = nowIso();
+  const stmts: D1PreparedStatement[] = [];
+  for (let i = 0; i < rows.length; i += FEED_ROWS_PER_STMT) {
+    const chunk = rows.slice(i, i + FEED_ROWS_PER_STMT);
+    const values = chunk.map(() => "(?,?,?,?,?,?,?)").join(",");
+    const params = chunk.flatMap((r) => [
+      at,
+      r.type,
+      r.eventId || "",
+      r.steamId,
+      r.playerName || "",
+      r.matchId || "",
+      r.players ?? null
+    ]);
+    stmts.push(
+      d1
+        .prepare(
+          `INSERT INTO feed_events (at, type, event_id, steam_id, player_name, match_id, players)
+           VALUES ${values}
+           ON CONFLICT(type, event_id) DO NOTHING`
+        )
+        .bind(...params)
+    );
+  }
+  await d1.batch(stmts);
+}
+
+/** 读 type 类型的 feed 事件（id 升序，只取 id > cursor 的），供 cron 游标消费 */
+export async function listFeedEvents(
+  d1: D1Database,
+  type: string,
+  afterId: number,
+  limit = 100
+): Promise<Array<{ id: number; at: string; steam_id: string; player_name: string | null; match_id: string | null; players: number | null }>> {
+  const r = await d1
+    .prepare(
+      `SELECT id, at, steam_id, player_name, match_id, players
+       FROM feed_events
+       WHERE type = ? AND id > ?
+       ORDER BY id ASC
+       LIMIT ?`
+    )
+    .bind(type, afterId, limit)
+    .all();
+  return (r.results ?? []) as Array<{
+    id: number;
+    at: string;
+    steam_id: string;
+    player_name: string | null;
+    match_id: string | null;
+    players: number | null;
+  }>;
+}
+
+/** 读/写 feed 消费游标（每个 type 一个 flag：`feed_cursor_player_joined` 等） */
+export async function getFeedCursor(d1: D1Database, type: string): Promise<number> {
+  const v = await getFlag(d1, `feed_cursor_${type}`);
+  const n = Number(v);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+}
+
+export async function setFeedCursor(d1: D1Database, type: string, id: number): Promise<void> {
+  await setFlag(d1, `feed_cursor_${type}`, String(id));
 }
 

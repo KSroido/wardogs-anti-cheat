@@ -18,6 +18,8 @@ export const CONFIG = {
 
   /** 「过远击杀」标签关键字：contextTags 里命中任一即视为过远（Nightwatch 打标，忽略大小写） */
   tooFarTagKeywords: ["toofar", "longshot"],
+  /** Season 2「过远击杀」按距离判定：步兵枪械 distance（米）≥ 该值即过远（`isTooFar`） */
+  tooFarMinMeters: 300,
 
   /** 判定阈值 */
   // 改名：renameWindowMinutes 窗口内改名 >= renameCountThreshold 次 → 直接扣 renameAmount

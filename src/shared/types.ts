@@ -41,11 +41,15 @@ export interface KillEvent {
   cause?: string;
   /** 击杀分类：infantry / vehicle / buildable / other（由 cause 前缀判定） */
   killClass?: string;
-  /** 是否「过远击杀」（来自 contextTags 的 too-far 标签，由 hub 端判定） */
+  /** 是否「过远击杀」（Season 2：按 distance 数值判定，见 config.tooFarMinMeters；旧版靠 contextTags） */
   tooFar?: boolean;
   headshot?: boolean;
   hitPart?: string;
   suicide?: boolean;
+  /** 击杀者与被击杀者同阵营（feed `teamkill` 字段，Season 2 起提供） */
+  teamkill?: boolean;
+  /** 击杀距离（米；feed `distance` 单位是厘米，换算后落库） */
+  distanceM?: number | null;
   note?: string;
   raw?: unknown;
 }

@@ -50,11 +50,34 @@ function isKillLike(o: AnyObj): boolean {
   );
 }
 
+/**
+ * Season 2 kill feed 的 `distance` 单位是**厘米**（实测：AK74M 5260 = 52.6m，
+ * 坦克炮 67445 = 674m）。落库统一换算成米。
+ */
+function toMeters(raw: unknown): number | null {
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  return Math.round(n / 10) / 100;
+}
+
+/**
+ * 「过远击杀」判定：Season 2 起按 distance 数值（步兵枪械，排除载具/建筑）。
+ * 旧版只认 contextTags 的 TooFar/LongShot 标签，但新 feed 从不打这个标签（7 天 0 条），规则形同虚设。
+ */
+function isTooFar(cause: string, distanceM: number | null): boolean {
+  if (distanceM === null || distanceM < CONFIG.tooFarMinMeters) return false;
+  const cls = classifyCause(cause);
+  return cls === "infantry";
+}
+
 function toKill(o: AnyObj): KillEvent {
   const tags = pick<unknown[]>(o, "contextTags", "ContextTags", []);
   const cause = pick<string>(o, "cause", "Cause", "");
   const killerId = pick<string>(o, "killerSteamId", "KillerSteamId", "");
   const victimId = pick<string>(o, "victimSteamId", "VictimSteamId", "");
+  const distanceM = toMeters(pick<unknown>(o, "distance", "Distance", null));
+  // Season 2 不再打 Suicide tag：自杀/环境死亡表现为「只有 victim、没有 killer」
+  const suicide = hasAnyTag(tags, ["suicide"]) || (!!victimId && !killerId);
   return {
     at: "",
     matchSeconds: pick<number>(o, "eventTime", "EventTime", 0),
@@ -71,10 +94,12 @@ function toKill(o: AnyObj): KillEvent {
     weapon: cause,
     cause,
     killClass: classifyCause(cause),
-    tooFar: hasAnyTag(tags, CONFIG.tooFarTagKeywords),
+    tooFar: isTooFar(cause, distanceM),
     headshot: hasAnyTag(tags, ["headshot"]),
     hitPart: "",
-    suicide: hasAnyTag(tags, ["suicide"]) || (!!killerId && killerId === victimId),
+    suicide,
+    teamkill: pick<boolean>(o, "teamkill", "Teamkill", false) === true,
+    distanceM,
     note: "",
     raw: o
   };
@@ -101,28 +126,60 @@ export async function ingest(request: Request, env: Env, ctx: ExecutionContext):
 
   if (parsed == null) return json({ ok: true, processed: 0 });
 
+  const joinRows: db.FeedEventRow[] = [];
   const events = normalizeEvents(parsed);
   for (const ev of events) {
+    const type = pick<string>(ev, "type", "Type", "").toLowerCase();
+    // 实时进/退服事件：落 feed_events（UNIQUE 去重），cron 沿游标消费（进服私聊/欢迎/下线播报）
+    if (type === "player_joined" || type === "player_left") {
+      const steamId = pick<string>(ev, "playerSteamId", "PlayerSteamId", "");
+      if (steamId) {
+        joinRows.push({
+          type,
+          eventId: pick<string>(ev, "eventId", "EventId", ""),
+          steamId,
+          playerName: pick<string>(ev, "playerName", "PlayerName", ""),
+          matchId: pick<string>(ev, "matchId", "MatchId", ""),
+          players: Number(pick<unknown>(ev, "players", "Players", NaN)) || null
+        });
+      }
+      continue;
+    }
+    // 对局状态：PreMatch = 新一局开始（哪怕 matchId 没变，实测同图多局共用 matchId）→ 重置
+    if (type === "match_state") {
+      const state = pick<string>(ev, "state", "State", "");
+      const matchId = pick<string>(ev, "matchId", "MatchId", "");
+      const mapName = pick<string>(ev, "mapName", "MapName", "");
+      if (matchId && (state === "MatchState.PreMatch" || state.startsWith("MatchState.Playing"))) {
+        await maybeResetMatch(env, matchId, mapName);
+      }
+      continue;
+    }
     if (isKillLike(ev)) {
       await processKill(env, ctx, toKill(ev));
     }
-    // TODO: 后续可扩展 join/leave/rename 等其它事件类型
   }
+  if (joinRows.length) await db.insertFeedEvents(env.DB, joinRows);
 
   return json({ ok: true, processed: events.length });
 }
 
-async function maybeResetMatch(env: Env, newMatchId: string): Promise<void> {
+async function maybeResetMatch(env: Env, newMatchId: string, mapName = ""): Promise<void> {
   if (!newMatchId) return;
   const KEY = "current_match";
-  // 换图瞬间击杀事件是**连着来**的，Nightwatch 会用并发请求转发，两个请求可能同时读到旧 matchId。
-  // 原来的「读 flag → 判断 → 重置 → 写 flag」是读改写，没有原子性：两边都认为该由自己换局，
-  // 于是 resetMatch 跑了两遍（把并发请求刚写入的本局统计全清空 = 数据丢失），欢迎播报也走两遍。
-  // 现在改成**先抢锁再干活**：只有把 flag 从旧值改成新值成功的那一轮才继续。
+  // Season 2 实测：**同一张图的多局共用同一个 matchId**（matchId 只在换图时变），
+  // 所以「matchId 变了才重置」的旧逻辑在换图之外的局与局之间从不触发 = 业力/统计跨局累积（bug）。
+  // 现在以 feed 的 match_state 为准：新一局的 PreMatch / Playing 事件到来就重置。
+  // 仍保留 matchId 变化触发（兼容旧格式/兜底），并抢锁防并发转发重复重置。
   const current = await db.getFlag(env.DB, KEY);
-  if (current === newMatchId) return;
+  if (current === newMatchId) {
+    const state = (await db.getFlag(env.DB, "match_state_flag")) || "";
+    if (state === "playing") return; // 本局已处理过，不重复重置
+  }
   const won = await db.claimOrInit(env.DB, KEY, current, newMatchId);
   if (!won) return; // 输的请求只是本局的后续事件，不要重置、不要播报
+  await db.setFlag(env.DB, "match_state_flag", "playing");
+  if (mapName) await db.setFlag(env.DB, "current_map", mapName);
   await db.resetMatch(env.DB);
   // 新对局：欢迎在线的赞助商（与 joinPoll 共用去重表，不会和那边重复播）
   await welcomeOnNewMatch(env);

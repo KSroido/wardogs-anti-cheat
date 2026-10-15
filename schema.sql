@@ -154,6 +154,21 @@ CREATE TABLE IF NOT EXISTS match_cash (
 CREATE INDEX IF NOT EXISTS idx_match_cash_match ON match_cash(match_id, cash DESC);
 CREATE INDEX IF NOT EXISTS idx_match_cash_last  ON match_cash(last_seen);
 
+-- 11) Kill feed 实时事件（player_joined / player_left …）：hook 落库，cron 消费（见 src/cron/feed.ts）
+--     event_id 是 Nightwatch 事件 UUID，UNIQUE 防重发。
+CREATE TABLE IF NOT EXISTS feed_events (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  at          TEXT NOT NULL,
+  type        TEXT NOT NULL,
+  event_id    TEXT,
+  steam_id    TEXT NOT NULL,
+  player_name TEXT,
+  match_id    TEXT,
+  players     INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_feed_events_type_id ON feed_events(type, id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_feed_events_uniq ON feed_events(type, event_id);
+
 -- 11) 对局内「阵营总金钱」时间序列（`/cash` 的 CASH THIS MATCH 图）
 --     每分钟每阵营一条：这一刻**当前在场**该阵营玩家的 `cash` 之和（NW 面板同款算法）。
 --     `cash` 会随进出服波动（人走了总额掉），正常现象。
