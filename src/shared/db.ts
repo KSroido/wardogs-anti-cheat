@@ -757,8 +757,14 @@ export async function upsertMatchCash(d1: D1Database, rows: MatchCashSample[]): 
   await d1.batch(stmts);
 }
 
-/** 对局列表（按开始时间倒序）：每局的人数、最高入账、地图、起止时间 */
-export async function listCashMatches(d1: D1Database, limit = 50): Promise<unknown[]> {
+/**
+ * 对局列表（按开始时间倒序）：每局的人数、最高入账、地图、起止时间。
+ *
+ * `sinceDays` = 只看最近 N 天（按 `MIN(first_seen)` 算，`null` = 不限）。
+ * `/cash` 页面用 **30 天**：一次把近一个月的局全拉出来，前端自己分块渲染。
+ */
+export async function listCashMatches(d1: D1Database, sinceDays: number | null = 30, limit = 2000): Promise<unknown[]> {
+  const where = sinceDays ? `WHERE datetime(MIN(first_seen)) >= datetime('now', '-${Math.floor(sinceDays)} days')` : "";
   const r = await d1
     .prepare(
       `SELECT match_id,
@@ -769,6 +775,7 @@ export async function listCashMatches(d1: D1Database, limit = 50): Promise<unkno
               MAX(last_seen)    AS last_seen,
               MAX(updated_at)   AS updated_at
        FROM match_cash
+       ${where}
        GROUP BY match_id
        ORDER BY started_at DESC
        LIMIT ?`
@@ -794,14 +801,18 @@ export async function listMatchCash(d1: D1Database, matchId: string, limit = 200
 }
 
 /**
- * **所有对局的所有人**（给 `/cash` 页面用：一张表、前端自己筛某一局/排序）。
- * 每行带 `match_id` / `map`，所以「哪一局」这一列由页面直接展示。
+ * **最近 `sinceDays` 天所有对局的所有人**（给 `/cash` 页面用，前端按局分组渲染）。
+ * 每行带 `match_id` / `map`，所以「哪一局」由页面直接展示。
  */
-export async function listAllMatchCash(d1: D1Database, limit = 5000): Promise<unknown[]> {
+export async function listAllMatchCash(d1: D1Database, sinceDays: number | null = 30, limit = 20000): Promise<unknown[]> {
+  const where = sinceDays
+    ? `WHERE match_id IN (SELECT match_id FROM match_cash GROUP BY match_id HAVING datetime(MIN(first_seen)) >= datetime('now', '-${Math.floor(sinceDays)} days'))`
+    : "";
   const r = await d1
     .prepare(
       `SELECT match_id, map, steam_id, name, faction, cash, samples, first_seen, last_seen
        FROM match_cash
+       ${where}
        ORDER BY cash DESC
        LIMIT ?`
     )
@@ -836,40 +847,52 @@ export async function insertCashSeries(
 
 /**
  * 取若干对局的阵营金钱曲线（按时间正序），给 `/cash` 画图用。
- * `matchIds` 会按 `SQL_IN_CHUNK - 1` 截断（占位符 + `LIMIT` 的 1 个参数不能超上限）。
+ *
+ * `matchIds` 超过 `SQL_IN_CHUNK - 1` 时**自动分批查询再拼起来**（D1 单语句绑定参数上限实测约 100，
+ * 见 `SQL_IN_CHUNK` 注释）—— 30 天的对局数轻松超过 89 局，所以这里必须分批。
  */
-export async function listCashSeries(d1: D1Database, matchIds: string[], limit = 8000): Promise<unknown[]> {
-  const ids = matchIds.filter(Boolean).slice(0, SQL_IN_CHUNK - 1);
+export async function listCashSeries(d1: D1Database, matchIds: string[], limit = 50000): Promise<unknown[]> {
+  const ids = matchIds.filter(Boolean);
   if (!ids.length) return [];
-  const ph = ids.map(() => "?").join(",");
-  const r = await d1
-    .prepare(
-      `SELECT match_id, at, faction, cash, players
-       FROM match_cash_series
-       WHERE match_id IN (${ph})
-       ORDER BY at ASC
-       LIMIT ?`
-    )
-    .bind(...ids, limit)
-    .all();
-  return r.results ?? [];
+  const out: unknown[] = [];
+  for (let i = 0; i < ids.length; i += SQL_IN_CHUNK - 1) {
+    const batch = ids.slice(i, i + SQL_IN_CHUNK - 1);
+    const ph = batch.map(() => "?").join(",");
+    const r = await d1
+      .prepare(
+        `SELECT match_id, at, faction, cash, players
+         FROM match_cash_series
+         WHERE match_id IN (${ph})
+         ORDER BY at ASC
+         LIMIT ?`
+      )
+      .bind(...batch, limit)
+      .all();
+    out.push(...(r.results ?? []));
+  }
+  return out;
 }
 
-/** 取若干对局的逐人入账（给 `/cash` 的「全部对局」视图：只拉最近几局，够看就行） */
-export async function listMatchCashForMatches(d1: D1Database, matchIds: string[], limit = 5000): Promise<unknown[]> {
-  const ids = matchIds.filter(Boolean).slice(0, SQL_IN_CHUNK - 1);
+/** 取若干对局的逐人入账（给 `/cash` 页面：按局分批查询再拼接，同 `listCashSeries`） */
+export async function listMatchCashForMatches(d1: D1Database, matchIds: string[], limit = 50000): Promise<unknown[]> {
+  const ids = matchIds.filter(Boolean);
   if (!ids.length) return [];
-  const ph = ids.map(() => "?").join(",");
-  const r = await d1
-    .prepare(
-      `SELECT match_id, map, steam_id, name, faction, cash, samples, first_seen, last_seen
-       FROM match_cash
-       WHERE match_id IN (${ph})
-       ORDER BY cash DESC
-       LIMIT ?`
-    )
-    .bind(...ids, limit)
-    .all();
-  return r.results ?? [];
+  const out: unknown[] = [];
+  for (let i = 0; i < ids.length; i += SQL_IN_CHUNK - 1) {
+    const batch = ids.slice(i, i + SQL_IN_CHUNK - 1);
+    const ph = batch.map(() => "?").join(",");
+    const r = await d1
+      .prepare(
+        `SELECT match_id, map, steam_id, name, faction, cash, samples, first_seen, last_seen
+         FROM match_cash
+         WHERE match_id IN (${ph})
+         ORDER BY cash DESC
+         LIMIT ?`
+      )
+      .bind(...batch, limit)
+      .all();
+    out.push(...(r.results ?? []));
+  }
+  return out;
 }
 

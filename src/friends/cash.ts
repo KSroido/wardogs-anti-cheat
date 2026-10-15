@@ -17,15 +17,15 @@
 //
 // 路由/鉴权在 `src/friends/index.ts`（Route：`wardogs.ksroido.art/cash*`，见 wrangler.friends.jsonc）。
 //   GET /cash              → HTML 页面
-//   GET /cash/api          → { matches, rows, series }   最近几局（默认 12 局）的全部数据
+//   GET /cash/api          → { matches, rows, series }   最近 30 天所有对局的全部数据
 //   GET /cash/api?match=X  → { match, rows, series }     只给 X 这一局
 
 import * as db from "../shared/db";
 import type { Env } from "../shared/types";
 import { json } from "../shared/util";
 
-/** 「全部对局」视图一次拉几局（多了页面太重；其它局用下拉选，会单独请求） */
-const PAGE_MATCHES = 12;
+/** `/cash` 一次拉多少天的对局（30 天，覆盖整个活动期还有余） */
+const CASH_DAYS = 30;
 
 const STYLE = `
 body{font:14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans SC",sans-serif;margin:0;background:#0f1115;color:#e6e8eb}
@@ -110,14 +110,17 @@ function setData(d){
 }
 
 function loadAll(){
-  document.getElementById("tables").innerHTML='<section><p class="small">加载中…</p></section>';
+  document.getElementById("tables").innerHTML='<section><p class="small">加载中…（最近 30 天全部对局）</p></section>';
   fetch("/cash/api?"+q({})).then(function(r){return r.json();}).then(function(d){ setData(d); fillSelect(); render(); });
 }
 
 function loadOne(mid){
+  // 单局数据并进本地缓存（不清掉已有的，方便来回切）
   document.getElementById("tables").innerHTML='<section><p class="small">加载中…</p></section>';
   fetch("/cash/api?"+q({match:mid})).then(function(r){return r.json();}).then(function(d){
-    ALL=(d.rows||[]); SERIES=(d.series||[]); LOADED={}; if(mid) LOADED[mid]=1; index();
+    (d.rows||[]).forEach(function(r){ if(!ALL.some(function(x){return x.match_id===r.match_id&&x.steam_id===r.steam_id;})) ALL.push(r); });
+    (d.series||[]).forEach(function(s){ SERIES.push(s); });
+    LOADED[mid]=1; index();
     render();
   });
 }
@@ -125,7 +128,7 @@ function loadOne(mid){
 function fillSelect(){
   var sel=document.getElementById("sel");
   var want=sel.value||new URLSearchParams(location.search).get("match")||"";
-  sel.innerHTML='<option value="">最近 '+PAGE_MATCHES+' 局（共记录 '+MATCHES.length+' 局）</option>'+MATCHES.map(function(m){
+  sel.innerHTML='<option value="">最近 30 天全部对局（'+MATCHES.length+' 局 / '+ALL.length+' 人次）</option>'+MATCHES.map(function(m){
     return '<option value="'+esc(m.match_id)+'">第 '+(ORD[m.match_id]||"?")+' 局 · '+ts(m.started_at)+' · '+esc(m.map||"?")+' · '+num(m.players)+'人 · 榜首 '+num(m.top_cash)+'</option>';
   }).join("");
   if(want) sel.value=want;
@@ -170,19 +173,34 @@ function buildSeries(mid){
     if(lk.indexOf("valkyra")>=0) name="Valkyra"; else if(lk.indexOf("lonestar")>=0) name="Lonestar"; else if(lk.indexOf("manticore")>=0) name="Manticore";
     out.push({key:f,label:name,color:colorOf(lk.indexOf("valkyra")>=0?"valkyra":lk.indexOf("lonestar")>=0?"lonestar":lk.indexOf("manticore")>=0?"manticore":lk),vals:times.map(function(t){return byAt[t][f]||0;})});
   });
+
+  // 裁掉结尾的「换局塌陷」：新一局开始时玩家 cash 归零，但 hook 可能还没换 current_match，
+  // 于是旧 match_id 会多出几个接近 0 的点（NW 面板不会遇到，因为他只画当前局）。
+  // 规则：从尾部往前，只要「三队合计」低于峰值的 20% 就丢掉（正常局末不会掉到 20% 以下）。
+  var totals=out[0].vals, peakTotal=0;
+  totals.forEach(function(v){ if(v>peakTotal) peakTotal=v; });
+  var cut=times.length-1;
+  while(cut>0 && peakTotal>0 && totals[cut] < peakTotal*0.2) cut--;
+  if(cut<times.length-1){ out.forEach(function(l){ l.vals=l.vals.slice(0,cut+1); }); times=times.slice(0,cut+1); }
+
+  // 每条线的首值 / 峰值 / 末值，页面上直接给「峰值」（一局打完看这个最实在）
+  out.forEach(function(l){
+    l.first=l.vals[0]||0;
+    l.last=l.vals[l.vals.length-1]||0;
+    var m=0; l.vals.forEach(function(v){ if(v>m) m=v; });
+    l.peak=m;
+  });
   return {times:times, lines:out};
 }
 
 function legendHtml(s){
   return '<div class="legend">'+s.lines.map(function(l){
-    var first=null,last=null;
-    for(var i=0;i<l.vals.length;i++){ if(first===null) first=l.vals[i]; last=l.vals[i]; }
-    var d=(last||0)-(first||0), pct=(first>0)?(d/first*100):0;
+    var d=(l.peak||0)-(l.first||0), pct=(l.first>0)?(d/l.first*100):0;
     var cls=d>0?"up":(d<0?"down":"");
     var arrow=d>0?"▲":(d<0?"▼":"·");
-    return '<div class="item"><span class="k"><span class="dot" style="background:'+l.color+'"></span>'+esc(l.label)+'</span>'+
-      '<span class="v">'+num(last)+'</span>'+
-      '<span class="d '+cls+'">'+arrow+' '+kfmt(Math.abs(d))+(first>0?' ('+(pct>=0?'+':'')+pct.toFixed(1)+'%)':'')+'</span></div>';
+    return '<div class="item" title="首值 '+num(l.first)+' / 峰值 '+num(l.peak)+' / 末值 '+num(l.last)+'"><span class="k"><span class="dot" style="background:'+l.color+'"></span>'+esc(l.label)+'</span>'+
+      '<span class="v">'+num(l.peak)+'</span>'+
+      '<span class="d '+cls+'">'+arrow+' '+kfmt(Math.abs(d))+(l.first>0?' ('+(pct>=0?'+':'')+pct.toFixed(1)+'%)':'')+'</span></div>';
   }).join("")+'</div>';
 }
 
@@ -252,7 +270,7 @@ function render(){
     var ml=MATCH_LAST[mid]||0;
     var s=buildSeries(mid);
     var start=ts(m.started_at||rows[0].first_seen);
-    var end=ts(ml||(s?s.times[s.times.length-1]:""));
+    var end=ts((s&&s.times.length?s.times[s.times.length-1]:"")||ml);
     var body=rows.map(function(r,i){
       var last=Date.parse(r.last_seen||"")||0;
       var left=(ml && last && (ml-last)>180000);
@@ -317,23 +335,23 @@ function setup(){
 setup();
 `;
 
-/** 页面脚本（把 token 和「一次拉几局」注入模板） */
+/** 页面脚本（把 token 注入模板） */
 function scriptFor(token: string): string {
-  return SCRIPT_TEMPLATE.replace("__TOKEN__", JSON.stringify(token || "")).replace(/PAGE_MATCHES/g, String(PAGE_MATCHES));
+  return SCRIPT_TEMPLATE.replace("__TOKEN__", JSON.stringify(token || ""));
 }
 
 export function cashPage(token: string): Response {
   const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>金钱排行榜</title><style>${STYLE}</style></head>
 <body><main>
 <h1>金钱排行榜</h1>
-<p class="sub">每个对局一块：上面是这一局的「CASH THIS MATCH」图（三队 + 合计，每分钟一个点），下面是逐人榜。点表头可升/降序。<a href="/dashboard${token ? "?token=" + encodeURIComponent(token) : ""}">→ 后台面板</a></p>
+<p class="sub">最近 30 天的每个对局一块：上面是这一局的「CASH THIS MATCH」图（三队 + 合计，每分钟一个点），下面是逐人榜。点表头可升/降序。<a href="/dashboard${token ? "?token=" + encodeURIComponent(token) : ""}">→ 后台面板</a></p>
 
 <div class="row">
   <select id="sel"></select>
   <input id="search" placeholder="按名字 / SteamID 搜" />
   <button class="btn" id="refresh">刷新</button>
 </div>
-<p class="hint"><code>cash</code> = Nightwatch 的「<b>本局赚到的钱</b>」（局内入账，不是存款/余额）；局内只增不减，所以每人每局取最大值。<b>中途退出的人也在榜上</b>（标「提前退出」，成绩照算）。曲线是<b>当前在场</b>各队之和，会随进出服波动。本地时间显示。</p>
+<p class="hint"><code>cash</code> = Nightwatch 的「<b>本局赚到的钱</b>」（局内入账，不是存款/余额）；局内只增不减，所以每人每局取最大值。<b>中途退出的人也在榜上</b>（标「提前退出」，成绩照算）。曲线上的数字是<b>该队本局峰值</b>（当前在场所有人之和的最大值；换局瞬间全部归零，已忽略）。本地时间显示。</p>
 
 <div id="tables"></div>
 <p class="small" id="count"></p>
@@ -351,14 +369,13 @@ export async function cashApi(env: Env, request: Request): Promise<Response> {
     ]);
     return json({ match, rows, series });
   }
-  const matches = await db.listCashMatches(env.DB, 200);
+  const matches = await db.listCashMatches(env.DB, CASH_DAYS, 2000);
   const ids = matches
     .map((m) => String((m as { match_id?: unknown }).match_id ?? ""))
-    .filter(Boolean)
-    .slice(0, PAGE_MATCHES);
+    .filter(Boolean);
   const [rows, series] = await Promise.all([
-    db.listMatchCashForMatches(env.DB, ids, 5000),
-    db.listCashSeries(env.DB, ids, 8000)
+    db.listMatchCashForMatches(env.DB, ids, 50000),
+    db.listCashSeries(env.DB, ids, 50000)
   ]);
   return json({ matches, rows, series });
 }
