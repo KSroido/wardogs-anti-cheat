@@ -114,5 +114,6 @@ npx wrangler d1 execute wardogs-anticheat --remote --command="UPDATE flags SET v
 | 等级/私密/无资料页/封禁记录误封 | `config.ts` 的 `steamLevelBanMax` / `steamBanPrivateProfile` / `steamBanNoProfile` / `steamBanMinBans`；或面板把 `steamWhitelist` 加人（自动回溯解封） |
 | 白名单已加但没解封 | `worker_errors` 里有没有 `whitelist unban … failed`；NW 登录/serverId 是否正常；`actions` 表该 steamId 的 `regionban` 是否仍为 `executed` |
 | 一轮 cron 超时 | 满人时子请求多，看是否有任务没做批量/去重；可临时关掉部分功能（上面的 flag） |
+| `worker_errors` 里 `D1_ERROR: too many SQL variables at offset …` | **单条语句绑定参数上限实测约 100**（不是 270）。多行 `INSERT … VALUES (…),(…)` 必须分块：见 `db.ts` 的 `SQL_IN_CHUNK`(90) / `CASH_ROWS_PER_STMT`(9，每行 10 个参数)。报错会连带整个 cron 任务失败（例如 `match_cash` 停止更新） |
 
 更多排错见 [../shared/OPERATIONS.md](../shared/OPERATIONS.md)。
