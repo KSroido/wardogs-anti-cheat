@@ -36,7 +36,8 @@ CREATE TABLE IF NOT EXISTS kills (
   hit_part        TEXT,
   suicide         INTEGER DEFAULT 0,
   note            TEXT,
-  raw             TEXT
+  raw             TEXT,
+  distance_m      REAL
 );
 CREATE INDEX IF NOT EXISTS idx_kills_killer ON kills(killer_steam_id, at);
 CREATE INDEX IF NOT EXISTS idx_kills_victim ON kills(victim_steam_id, at);

@@ -73,8 +73,13 @@
 
 ## 对局赚钱榜（`/cash`）
 
-**每个对局一块**：上面是这一局的「CASH THIS MATCH」图（Total + 三个阵营四条线，每分钟一个点，
-鼠标划过有十字线提示），下面是该局的**逐人金钱排行榜**（玩家 / SteamID / 本局入账，表头可点升/降序）。
+**最近 30 天的每个对局一块**（下拉可只看某一局、或按名字/SteamID 搜），块里两样东西：
+
+1. **CASH THIS MATCH 图**（照 Nightwatch 面板的样子）：Total + Valkyra / Lonestar / Manticore 四条线，
+   每分钟一个点；图例是「该队本局**峰值** + 相对首采样的涨幅」，鼠标划过显示那一刻各队的值；
+2. 该局**逐人金钱排行榜**（名次 / 玩家 / SteamID / 本局入账 / 最后采样），表头可点升/降序。
+
+每局标题写清「第 N 局 + 起止时间 + 地图 + 人数 + 榜首」（第 N 局按时间从早到晚编号），方便人工核对是哪一场。
 
 数据来自 D1 两张表（**cron 每分钟采样**，见 [../cron/README.md](../cron/README.md) 的 3.57）：
 
@@ -86,7 +91,7 @@
 | 路由 | 方法 | 鉴权 | 说明 |
 | --- | --- | --- | --- |
 | `/cash` | GET | `ADMIN_TOKEN`（**可选**，同 `/friends`） | 页面；支持 `?match=<matchId>` 直接定位某一局（可分享给合作方） |
-| `/cash/api` | GET | 同上 | `{ matches, rows, series }` —— 最近 12 局的完整数据（再往前的局用下拉选，会单独请求） |
+| `/cash/api` | GET | 同上 | `{ matches, rows, series }` —— 最近 30 天所有对局的全部数据 |
 | `/cash/api?match=<matchId>` | GET | 同上 | `{ match, rows, series }` —— 只要这一局 |
 
 - `cash` = Nightwatch `/players` 的字段，**本局赚到的钱**（局内入账，**不是**存款/余额），局内单调递增、换局归零

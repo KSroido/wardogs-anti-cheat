@@ -1,19 +1,22 @@
 // 金钱排行榜（`/cash`）—— 独立 Worker 3（`wardogs-anticheat-friends`）
 //
-// 每个对局一块，块里两样东西：
-//   1) **CASH THIS MATCH 图**（照 Nightwatch 面板的样子）：Total + 三个阵营各一条线，
-//      上面是「当前值 + 相对本局第一次采样的涨幅」，鼠标划过去有十字线提示；
-//   2) 该局**逐人金钱排行榜**（玩家 / SteamID / 本局入账），表头可点升/降序。
-// 版式参考 NW 自己的 leaderboard，但只留最需要的那几列。
+// 照着 Nightwatch 面板 Overview 那张「CASH THIS MATCH」抄的（js/cash-chart.js 的 canvas 画法）：
+//   - 每个对局一块：上面是图（Total + Valkyra / Lonestar / Manticore 四条线，每分钟一个点，
+//     图例可点隐藏/显示某条线，鼠标有十字线 tooltip），下面是该局逐人金钱排行榜；
+//   - canvas：dpr 缩放、4 条网格、max×1.12 留白、Total 线下 0.12 半透明填充、画线 shadowBlur 发光、
+//     线宽 total 2.4 / 队线 1.6、右端点一个圆点 + 数值小牌 —— 全是 NW 同款参数；
+//   - 配色也是 NW wardogs 主题同款（#d4af37 / #e05a5a / #5b9bd5 / #5cb87a）。
 //
-// 存储（都在 D1，cron 每分钟写一次，见 `src/cron/cash.ts`）：
-//   - `match_cash`        逐人：`(match_id, steam_id)` 取**最大值**（钱只增不减，幂等）
-//     → 谁赚了多少；**中途退出的人也在**（增量采样，最后一份样本留着）。
-//   - `match_cash_series` 阵营时间序列：每分钟每阵营一条，`cash` = 当前在场该阵营所有人的 `cash` 之和
-//     → NW 那张图（算法和 NW 面板自己一样：按阵营求和，所以会随进出服波动）。
+// 和 NW 的差异（写明，别当成 bug）：
+//   - NW 只画「当前正在打的这一局」，数据只存在**浏览器 sessionStorage**（关页面就没了，最多 2160 点）；
+//     我们落在 D1（`match_cash_series`，cron 每分钟采样），所以**每一局都有一张、永久可回看**；
+//   - NW 的换局重置靠「matchKey 变了 / 地图变了 / 记分板清零」清空数组；我们按 match_id 天然分块，
+//     另外把换局瞬间误记进旧局的「归零尾巴」裁掉（buildSeries 里的 20% 规则）；
+//   - 图例的「涨幅」NW 是当前值相对第一个点；我们给「峰值相对第一个点」（一局打完看峰值最实在，
+//     悬停提示里有首值/峰值/末值）。
 //
-// 关于 `cash`：Nightwatch `/players` 的字段 = **本局赚到的钱**（局内入账，不是存款/余额），
-// 局内单调递增、换局归零。花销不用管。
+// 逐人榜的口径：`cash` = NW `/players` 的字段 = **本局赚到的钱**（局内入账，不是存款/余额），
+// 局内只增不减、换局归零 → 每人每局取最大值（`match_cash` 表）。中途退出的人也在（标「提前退出」）。
 //
 // 路由/鉴权在 `src/friends/index.ts`（Route：`wardogs.ksroido.art/cash*`，见 wrangler.friends.jsonc）。
 //   GET /cash              → HTML 页面
@@ -27,50 +30,63 @@ import { json } from "../shared/util";
 /** `/cash` 一次拉多少天的对局（30 天，覆盖整个活动期还有余） */
 const CASH_DAYS = 30;
 
+/** 图表 canvas 高度（NW 的 #cash-canvas 是 280px） */
+const CHART_H = 280;
+
 const STYLE = `
-body{font:14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans SC",sans-serif;margin:0;background:#0f1115;color:#e6e8eb}
+body{font:14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans SC",sans-serif;margin:0;background:#0b0f12;color:#eaeaea}
 main{max-width:1100px;margin:0 auto;padding:24px 20px 60px}
 h1{font-size:20px;margin:0 0 6px}
-.sub{color:#9aa4b2;margin:0 0 16px}
-a{color:#3b82f6;text-decoration:none}
+.sub{color:#8b9aa6;margin:0 0 16px}
+a{color:#d4af37;text-decoration:none}
 a:hover{text-decoration:underline}
 .row{display:flex;gap:8px;margin:0 0 14px;align-items:center;flex-wrap:wrap}
-select,input{padding:8px 10px;border-radius:8px;border:1px solid #2a2f3a;background:#0b0e14;color:#e6e8eb;font-size:13px}
+select,input{padding:8px 10px;border-radius:8px;border:1px solid rgba(90,106,117,.4);background:#0b0f12;color:#eaeaea;font-size:13px}
 input{flex:1;min-width:180px}
 select{min-width:300px}
-button.btn{padding:8px 14px;border-radius:8px;border:0;background:#3b82f6;color:#fff;font-size:13px;cursor:pointer}
-button.btn:hover{background:#2563eb}
-.hint{color:#9aa4b2;font-size:12px;margin:0 0 16px}
-.hint code{background:#1f242e;padding:1px 5px;border-radius:4px}
-section{background:#161a21;border:1px solid #2a2f3a;border-radius:10px;padding:12px 14px;margin:0 0 16px}
-section>h2{font-size:14px;margin:0 0 10px;font-weight:600}
-section>h2 .meta{color:#9aa4b2;font-weight:400;font-size:12px;margin-left:8px}
-.legend{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 10px}
-.legend .item{display:flex;align-items:center;gap:6px;background:#0f1319;border:1px solid #262c37;border-radius:8px;padding:6px 10px;font-size:12px}
-.legend .k{color:#c3cbd6;display:flex;align-items:center;gap:5px}
-.legend .v{font-weight:700;font-variant-numeric:tabular-nums}
-.legend .d{color:#9aa4b2;font-variant-numeric:tabular-nums}
-.legend .d.up{color:#34d399}
-.legend .d.down{color:#f87171}
+button.btn{padding:8px 14px;border-radius:8px;border:0;background:#d4af37;color:#1a1506;font-size:13px;cursor:pointer;font-weight:600}
+button.btn:hover{filter:brightness(1.1)}
+.hint{color:#8b9aa6;font-size:12px;margin:0 0 16px}
+.hint code{background:#141a20;padding:1px 5px;border-radius:4px}
+section{background:#141a20;border:1px solid rgba(90,106,117,.28);border-radius:10px;padding:14px 16px;margin:0 0 18px}
+section>h2{font-size:15px;margin:0 0 12px;font-weight:600}
+section>h2 .meta{color:#8b9aa6;font-weight:400;font-size:12px;margin-left:8px}
+.card-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px}
+.card-head h3{margin:0;font-size:12px;letter-spacing:.08em;text-transform:uppercase}
+.card-head .hint{margin:0;font-size:11px;text-align:right}
+/* NW 同款图例按钮：可点隐藏/显示某条线 */
+.cash-legend{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px}
+.legend-btn{border:1px solid rgba(90,106,117,.4);background:#0b0f12;border-radius:8px;padding:8px 10px;cursor:pointer;text-align:left;min-width:140px;color:#eaeaea;font:inherit}
+.legend-btn.off{opacity:.4}
+.legend-btn .k{display:block;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#8b9aa6}
+.legend-btn .v{font-weight:700;font-variant-numeric:tabular-nums}
+.legend-btn .d{font-size:11px;font-variant-numeric:tabular-nums}
+.legend-btn .d.up{color:#5cb87a}
+.legend-btn .d.down{color:#e05a5a}
 .dot{width:8px;height:8px;border-radius:50%;display:inline-block}
-.chart{position:relative;background:#0b0e14;border:1px solid #232833;border-radius:8px;padding:6px 6px 0;margin:0 0 12px}
-.chart svg{display:block;width:100%;height:auto}
-.tip{position:absolute;pointer-events:none;background:#1b2029;border:1px solid #333b48;border-radius:6px;padding:6px 8px;font-size:12px;line-height:1.45;white-space:nowrap;display:none;z-index:5}
+.dot.total{background:#d4af37}
+.dot.valkyra{background:#e05a5a}
+.dot.lonestar{background:#5b9bd5}
+.dot.manticore{background:#5cb87a}
+.cash-box{position:relative;margin:0 0 14px}
+#cash-canvas{width:100%;height:${CHART_H}px;display:block;background:#0b0f12;border:1px solid rgba(90,106,117,.28);border-radius:8px}
+.cash-tip{position:absolute;pointer-events:none;background:#141a20;border:1px solid rgba(90,106,117,.4);border-radius:8px;padding:8px 10px;font-size:12px;display:none;z-index:5;line-height:1.5;white-space:nowrap;box-shadow:0 4px 14px rgba(0,0,0,.4)}
 table{border-collapse:collapse;width:100%}
-th,td{border-bottom:1px solid #232833;padding:6px 9px;text-align:left;vertical-align:top}
-th{color:#9aa4b2;font-weight:600;font-size:12px;cursor:pointer;user-select:none;white-space:nowrap}
-th:hover{color:#e6e8eb}
+th,td{border-bottom:1px solid rgba(90,106,117,.22);padding:6px 9px;text-align:left;vertical-align:top}
+th{color:#8b9aa6;font-weight:600;font-size:12px;cursor:pointer;user-select:none;white-space:nowrap}
+th:hover{color:#eaeaea}
 th.num,td.num{text-align:right;font-variant-numeric:tabular-nums}
-td.rank{color:#6b7280;width:44px}
-td.cash{font-weight:600;color:#34d399}
-tbody tr:hover{background:#1b2029}
-.sid{color:#6b7280;font:11px ui-monospace,SFMono-Regular,Menlo,monospace}
-.left{color:#fbbf24}
-.small{font-size:12px;color:#9aa4b2}
+td.rank{color:#8b9aa6;width:44px}
+td.cash{font-weight:600;color:#5cb87a}
+tbody tr:hover{background:rgba(90,106,117,.12)}
+.sid{color:#8b9aa6;font:11px ui-monospace,SFMono-Regular,Menlo,monospace}
+.left{color:#d4af37}
+.small{font-size:12px;color:#8b9aa6}
 `;
 
 const SCRIPT_TEMPLATE = `
 var TOKEN = __TOKEN__;
+var CHART_H = __CHART_H__;
 var ALL = [];        // 逐人（含 match_id / map）
 var SERIES = [];     // 阵营时间序列（含 match_id / at / faction / cash）
 var MATCHES = [];    // 对局列表（新的在前）
@@ -79,7 +95,8 @@ var MATCH_LAST = {}; // match_id -> 该局最后一次采样时间（标「提�
 var ORD = {};        // match_id -> 第几局（按开始时间从早到晚编号）
 var sortKey = "cash", sortDir = -1;
 
-var COLORS = { total:"#f5c542", valkyra:"#e05555", lonestar:"#5b8ff9", manticore:"#4ade80" };
+// NW wardogs 主题同款配色
+var COLORS = { total:"#d4af37", valkyra:"#e05a5a", lonestar:"#5b9bd5", manticore:"#5cb87a" };
 var EXTRA = ["#c084fc","#22d3ee","#fb923c"];
 function colorOf(key){
   if(COLORS[key]) return COLORS[key];
@@ -89,10 +106,12 @@ function colorOf(key){
 function q(params){var u=new URLSearchParams();for(var k in params){if(params[k])u.set(k,params[k]);}if(TOKEN)u.set("token",TOKEN);return u.toString();}
 function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
 function num(v){return (Number(v)||0).toLocaleString("en-US");}
-function kfmt(v){v=Number(v)||0;return v>=10000?(v/1000).toFixed(2)+"k":num(Math.round(v));}
+function fmt(n){n=Number(n)||0;return n>=1000?(n/1000).toFixed(2).replace(/\\.00$/,"")+"k":String(Math.round(n));}
 function ts(s){if(!s)return "";var d=new Date(s);return isNaN(d.getTime())?esc(s):d.toLocaleString("zh-CN",{hour12:false});}
-function hm(s){return ts(s).replace(/^\\d+\\/\\d+\\/\\d+\\s*/,"");}
+function hm(s){if(!s)return "";var d=new Date(s);return isNaN(d.getTime())?"":d.toLocaleTimeString("zh-CN",{hour:"2-digit",minute:"2-digit",hour12:false});}
 function shortId(id){id=String(id||"");return id.length>16?id.slice(0,8)+"…"+id.slice(-4):id;}
+function pad(i){return i<10?"0"+i:""+i;}
+function hhmmss(d){return pad(d.getHours())+":"+pad(d.getMinutes())+":"+pad(d.getSeconds());}
 
 function index(){
   MATCH_LAST={}; ORD={};
@@ -149,7 +168,7 @@ function tableHead(){
   return '<thead><tr><th class="rank">#</th>'+th("name","玩家")+th("steam_id","SteamID")+th("cash","本局入账",1)+th("last_seen","最后采样")+'</tr></thead>';
 }
 
-// ---- CASH THIS MATCH：把 series 按时间轴拼成 4 条线（Total = 三队之和，和 NW 一致）----
+// ---- 把 series 拼成 NW 同款的数据点数组 [{t, total, valkyra, lonestar, manticore, ...}] ----
 function buildSeries(mid){
   var pts = SERIES.filter(function(s){ return s.match_id===mid; });
   if(!pts.length) return null;
@@ -183,7 +202,7 @@ function buildSeries(mid){
   while(cut>0 && peakTotal>0 && totals[cut] < peakTotal*0.2) cut--;
   if(cut<times.length-1){ out.forEach(function(l){ l.vals=l.vals.slice(0,cut+1); }); times=times.slice(0,cut+1); }
 
-  // 每条线的首值 / 峰值 / 末值，页面上直接给「峰值」（一局打完看这个最实在）
+  // 每条线的首值 / 峰值 / 末值，图例上给「峰值」（一局打完看这个最实在）
   out.forEach(function(l){
     l.first=l.vals[0]||0;
     l.last=l.vals[l.vals.length-1]||0;
@@ -193,51 +212,95 @@ function buildSeries(mid){
   return {times:times, lines:out};
 }
 
-function legendHtml(s){
-  return '<div class="legend">'+s.lines.map(function(l){
+// NW 同款图例按钮：当前值（这里给峰值）+ 涨幅；可点隐藏/显示该线
+function legendHtml(s, uid){
+  return '<div class="cash-legend" id="lg-'+uid+'">'+s.lines.map(function(l){
     var d=(l.peak||0)-(l.first||0), pct=(l.first>0)?(d/l.first*100):0;
-    var cls=d>0?"up":(d<0?"down":"");
-    var arrow=d>0?"▲":(d<0?"▼":"·");
-    return '<div class="item" title="首值 '+num(l.first)+' / 峰值 '+num(l.peak)+' / 末值 '+num(l.last)+'"><span class="k"><span class="dot" style="background:'+l.color+'"></span>'+esc(l.label)+'</span>'+
+    var cls=d>=0?"up":"down";
+    var arrow=d>=0?"▲":"▼";
+    return '<button type="button" class="legend-btn" data-series="'+esc(l.key)+'" data-uid="'+uid+'" title="首值 '+num(l.first)+' / 峰值 '+num(l.peak)+' / 末值 '+num(l.last)+'">'+
+      '<span class="k"><span class="dot '+esc(l.key.toLowerCase())+'" style="background:'+l.color+'"></span>'+esc(l.label)+'</span>'+
       '<span class="v">'+num(l.peak)+'</span>'+
-      '<span class="d '+cls+'">'+arrow+' '+kfmt(Math.abs(d))+(l.first>0?' ('+(pct>=0?'+':'')+pct.toFixed(1)+'%)':'')+'</span></div>';
+      '<span class="d '+cls+'">'+arrow+' '+fmt(Math.abs(d))+' ('+(d>=0?"+":"")+pct.toFixed(1)+'%)</span></button>';
   }).join("")+'</div>';
 }
 
-// 简单手绘 SVG 折线图：3~4 条线 + 网格 + 右端数值 + 鼠标十字线提示
-function chartHtml(s, uid){
-  var W=1000, H=250, PL=62, PR=76, PT=14, PB=26;
-  var iw=W-PL-PR, ih=H-PT-PB;
-  var max=0;
-  s.lines.forEach(function(l){ l.vals.forEach(function(v){ if(v>max) max=v; }); });
-  if(max<=0) max=1;
-  var step=Math.pow(10,Math.floor(Math.log10(max)));
-  max=Math.ceil(max/step)*step;
+// ---- canvas 画图（NW js/cash-chart.js 的 draw() 同款：网格 / 填充 / 发光 / 端点小牌）----
+function drawChart(s, uid){
+  var canvas=document.getElementById("cv-"+uid); if(!canvas) return;
+  var ctx=canvas.getContext("2d");
+  var dpr=window.devicePixelRatio||1;
+  var cssW=canvas.clientWidth||canvas.parentElement.clientWidth||1000;
+  var cssH=CHART_H;
+  canvas.width=Math.floor(cssW*dpr); canvas.height=Math.floor(cssH*dpr);
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  ctx.clearRect(0,0,cssW,cssH);
+
+  var pad={l:44,r:72,t:16,b:28};
+  var w=cssW-pad.l-pad.r, h=cssH-pad.t-pad.b;
   var n=s.times.length;
-  var x=function(i){ return PL + (n<=1?iw/2:(i/(n-1))*iw); };
-  var y=function(v){ return PT + ih - (v/max)*ih; };
-  var grid="";
-  for(var g=0; g<=4; g++){
-    var gv=max*g/4, gy=y(gv);
-    grid+='<line x1="'+PL+'" y1="'+gy+'" x2="'+(W-PR)+'" y2="'+gy+'" stroke="#232833" stroke-width="1"/>'+
-          '<text x="'+(PL-8)+'" y="'+(gy+4)+'" fill="#6b7280" font-size="11" text-anchor="end">'+kfmt(gv)+'</text>';
+  var vis=s.lines.filter(function(l){return !l.hidden;});
+  var max=1;
+  vis.forEach(function(l){ l.vals.forEach(function(v){ if(v>max) max=v; }); });
+  max=max*1.12;
+
+  function xAt(i){ return n<2 ? pad.l+w*0.06 : pad.l+(i/(n-1))*w; }
+  function yAt(v){ return pad.t+(1-v/max)*h; }
+
+  // 网格 + 刻度（NW：4 格， secondary 色 0.28 透明度）
+  ctx.strokeStyle="rgba(90,106,117,0.28)"; ctx.lineWidth=1;
+  ctx.font="11px system-ui,Segoe UI,sans-serif"; ctx.fillStyle="#8b9aa6";
+  for(var g=0;g<=4;g++){
+    var y=pad.t+(h*g)/4;
+    ctx.beginPath(); ctx.moveTo(pad.l,y); ctx.lineTo(pad.l+w,y); ctx.stroke();
+    ctx.fillText(fmt(max*(1-g/4)),8,y+4);
   }
-  var lines="";
-  s.lines.forEach(function(l){
-    var d="";
-    l.vals.forEach(function(v,i){ d+=(i?" L":"M")+x(i).toFixed(1)+" "+y(v).toFixed(1); });
-    lines+='<path d="'+d+'" fill="none" stroke="'+l.color+'" stroke-width="2"/>';
-    var lastv=l.vals[n-1];
-    lines+='<circle cx="'+x(n-1).toFixed(1)+'" cy="'+y(lastv).toFixed(1)+'" r="3" fill="'+l.color+'"/>'+
-           '<text x="'+(x(n-1)+7)+'" y="'+(y(lastv)+4)+'" fill="'+l.color+'" font-size="11">'+kfmt(lastv)+'</text>';
+  // 时间轴
+  ctx.fillText(hm(s.times[0]),pad.l,cssH-8);
+  ctx.fillText(hm(s.times[n-1]),pad.l+w-36,cssH-8);
+
+  function hexA(hex,a){
+    var hh=String(hex||"").replace("#","").trim();
+    if(hh.length===3) hh=hh[0]+hh[0]+hh[1]+hh[1]+hh[2]+hh[2];
+    var nn=parseInt(hh,16); if(!hh||isNaN(nn)) return "rgba(212,175,55,"+a+")";
+    return "rgba("+(nn>>16)+","+((nn>>8)&255)+","+(nn&255)+","+a+")";
+  }
+
+  // Total 线下的半透明填充（NW 同款 alpha 0.12）
+  var totalLine=s.lines.filter(function(l){return l.key==="total"&&!l.hidden;})[0];
+  if(totalLine){
+    ctx.beginPath();
+    totalLine.vals.forEach(function(v,i){ var x=xAt(i),y=yAt(v); if(i===0)ctx.moveTo(x,y); else ctx.lineTo(x,y); });
+    ctx.lineTo(xAt(n-1),pad.t+h); ctx.lineTo(xAt(0),pad.t+h); ctx.closePath();
+    ctx.fillStyle=hexA(totalLine.color,0.12); ctx.fill();
+  }
+
+  // 画线（NW：total 2.4 / 队线 1.6，shadowBlur 8 发光）
+  vis.forEach(function(l){
+    ctx.beginPath();
+    l.vals.forEach(function(v,i){ var x=xAt(i),y=yAt(v); if(i===0)ctx.moveTo(x,y); else ctx.lineTo(x,y); });
+    ctx.strokeStyle=l.color;
+    ctx.lineWidth=l.key==="total"?2.4:1.6;
+    ctx.shadowColor=l.color; ctx.shadowBlur=8;
+    ctx.stroke(); ctx.shadowBlur=0;
   });
-  var axis='<text x="'+PL+'" y="'+(H-8)+'" fill="#6b7280" font-size="11">'+esc(hm(s.times[0]))+'</text>'+
-           '<text x="'+(W-PR)+'" y="'+(H-8)+'" fill="#6b7280" font-size="11" text-anchor="end">'+esc(hm(s.times[n-1]))+'</text>';
-  return '<div class="chart" id="ch-'+uid+'">'+
-    '<svg viewBox="0 0 '+W+' '+H+'" preserveAspectRatio="none" data-w="'+W+'" data-pl="'+PL+'" data-pr="'+PR+'" data-n="'+n+'">'+
-      grid+'<line id="cross-'+uid+'" x1="0" y1="'+PT+'" x2="0" y2="'+(PT+ih)+'" stroke="#4b5563" stroke-width="1" style="display:none"/>'+
-      lines+axis+'</svg>'+
-    '<div class="tip" id="tip-'+uid+'"></div></div>';
+
+  // Total 端点：圆点 + 数值小牌（NW 同款）
+  if(totalLine){
+    var ex=xAt(n-1), ey=yAt(totalLine.vals[n-1]);
+    ctx.fillStyle=totalLine.color;
+    ctx.beginPath(); ctx.arc(ex,ey,4,0,Math.PI*2); ctx.fill();
+    ctx.fillRect(ex+8,ey-10,56,18);
+    ctx.fillStyle="#1a1506";
+    ctx.fillText(fmt(totalLine.vals[n-1]),ex+14,ey+3);
+  }
+
+  // hover 十字线（ redraw 时画在 hover 位置）
+  if(s.hoverIndex!=null && s.hoverIndex>=0 && s.hoverIndex<n){
+    var hx=xAt(s.hoverIndex);
+    ctx.strokeStyle="rgba(234,234,234,0.25)";
+    ctx.beginPath(); ctx.moveTo(hx,pad.t); ctx.lineTo(hx,pad.t+h); ctx.stroke();
+  }
 }
 
 function render(){
@@ -280,9 +343,12 @@ function render(){
         '<td class="num cash">'+num(r.cash)+'</td>'+
         '<td class="small">'+ts(r.last_seen)+(left?' <span class="left">提前退出</span>':'')+'</td></tr>';
     }).join("");
+    var uid="g"+gi;
     return '<section>'+
       '<h2>第 '+(ORD[mid]||"?")+' 局 <span class="meta">'+start+' – '+end+' · '+esc(m.map||rows[0].map||"")+' · '+rows.length+' 人 · 最高 '+num(rows[0].cash)+' · 对局 '+esc(shortId(mid))+'</span></h2>'+
-      (s? legendHtml(s)+chartHtml(s,"g"+gi) : '<p class="small">这一局没有阵营曲线数据（该局采样时还没写入 series，或 cash_track 当时关着）。</p>')+
+      '<div class="card-head"><h3>Cash this match</h3><span class="hint">每分钟一个采样点 · 点图例可隐藏/显示线条</span></div>'+
+      (s? legendHtml(s,uid)+'<div class="cash-box"><canvas id="cv-'+uid+'" height="'+CHART_H+'"></canvas><div class="cash-tip" id="tip-'+uid+'"></div></div>'
+        : '<p class="small">这一局没有阵营曲线数据（该局采样时还没写入 series，或 cash_track 当时关着）。</p>')+
       '<table>'+tableHead()+'<tbody>'+body+'</tbody></table></section>';
   }).join("");
 
@@ -294,33 +360,54 @@ function render(){
     });
   });
 
-  // 图表交互：移动鼠标 → 最近的采样点 + 各条线的值
+  // 图例点击 → 隐藏/显示线条（NW 同款 toggle）
+  Array.prototype.forEach.call(document.querySelectorAll(".legend-btn"),function(btn){
+    btn.addEventListener("click",function(){
+      var uid=btn.getAttribute("data-uid"), key=btn.getAttribute("data-series");
+      var s=CHARTS[uid]; if(!s) return;
+      s.lines.forEach(function(l){ if(l.key===key) l.hidden=!l.hidden; });
+      btn.classList.toggle("off", !!s.lines.filter(function(l){return l.key===key;})[0].hidden);
+      drawChart(s, uid);
+    });
+  });
+
+  // 画每张图 + 绑定鼠标交互
   keys.forEach(function(mid,gi){
     var s=buildSeries(mid); if(!s) return;
-    var wrap=document.getElementById("ch-g"+gi); if(!wrap) return;
-    var svg=wrap.querySelector("svg"), cross=document.getElementById("cross-g"+gi), tip=document.getElementById("tip-g"+gi);
-    var n=s.times.length;
-    wrap.addEventListener("mousemove",function(ev){
-      var box=svg.getBoundingClientRect();
-      var W=1000, PL=62, PR=76, iw=W-PL-PR;
-      var vx=(ev.clientX-box.left)/box.width*W;
-      var i=Math.round((vx-PL)/iw*(n-1));
-      if(i<0)i=0; if(i>n-1)i=n-1;
-      var px=PL+(n<=1?iw/2:(i/(n-1))*iw);
-      cross.setAttribute("x1",px); cross.setAttribute("x2",px); cross.style.display="";
-      tip.innerHTML='<div>'+esc(ts(s.times[i]))+'</div>'+s.lines.map(function(l){
+    var uid="g"+gi;
+    CHARTS[uid]=s;
+    drawChart(s,uid);
+
+    var box=document.getElementById("cv-"+uid).parentElement;
+    var tip=document.getElementById("tip-"+uid);
+    var canvas=document.getElementById("cv-"+uid);
+    var pad={l:44,r:72,t:16,b:28};
+    s.hoverIndex=null;
+    canvas.addEventListener("mousemove",function(e){
+      var rect=canvas.getBoundingClientRect();
+      var w=rect.width-pad.l-pad.r;
+      var n=s.times.length;
+      var i=Math.round(((e.clientX-rect.left-pad.l)/w)*(n-1));
+      i=Math.max(0,Math.min(n-1,i));
+      s.hoverIndex=i;
+      tip.style.display="block";
+      tip.style.left=Math.min(e.clientX-rect.left+12, rect.width-190)+"px";
+      tip.style.top="16px";
+      tip.innerHTML='<div>'+esc(hhmmss(new Date(s.times[i])))+'</div>'+s.lines.map(function(l){
         return '<div><span class="dot" style="background:'+l.color+';display:inline-block;margin-right:5px"></span>'+esc(l.label)+' '+num(l.vals[i])+'</div>';
       }).join("");
-      tip.style.display="";
-      var leftPx=(px/W)*box.width;
-      tip.style.left=Math.min(Math.max(leftPx+12,0), box.width-tip.offsetWidth-4)+"px";
-      tip.style.top="10px";
+      drawChart(s,uid);
     });
-    wrap.addEventListener("mouseleave",function(){ cross.style.display="none"; tip.style.display="none"; });
+    canvas.addEventListener("mouseleave",function(){
+      s.hoverIndex=null; tip.style.display="none"; drawChart(s,uid);
+    });
+    window.addEventListener("resize",function(){ drawChart(s,uid); });
   });
 
   document.getElementById("count").textContent="共 "+kept.length+" 行 / "+keys.length+" 局（本地时间）";
 }
+
+var CHARTS={};   // uid -> buildSeries 的结果（保存 hidden / hoverIndex 状态）
 
 function setup(){
   document.getElementById("sel").addEventListener("change",function(){
@@ -335,23 +422,23 @@ function setup(){
 setup();
 `;
 
-/** 页面脚本（把 token 注入模板） */
+/** 页面脚本（把 token / 画布高度注入模板） */
 function scriptFor(token: string): string {
-  return SCRIPT_TEMPLATE.replace("__TOKEN__", JSON.stringify(token || ""));
+  return SCRIPT_TEMPLATE.replace("__TOKEN__", JSON.stringify(token || "")).replace("__CHART_H__", String(CHART_H));
 }
 
 export function cashPage(token: string): Response {
   const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>金钱排行榜</title><style>${STYLE}</style></head>
 <body><main>
 <h1>金钱排行榜</h1>
-<p class="sub">最近 30 天的每个对局一块：上面是这一局的「CASH THIS MATCH」图（三队 + 合计，每分钟一个点），下面是逐人榜。点表头可升/降序。<a href="/dashboard${token ? "?token=" + encodeURIComponent(token) : ""}">→ 后台面板</a></p>
+<p class="sub">最近 30 天的每个对局一块：上面是这一局的「Cash this match」（照 Nightwatch 面板那张图做的：三队 + 合计，每分钟一个点），下面是逐人榜。点表头可升/降序。<a href="/dashboard${token ? "?token=" + encodeURIComponent(token) : ""}">→ 后台面板</a></p>
 
 <div class="row">
   <select id="sel"></select>
   <input id="search" placeholder="按名字 / SteamID 搜" />
   <button class="btn" id="refresh">刷新</button>
 </div>
-<p class="hint"><code>cash</code> = Nightwatch 的「<b>本局赚到的钱</b>」（局内入账，不是存款/余额）；局内只增不减，所以每人每局取最大值。<b>中途退出的人也在榜上</b>（标「提前退出」，成绩照算）。曲线上的数字是<b>该队本局峰值</b>（当前在场所有人之和的最大值；换局瞬间全部归零，已忽略）。本地时间显示。</p>
+<p class="hint"><code>cash</code> = Nightwatch 的「<b>本局赚到的钱</b>」（局内入账，不是存款/余额）；局内只增不减，所以每人每局取最大值。<b>中途退出的人也在榜上</b>（标「提前退出」，成绩照算）。图例上的数字是<b>该队本局峰值</b>（当前在场所有人之和的最大值；换局瞬间全部归零，已忽略）。数据落在我们的 D1 里，NW 面板那张只存在浏览器里、关页面就没 —— 这里每局都永久可回看。本地时间显示。</p>
 
 <div id="tables"></div>
 <p class="small" id="count"></p>
