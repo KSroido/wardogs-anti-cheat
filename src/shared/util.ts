@@ -95,6 +95,25 @@ export function extractMapName(data: unknown): string {
 }
 
 /**
+ * 地图：Nightwatch / RCON / 游戏配置文件给的是**世界名**（如 `Europe`），
+ * 群友看的是**游戏内地图名**（如 `Ozeti`）。键一律小写。
+ * **只用于展示**——落库仍存世界名（历史数据也能靠这里翻译，不必回填）。
+ */
+export const MAP_NAMES: Record<string, string> = {
+  kavkazi: "Bakurani",
+  europe: "Ozeti",
+  "north america": "Zestafona",
+  russia: "Saburtulo"
+};
+
+/** 世界名 → 游戏内地图名；空值给「—」，认不出的世界名原样返回 */
+export function mapDisplayName(raw: unknown): string {
+  const name = String(raw ?? "").trim();
+  if (!name) return "—";
+  return MAP_NAMES[name.toLowerCase()] ?? name;
+}
+
+/**
  * 从 /status 响应里取**三个阵营分数之和**。
  * 返回 `null` = 这次响应里根本没有 `factionScores`（**不是** 0 分，别当成换局）。
  * ⚠️ 旧用途是「记分板清零 = 换局自检」，Season 2 起已废弃（match_state 是权威信号，

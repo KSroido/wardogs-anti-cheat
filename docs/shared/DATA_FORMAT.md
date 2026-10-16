@@ -171,6 +171,10 @@ hook 收到后落 D1 `feed_events` 表（UNIQUE(type, event_id) 防重发），c
 | `cause` 前缀 | `killClass` | `kill_class` | 见 §5 |
 | `distance`（厘米） | `distanceM`（米） | `distance_m` | **Season 2 落库**（迁移 0009）；1cm = 0.01m |
 
+> **地图展示**：库里 / 原始数据里的 `mapName` 是**世界名**（`Kavkazi` / `Europe` / `North America` / `Russia`），
+> 群友看的是**游戏内地图名**（`Bakurani` / `Ozeti` / `Zestafona` / `Saburtulo`）。
+> 展示层（`/cash` 页面、QQ 机器人 `/对局情况`）用 `shared/util.ts` 的 `mapDisplayName()` 翻译，**落库仍存世界名**。
+
 ## 5. 击杀分类（载具 vs 步兵）
 
 `src/shared/util.ts` 的 `classifyCause()`，按 `cause` 前缀分类：
