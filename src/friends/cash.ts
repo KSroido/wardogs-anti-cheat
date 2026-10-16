@@ -628,7 +628,6 @@ export function cashPage(token: string): Response {
   <button class="btn2" id="win-24h">最近 24 小时</button>
   <button class="btn2" id="win-today">今天 00:00 起</button>
 </div>
-<p class="hint">选一段时间（精确到分钟），该时段内<b>每一局</b>分别统计、再<b>跨局加和</b>得到每个人这段时间赚了多少。每局的算法是<b>累加每分钟的正增量</b>：钱只涨的正常局里它就等于「时段末 − 时段初」，而<b>换局清零</b>（旧局的钱变 0）或局内掉钱都不会被当成「负收入」冲减。<b>逐人分钟快照从 2026-10-16 起才有。</b></p>
 <div id="win-result"></div>
 </section>
 
