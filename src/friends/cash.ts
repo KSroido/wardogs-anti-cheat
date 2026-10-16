@@ -638,25 +638,25 @@ export async function cashApi(env: Env, request: Request): Promise<Response> {
     return json({ match, epoch, rows, series });
   }
 
-  // 「全部」视图：一局 = 一个 (match_id, epoch)，只拉前 PAGE_MATCHES 局
+  // 「全部」视图：列表给**最近 30 天全部局**（选择器里都能选），明细只预加载最近 PAGE_MATCHES 局
+  // （太旧的局在选中时由 `?match=&epoch=` 单独拉，避免一次几百局的曲线/榜单把响应撑爆）
   const matches = await db.listCashMatches(env.DB, CASH_DAYS, 2000);
-  const ids = matches
-    .map((m) => String((m as { match_id?: unknown }).match_id ?? ""))
-    .filter(Boolean)
-    .slice(0, PAGE_MATCHES);
+  const preload = matches.slice(0, PAGE_MATCHES);
+  const ids = [...new Set(preload.map((m) => String((m as { match_id?: unknown }).match_id ?? "")).filter(Boolean))];
   const [rowsAll, seriesAll] = await Promise.all([
     db.listMatchCashForMatches(env.DB, ids, 50000),
     db.listCashSeries(env.DB, ids, 50000)
   ]);
-  // 只保留这些局的行（listMatchCashForMatches 按 match_id 取，会带出同 matchId 的其它 epoch）
   const want = new Set(
-    matches
-      .slice(0, PAGE_MATCHES)
-      .map((m) => `${String((m as { match_id?: unknown }).match_id ?? "")}:${Number((m as { epoch?: unknown }).epoch ?? 0)}`)
+    preload.map(
+      (m) =>
+        `${String((m as { match_id?: unknown }).match_id ?? "")}:${Number((m as { epoch?: unknown }).epoch ?? 0)}`
+    )
   );
-  const rows = rowsAll.filter((r) => want.has(`${String((r as { match_id?: unknown }).match_id ?? "")}:${Number((r as { epoch?: unknown }).epoch ?? 0)}`));
-  const series = seriesAll.filter((s) => ids.includes(String((s as { match_id?: unknown }).match_id ?? "")));
-  return json({ matches: matches.slice(0, PAGE_MATCHES), rows, series });
+  const rows = rowsAll.filter(
+    (r) => want.has(`${String((r as { match_id?: unknown }).match_id ?? "")}:${Number((r as { epoch?: unknown }).epoch ?? 0)}`)
+  );
+  return json({ matches, preloaded: [...want], rows, series: seriesAll });
 }
 
 /** 把任意时间输入归整成快照 `minute` 的格式 `YYYY-MM-DDTHH:MM:00.000Z` */
