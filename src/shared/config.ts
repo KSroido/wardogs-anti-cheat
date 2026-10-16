@@ -80,8 +80,9 @@ export const CONFIG = {
   /**
    * 踢出/封禁时**写进 NW 的 `reason`**（NW 自带的踢出/封禁公告会把它展示给玩家）。
    * `{reason}` = 触发的规则细节（规则名 + 数值）；不想让玩家看到细节就把 `{reason}` 去掉。
+   * ⚠️ 这里**不要**写申诉提示：`kickPlayer()` / `banPlayer()` 内部会统一追加 `| 申诉请加群`（`banReasonSuffix`）。
    */
-  kickBanReason: "因疑似作弊被封禁，申诉请加Q群（{reason}）",
+  kickBanReason: "因疑似作弊被封禁（{reason}）",
   /**
    * 我们自己的**全服公告**文案（`{name}` = 玩家名）。
    *
@@ -209,8 +210,8 @@ export const CONFIG = {
    * 注意：`Launcher_04` 是 9K333 Verba（防空导弹），不是榴弹发射器，别拿它当榴弹。
    */
   mineBanKeywords: ["atmine", "sr_04", "mmgl"],
-  /** 禁止武器封禁理由（写进 NW ban reason；`{reason}` = 命中的武器，末尾自动追加 banReasonSuffix） */
-  mineBanReason: "因使用禁止的武器被封禁，加群查看细则+申诉（{reason}）",
+  /** 禁止武器封禁理由（写进 NW ban reason；`{reason}` = 命中的武器。**别写申诉提示**：rcon 会自动追加 `banReasonSuffix`） */
+  mineBanReason: "因使用禁止的武器被封禁（{reason}）",
   /** 禁止武器封禁全服公告文案（`{name}` 会替换成玩家名；`announce_kickban='0'` 时完全不发） */
   mineBanAnnounce: "{name} 因使用禁止的武器被封禁 加群查看细则+申诉",
 
