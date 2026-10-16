@@ -135,11 +135,14 @@ CREATE TABLE IF NOT EXISTS worker_errors (
   message TEXT
 );
 
--- 10) 对局赚钱统计（`/cash`）：每局每人「本局入账」的最大值
+-- 10) 对局赚钱统计（`/cash` 逐人榜）：每局每人「本局入账」的最大值
 --     `cash` = Nightwatch /players 的 cash 字段 = 本局赚到的钱（不是存款），局内递增、换局归零。
 --     cron 每分钟采样 upsert（取 MAX，幂等）；中途退出的人最后一份样本仍保留。
+--     主键带 `epoch`：Season 2 同图多局共用 matchId，「哪一局」= (match_id, epoch)，
+--     否则同一个 matchId 下多局的榜会并成一张（历史 bug，见 migrations/0013）。
 CREATE TABLE IF NOT EXISTS match_cash (
   match_id   TEXT NOT NULL,
+  epoch      INTEGER NOT NULL DEFAULT 0,
   steam_id   TEXT NOT NULL,
   name       TEXT,
   faction    TEXT,
@@ -149,9 +152,9 @@ CREATE TABLE IF NOT EXISTS match_cash (
   first_seen TEXT,
   last_seen  TEXT,
   updated_at TEXT,
-  PRIMARY KEY (match_id, steam_id)
+  PRIMARY KEY (match_id, epoch, steam_id)
 );
-CREATE INDEX IF NOT EXISTS idx_match_cash_match ON match_cash(match_id, cash DESC);
+CREATE INDEX IF NOT EXISTS idx_match_cash_match ON match_cash(match_id, epoch, cash DESC);
 CREATE INDEX IF NOT EXISTS idx_match_cash_last  ON match_cash(last_seen);
 
 -- 11) Kill feed 实时事件（player_joined / player_left …）：hook 落库，cron 消费（见 src/cron/feed.ts）

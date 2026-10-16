@@ -272,9 +272,13 @@ npx wrangler d1 execute wardogs-anticheat --remote --command="DELETE FROM feed_e
 
 `id, at, steam_id, name, action, reason, status(pending/…), executed_at`
 
-### 7.8 match_cash（对局赚钱统计，`/cash` 页面）
+### 7.8 match_cash（对局赚钱统计，`/cash` 的逐人榜）
 
-`match_id, steam_id, name, faction, map, cash, samples, first_seen, last_seen, updated_at`，主键 `(match_id, steam_id)`
+`match_id, epoch, steam_id, name, faction, map, cash, samples, first_seen, last_seen, updated_at`，
+主键 `(match_id, epoch, steam_id)`
+
+- `epoch`：`flags.match_epoch`。Season 2 **同图多局共用 matchId**，`(match_id, epoch)` 才是「一局」；
+  不带 epoch 会让同一个 matchId 下多局的榜并成一张（榜首取到上一局的钱，历史 bug，见迁移 0013）。
 
 - 来源：Nightwatch `/api/servers/{id}/players` 的 `cash` 字段 —— **本局赚到的钱**（局内入账，
   **不是**存款/余额），局内单调递增、换局归零。

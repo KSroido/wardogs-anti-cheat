@@ -71,7 +71,7 @@ async function cashPollInner(env: Env, list: PlayerInfo[], matchId: string, map:
       at
     });
   }
-  if (rows.length) await db.upsertMatchCash(env.DB, rows);
+  if (rows.length) await db.upsertMatchCash(env.DB, matchId, epoch, rows);
 
   // 同一份数据再按阵营汇总一次，存成时间序列 → `/cash` 那张「CASH THIS MATCH」图
   // （三队各自的总额 + 三队合计；算法和 NW 面板自己一样：按当前在场的人求和）。

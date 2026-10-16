@@ -717,33 +717,37 @@ export async function listKarmaEvents(d1: D1Database, limit = 100): Promise<unkn
 // ---------- 对局赚钱统计（match_cash：每局每人「本局入账」的最大值）----------
 
 /**
- * 每个玩家一行 10 个绑定参数，而 D1 单条语句的绑定参数上限实测约 100（见 `SQL_IN_CHUNK` 注释），
- * 所以一块最多 9 行（90 个参数，和 `SQL_IN_CHUNK` 一个量级），块与块之间用 `batch` 一次性提交。
- * ⚠️ 别调大：20 行 = 200 个参数会直接 `too many SQL variables`。
+ * 每个玩家一行 11 个绑定参数，而 D1 单条语句的绑定参数上限实测约 100（见 `SQL_IN_CHUNK` 注释），
+ * 所以一块最多 8 行（88 个参数），块与块之间用 `batch` 一次性提交。
+ * ⚠️ 别调大：20 行 = 200 个参数会直接 `too many SQL variables`（2026-10-15 踩过）。
  */
-const CASH_ROWS_PER_STMT = 9;
+const CASH_ROWS_PER_STMT = 8;
 
 /**
- * 批量写入一局的入账采样（**幂等**）：同一 `(match_id, steam_id)` 重复写只取较大值。
+ * 批量写入一局的入账采样（**幂等**）：同一 `(match_id, epoch, steam_id)` 重复写只取较大值。
  *
  * 为什么按 `MAX` 而不是直接覆盖：`cash` 是本局入账、只增不减，取最大值等价于「最后一次采样」，
- * 但**不怕乱序 / 重放**；而且换局瞬间新局的低值样本就算被误算进上一局，也改不了上一局的 max。
- * `samples` 累加（用来识别「中途退出」：停止增长 = 人走了），`first_seen` 只在插入时写。
+ * 但**不怕乱序 / 重放**。
+ * `epoch` 必须带：Season 2 同图多局共用 matchId，不带的话第 1 局的钱会留在榜上，
+ * 后面几局的榜就成了「这个 matchId 下所有局的最大值」（2026-10-16 修）。
+ * `samples` 累加（识别「中途退出」：停止增长 = 人走了），`first_seen` 只在插入时写。
  */
-export async function upsertMatchCash(d1: D1Database, rows: MatchCashSample[]): Promise<void> {
-  if (!rows.length) return;
+export async function upsertMatchCash(d1: D1Database, matchId: string, epoch: number, rows: MatchCashSample[]): Promise<void> {
+  if (!matchId || !rows.length) return;
   const stmts: D1PreparedStatement[] = [];
   for (let i = 0; i < rows.length; i += CASH_ROWS_PER_STMT) {
     const chunk = rows.slice(i, i + CASH_ROWS_PER_STMT);
-    const values = chunk.map(() => "(?,?,?,?,?,?,?,?,?,?)").join(",");
-    const params = chunk.flatMap((r) => [r.matchId, r.steamId, r.name, r.faction, r.map, r.cash, 1, r.at, r.at, r.at]);
+    const values = chunk.map(() => "(?,?,?,?,?,?,?,?,?,?,?)").join(",");
+    const params = chunk.flatMap((r) => [
+      matchId, epoch, r.steamId, r.name, r.faction, r.map, r.cash, 1, r.at, r.at, r.at
+    ]);
     stmts.push(
       d1
         .prepare(
           `INSERT INTO match_cash
-             (match_id, steam_id, name, faction, map, cash, samples, first_seen, last_seen, updated_at)
+             (match_id, epoch, steam_id, name, faction, map, cash, samples, first_seen, last_seen, updated_at)
            VALUES ${values}
-           ON CONFLICT(match_id, steam_id) DO UPDATE SET
+           ON CONFLICT(match_id, epoch, steam_id) DO UPDATE SET
              name       = excluded.name,
              faction    = excluded.faction,
              map        = excluded.map,
@@ -759,7 +763,8 @@ export async function upsertMatchCash(d1: D1Database, rows: MatchCashSample[]): 
 }
 
 /**
- * 对局列表（按开始时间倒序）：每局的人数、最高入账、地图、起止时间。
+ * 对局列表（按开始时间倒序）——**一局 = 一个 `(match_id, epoch)`**：
+ * 每局的人数、最高入账、地图、起止时间。
  *
  * `sinceDays` = 只看最近 N 天（按 `MIN(first_seen)` 算，`null` = 不限）。
  * `/cash` 页面用 **30 天**：一次把近一个月的局全拉出来，前端自己分块渲染。
@@ -773,6 +778,7 @@ export async function listCashMatches(d1: D1Database, sinceDays: number | null =
   const r = await d1
     .prepare(
       `SELECT match_id,
+              epoch,
               MAX(map)          AS map,
               COUNT(*)          AS players,
               MAX(cash)         AS top_cash,
@@ -780,7 +786,7 @@ export async function listCashMatches(d1: D1Database, sinceDays: number | null =
               MAX(last_seen)    AS last_seen,
               MAX(updated_at)   AS updated_at
        FROM match_cash
-       GROUP BY match_id
+       GROUP BY match_id, epoch
        ${having}
        ORDER BY started_at DESC
        LIMIT ?`
@@ -790,17 +796,26 @@ export async function listCashMatches(d1: D1Database, sinceDays: number | null =
   return r.results ?? [];
 }
 
-/** 一局的赚钱榜（按入账倒序） */
-export async function listMatchCash(d1: D1Database, matchId: string, limit = 200): Promise<unknown[]> {
+/**
+ * 一局的赚钱榜（按入账倒序）。
+ * `epoch` 指定就是那一局；传 `null` = 该 matchId 下所有局合并（只给旧数据/调试用）。
+ */
+export async function listMatchCash(
+  d1: D1Database,
+  matchId: string,
+  epoch: number | null = null,
+  limit = 1000
+): Promise<unknown[]> {
+  const useEpoch = epoch !== null && Number.isFinite(epoch);
   const r = await d1
     .prepare(
-      `SELECT match_id, map, steam_id, name, faction, cash, samples, first_seen, last_seen
+      `SELECT match_id, epoch, map, steam_id, name, faction, cash, samples, first_seen, last_seen
        FROM match_cash
-       WHERE match_id = ?
+       WHERE match_id = ?${useEpoch ? " AND epoch = ?" : ""}
        ORDER BY cash DESC
        LIMIT ?`
     )
-    .bind(matchId, limit)
+    .bind(...(useEpoch ? [matchId, epoch, limit] : [matchId, limit]))
     .all();
   return r.results ?? [];
 }
@@ -810,16 +825,16 @@ export async function listMatchCash(d1: D1Database, matchId: string, limit = 200
  * 每行带 `match_id` / `map`，所以「哪一局」由页面直接展示。
  */
 export async function listAllMatchCash(d1: D1Database, sinceDays: number | null = 30, limit = 20000): Promise<unknown[]> {
-  // 同 listCashMatches：聚合过滤放 HAVING（子查询里 GROUP BY match_id）
+  // 同 listCashMatches：聚合过滤放 HAVING（子查询里 GROUP BY match_id, epoch）
   const where = sinceDays
     ? `WHERE match_id IN (
-         SELECT match_id FROM match_cash GROUP BY match_id
+         SELECT match_id FROM match_cash GROUP BY match_id, epoch
          HAVING datetime(MIN(first_seen)) >= datetime('now', '-${Math.floor(sinceDays)} days')
        )`
     : "";
   const r = await d1
     .prepare(
-      `SELECT match_id, map, steam_id, name, faction, cash, samples, first_seen, last_seen
+      `SELECT match_id, epoch, map, steam_id, name, faction, cash, samples, first_seen, last_seen
        FROM match_cash
        ${where}
        ORDER BY cash DESC
@@ -894,9 +909,11 @@ export async function listCashSeries(d1: D1Database, matchIds: string[], limit =
 /**
  * 批量写逐人现金快照（每分钟一次；同一 `(match_id, epoch, minute, steam_id)` 覆盖，幂等）。
  *
- * 每行 4 个绑定参数，按 `CASH_SNAP_ROWS_PER_STMT`（24 行 = 96 参数 < 100）分块后 `batch` 提交。
+ * 每行 8 个绑定参数，按 `CASH_SNAP_ROWS_PER_STMT`（12 行 = 96 参数 < 100）分块后 `batch` 提交。
+ * ⚠️ `minute` 统一补成 `YYYY-MM-DDTHH:MM:00.000Z`（和 `match_cash_series.minute` 同格式）：
+ * 只截到分钟（16 字符）的话，字符串比较会漏掉窗口起始那一分钟（'…T10:05' < '…T10:05:00.000Z'）。
  */
-const CASH_SNAP_ROWS_PER_STMT = 24;
+const CASH_SNAP_ROWS_PER_STMT = 12;
 
 export async function insertCashSnapshots(
   d1: D1Database,
@@ -907,12 +924,13 @@ export async function insertCashSnapshots(
   updatedAt: string
 ): Promise<void> {
   if (!matchId || !rows.length) return;
+  const minuteKey = `${minute.slice(0, 16)}:00.000Z`;
   const stmts: D1PreparedStatement[] = [];
   for (let i = 0; i < rows.length; i += CASH_SNAP_ROWS_PER_STMT) {
     const chunk = rows.slice(i, i + CASH_SNAP_ROWS_PER_STMT);
     const values = chunk.map(() => "(?,?,?,?,?,?,?,?)").join(",");
     const params = chunk.flatMap((r) => [
-      matchId, epoch, minute, r.steamId, r.name, r.faction, r.cash, updatedAt
+      matchId, epoch, minuteKey, r.steamId, r.name, r.faction, r.cash, updatedAt
     ]);
     stmts.push(
       d1
@@ -997,12 +1015,18 @@ export async function cashWindowMatches(
 
 /** 清理过期快照（cron 每小时调一次；`days` 天前的行删掉） */
 export async function pruneCashSnapshots(d1: D1Database, days: number): Promise<void> {
+  // ⚠️ 必须两边都过 `datetime()`：`minute` 存的是 ISO（'2026-10-16T02:34:00.000Z'），
+  // 直接和 `datetime('now','-30 days')`（'2026-09-16 02:34:00'）做字符串比较，
+  // 'T'(0x54) > ' '(0x20) 会让边界那天的行永远删不掉（和 CI 里 worker_errors 那次同一个坑）。
   await d1
-    .prepare(`DELETE FROM cash_snapshots WHERE minute < datetime('now', '-${Math.max(1, Math.floor(days))} days')`)
+    .prepare(
+      `DELETE FROM cash_snapshots WHERE datetime(minute) < datetime('now', '-${Math.max(1, Math.floor(days))} days')`
+    )
     .run();
 }
 
-/** 取若干对局的逐人入账（给 `/cash` 页面：按局分批查询再拼接，同 `listCashSeries`） */
+/** 取若干对局的逐人入账（给 `/cash` 页面：按局分批查询再拼接，同 `listCashSeries`）。
+ *  每行带 `epoch`，调用方按 `(match_id, epoch)` 精确取用。 */
 export async function listMatchCashForMatches(d1: D1Database, matchIds: string[], limit = 50000): Promise<unknown[]> {
   const ids = matchIds.filter(Boolean);
   if (!ids.length) return [];
@@ -1012,7 +1036,7 @@ export async function listMatchCashForMatches(d1: D1Database, matchIds: string[]
     const ph = batch.map(() => "?").join(",");
     const r = await d1
       .prepare(
-        `SELECT match_id, map, steam_id, name, faction, cash, samples, first_seen, last_seen
+        `SELECT match_id, epoch, map, steam_id, name, faction, cash, samples, first_seen, last_seen
          FROM match_cash
          WHERE match_id IN (${ph})
          ORDER BY cash DESC

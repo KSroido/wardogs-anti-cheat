@@ -85,15 +85,19 @@
 
 | 表 | 粒度 | 用途 |
 | --- | --- | --- |
-| `match_cash` | `(match_id, steam_id)`，取 **MAX**（钱只增不减，幂等） | 逐人榜：谁这局赚了多少 |
+| `match_cash` | `(match_id, epoch, steam_id)`，取 **MAX**（钱只增不减，幂等） | 逐人榜：谁这局赚了多少 |
 | `match_cash_series` | `(match_id, epoch, minute, faction)`，每分钟每阵营一条 | 那条图：三队各自的总额 + 三队合计随时间变化 |
 | `cash_snapshots` | `(match_id, epoch, minute, steam_id)`，每分钟每人一条 | **时间段赚钱统计**：选 `[from, to]`，每局算「时段末 cash − 时段初 cash」再跨局加和 |
 
+> **一局 = 一个 `(match_id, epoch)`**：Season 2 实测**同一张图的多局共用同一个 matchId**，
+> 所以三张表都带 `epoch`（hook 收到 feed 的 `match_state PreMatch` 时给 `flags.match_epoch` +1）。
+> 不带 epoch 的话，同一个 matchId 下的多局会被并成一张榜/一条曲线（历史 bug，见迁移 0011/0013）。
+
 | 路由 | 方法 | 鉴权 | 说明 |
 | --- | --- | --- | --- |
-| `/cash` | GET | `ADMIN_TOKEN`（**可选**，同 `/friends`） | 页面；支持 `?match=<matchId>` 直接定位某一局（可分享给合作方） |
-| `/cash/api` | GET | 同上 | `{ matches, rows, series }` —— 最近 30 天所有对局的全部数据 |
-| `/cash/api?match=<matchId>` | GET | 同上 | `{ match, rows, series }` —— 只要这一局 |
+| `/cash` | GET | `ADMIN_TOKEN`（**可选**，同 `/friends`） | 页面；`?m=<match_id>:<epoch>` 直接定位某一局（可分享） |
+| `/cash/api` | GET | 同上 | `{ matches, rows, series }` —— 最近 **12 局**（一局 = 一个 matchId+epoch）的完整数据 |
+| `/cash/api?match=<id>&epoch=<n>` | GET | 同上 | `{ match, epoch, rows, series }` —— 只要这一局（`epoch` 省略 = 该 matchId 所有局合并，仅调试用） |
 | `/cash/api?from=<iso>&to=<iso>` | GET | 同上 | **时间段统计**：`{ from, to, matches, rows, total }`；`rows` 每人带 `earned`（时段内赚钱）与 `byMatch`（各局明细） |
 
 ### 时间段赚钱统计（页面上那块「从 / 到」）

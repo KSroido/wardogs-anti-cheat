@@ -281,9 +281,10 @@
 | 配置项 / 开关 | 当前值 | 含义 |
 | --- | --- | --- |
 | `cash_track`（D1 flag） | **默认开** | `'0'` 关闭采样（`/cash` 不再更新，历史保留）。**没有任何编译期开关** |
-| `CASH_ROWS_PER_STMT`（`db.ts`） | `9` | upsert 时每条 SQL 塞几行（**D1 单语句绑定参数上限实测约 100**；9 行 × 10 参数 = 90。调大会 `too many SQL variables`） |
+| `CASH_ROWS_PER_STMT`（`db.ts`） | `8` | 逐人榜 upsert 每条 SQL 塞几行（每行 11 个参数；**D1 单语句绑定参数上限实测约 100**。调大会 `too many SQL variables`） |
+| `CASH_SNAP_ROWS_PER_STMT`（`db.ts`） | `12` | 逐人快照 upsert 每条 SQL 塞几行（每行 8 个参数 = 96） |
 | 采样频率 | 每 1 分钟 | 复用 cron 已有的 `/players` 请求，**不额外打 NW 接口** |
-| 表 | `match_cash` | 逐人：主键 `(match_id, steam_id)`；`cash = MAX(旧值, 新值)` 幂等聚合 |
+| 表 | `match_cash` | 逐人：主键 `(match_id, epoch, steam_id)`；`cash = MAX(旧值, 新值)` 幂等聚合 |
 | 表 | `match_cash_series` | 每队：主键 `(match_id, epoch, minute, faction)`，每分钟每阵营一条（当前在场求和）→ 页面那张 CASH THIS MATCH 图 |
 | 表 | `cash_snapshots` | 逐人分钟快照：主键 `(match_id, epoch, minute, steam_id)` → 「时间段赚钱统计」（跨局算「末值−初值」再加和） |
 | `cashSnapshotRetentionDays` | `30` | 逐人快照保留天数（cron 每天清理更早的行） |
