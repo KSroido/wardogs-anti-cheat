@@ -947,43 +947,60 @@ export async function insertCashSnapshots(
 }
 
 /**
- * 【时间段赚钱统计】核心查询：给定一个 `(match_id, epoch)` 局和分钟窗口 `[fromMin, toMin]`，
- * 返回该局内每个玩家的「窗口内最后快照 cash − 窗口内首个快照 cash」。
+ * 【时间段赚钱统计】核心查询（**整段时间一次查完**）：对窗口 `[fromMin, toMin]` 内的
+ * **每一局**、每个玩家，算「窗口内最后快照 cash − 窗口内首个快照 cash」。
  *
- * 只统计窗口内**至少出现一次**的玩家（窗口开始之后才进服的人，初值就是他第一次被采到的值 ——
- * 按口径这就是他在这段时间赚的钱）。
+ * 返回的每行是 `(match_id, epoch, steam_id)` 粒度，调用方按 steam_id 跨局加和。
+ *
+ * ⚠️ 别退化成「每局查一次」：之前是按 `cashWindowMatches()` 的结果循环、一局一次 D1 往返，
+ * 24 小时窗口能命中 30 局 → 30 次串行往返 → **实测 22~53 秒**、前端看起来就是「卡死」。
+ * 现在一条 SQL 出全部（两次 JOIN 都走 `(match_id, epoch, minute, steam_id)` 主键），
+ * 配合 `minute` 上的范围索引，1 秒内返回。
  */
-export async function cashWindowByMatch(
+export async function cashWindowRows(
   d1: D1Database,
-  matchId: string,
-  epoch: number,
   fromMin: string,
-  toMin: string
-): Promise<Array<{ steam_id: string; name: string | null; faction: string | null; earned: number; first_cash: number; last_cash: number }>> {
+  toMin: string,
+  limit = 30000
+): Promise<
+  Array<{
+    match_id: string;
+    epoch: number;
+    steam_id: string;
+    name: string | null;
+    faction: string | null;
+    earned: number;
+    first_cash: number;
+    last_cash: number;
+  }>
+> {
   const r = await d1
     .prepare(
       `WITH win AS (
-         SELECT steam_id,
+         SELECT match_id, epoch, steam_id,
                 MIN(minute) AS first_min,
                 MAX(minute) AS last_min
          FROM cash_snapshots
-         WHERE match_id = ? AND epoch = ? AND minute >= ? AND minute <= ?
-         GROUP BY steam_id
+         WHERE minute >= ? AND minute <= ?
+         GROUP BY match_id, epoch, steam_id
        )
-       SELECT w.steam_id,
-              s1.name  AS name,
+       SELECT w.match_id, w.epoch, w.steam_id,
+              s1.name    AS name,
               s1.faction AS faction,
               (s2.cash - s1.cash) AS earned,
               s1.cash AS first_cash,
               s2.cash AS last_cash
        FROM win w
-       JOIN cash_snapshots s1 ON s1.match_id = ? AND s1.epoch = ? AND s1.minute = w.first_min AND s1.steam_id = w.steam_id
-       JOIN cash_snapshots s2 ON s2.match_id = ? AND s2.epoch = ? AND s2.minute = w.last_min  AND s2.steam_id = w.steam_id
-       ORDER BY earned DESC`
+       JOIN cash_snapshots s1 ON s1.match_id = w.match_id AND s1.epoch = w.epoch AND s1.minute = w.first_min AND s1.steam_id = w.steam_id
+       JOIN cash_snapshots s2 ON s2.match_id = w.match_id AND s2.epoch = w.epoch AND s2.minute = w.last_min  AND s2.steam_id = w.steam_id
+       ORDER BY earned DESC
+       LIMIT ?`
     )
-    .bind(matchId, epoch, fromMin, toMin, matchId, epoch, matchId, epoch)
+    .bind(fromMin, toMin, limit)
     .all();
   return (r.results ?? []) as Array<{
+    match_id: string;
+    epoch: number;
     steam_id: string;
     name: string | null;
     faction: string | null;

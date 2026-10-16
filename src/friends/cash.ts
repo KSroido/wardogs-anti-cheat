@@ -565,8 +565,8 @@ function quickWin(hours){
   loadWindow();
 }
 function setupWin(){
-  // 默认：最近 6 小时（自动统计一次，打开页面就有东西看）
-  quickWin(6);
+  // 默认：最近 1 小时（打开页面就有东西看，且一条查询就出结果）
+  quickWin(1);
   document.getElementById("win-run").addEventListener("click",loadWindow);
   document.getElementById("win-1h").addEventListener("click",function(){ quickWin(1); });
   document.getElementById("win-6h").addEventListener("click",function(){ quickWin(6); });
@@ -602,8 +602,8 @@ function scriptFor(token: string): string {
 export function cashPage(token: string): Response {
   const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>金钱排行榜</title><style>${STYLE}</style></head>
 <body><main>
-<h1>金钱排行榜</h1>
-<p class="sub">最近 30 天的每个对局一块：上面是这一局的「Cash this match」（照 Nightwatch 面板那张图做的：三队 + 合计，每分钟一个点），下面是逐人榜。点表头可升/降序。<a href="/dashboard${token ? "?token=" + encodeURIComponent(token) : ""}">→ 后台面板</a></p>
+<h1>金钱统计</h1>
+<p class="sub">本统计上方为时段综合，下方为单局数据。</p>
 
 <section>
 <div class="card-head"><h3>时间段赚钱统计</h3><span class="hint">跨局加和：每局「时段末 cash − 时段初 cash」</span></div>
@@ -616,7 +616,7 @@ export function cashPage(token: string): Response {
   <button class="btn2" id="win-24h">最近 24 小时</button>
   <button class="btn2" id="win-today">今天 00:00 起</button>
 </div>
-<p class="hint">选一段时间（精确到分钟），该时段内**每一局**都算一次「时段末的 cash − 时段初的 cash」，然后**跨局加和**得到每个人这段时间赚了多少。时段开始后才进服的人，初值取他第一次被采到的值（也就是他在这段时间赚的钱）。<b>逐人分钟快照从 2026-10-16 起才有。</b></p>
+<p class="hint">选一段时间（精确到分钟），该时段内<b>每一局</b>都算一次「时段末的 cash − 时段初的 cash」，然后<b>跨局加和</b>得到每个人这段时间赚了多少。时段开始后才进服的人，初值取他第一次被采到的值（也就是他在这段时间赚的钱）。<b>逐人分钟快照从 2026-10-16 起才有。</b></p>
 <div id="win-result"></div>
 </section>
 
@@ -681,9 +681,6 @@ function toMinute(v: string): string {
   return `${v.slice(0, 16)}:00.000Z`;
 }
 
-/** 一次统计最多算多少局（每局一次 D1 查询；Workers 单请求子请求有上限，30 足够覆盖一天） */
-const WINDOW_MAX_MATCHES = 30;
-
 /**
  * **时间段赚钱统计**：给定 `[from, to]`（归整到分钟），对该时段内**每一局**算
  *   `该玩家在本局的 时段末 cash − 时段初 cash`
@@ -696,10 +693,17 @@ async function cashWindow(env: Env, fromRaw: string, toRaw: string): Promise<Res
   const fromMin = toMinute(fromRaw);
   const toMin = toMinute(toRaw);
   if (toMin < fromMin) return json({ error: "结束时间早于开始时间" });
+  const spanDays = (Date.parse(toMin) - Date.parse(fromMin)) / 86400000;
+  if (!Number.isFinite(spanDays) || spanDays > 31) return json({ error: "时间跨度最多 31 天" });
 
-  const found = await db.cashWindowMatches(env.DB, fromMin, toMin);
-  const used = found.slice(0, WINDOW_MAX_MATCHES);
+  // ⚠️ 两条查询并行、且**与命中多少局无关**（曾经按局循环查，24 小时窗口要 30 次串行往返 → 22~53 秒）
+  const windowRows = 30000;
+  const [matches, flat] = await Promise.all([
+    db.cashWindowMatches(env.DB, fromMin, toMin),
+    db.cashWindowRows(env.DB, fromMin, toMin, windowRows)
+  ]);
 
+  // 按玩家把各局的「末值 − 初值」加起来
   const agg = new Map<string, {
     steam_id: string;
     name: string;
@@ -709,35 +713,37 @@ async function cashWindow(env: Env, fromRaw: string, toRaw: string): Promise<Res
     last_cash: number;
     byMatch: Array<{ match_id: string; epoch: number; earned: number; first_cash: number; last_cash: number }>;
   }>();
-
-  for (const m of used) {
-    const rows = await db.cashWindowByMatch(env.DB, m.match_id, m.epoch, fromMin, toMin);
-    for (const r of rows) {
-      const cur = agg.get(r.steam_id) ?? {
-        steam_id: r.steam_id,
-        name: r.name ?? "",
-        faction: r.faction ?? "",
-        earned: 0,
-        first_cash: 0,
-        last_cash: 0,
-        byMatch: []
-      };
-      cur.earned += r.earned;
-      cur.first_cash += r.first_cash;
-      cur.last_cash += r.last_cash;
-      if (r.name) cur.name = r.name;
-      if (r.faction) cur.faction = r.faction;
-      cur.byMatch.push({ match_id: m.match_id, epoch: m.epoch, earned: r.earned, first_cash: r.first_cash, last_cash: r.last_cash });
-      agg.set(r.steam_id, cur);
-    }
+  for (const r of flat) {
+    const cur = agg.get(r.steam_id) ?? {
+      steam_id: r.steam_id,
+      name: r.name ?? "",
+      faction: r.faction ?? "",
+      earned: 0,
+      first_cash: 0,
+      last_cash: 0,
+      byMatch: []
+    };
+    cur.earned += r.earned;
+    cur.first_cash += r.first_cash;
+    cur.last_cash += r.last_cash;
+    if (r.name) cur.name = r.name;
+    if (r.faction) cur.faction = r.faction;
+    cur.byMatch.push({
+      match_id: r.match_id,
+      epoch: r.epoch,
+      earned: r.earned,
+      first_cash: r.first_cash,
+      last_cash: r.last_cash
+    });
+    agg.set(r.steam_id, cur);
   }
 
   const rows = [...agg.values()].sort((a, b) => b.earned - a.earned);
   return json({
     from: fromMin,
     to: toMin,
-    truncated: found.length > used.length,
-    matches: used,
+    truncated: flat.length >= windowRows,
+    matches,
     rows,
     total: rows.reduce((s, r) => s + r.earned, 0)
   });

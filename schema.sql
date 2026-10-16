@@ -205,3 +205,6 @@ CREATE TABLE IF NOT EXISTS cash_snapshots (
 );
 CREATE INDEX IF NOT EXISTS idx_cash_snap_win ON cash_snapshots(match_id, epoch, minute);
 CREATE INDEX IF NOT EXISTS idx_cash_snap_player ON cash_snapshots(steam_id, minute);
+-- 按 minute 取时间窗口（「时间段赚钱统计」的 WHERE minute >= ? AND minute <= ?）必须有这个索引，
+-- 否则上面两个联合索引都用不上 → 全表扫描
+CREATE INDEX IF NOT EXISTS idx_cash_snap_minute ON cash_snapshots(minute);
