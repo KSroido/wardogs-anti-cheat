@@ -14,6 +14,8 @@
 | `ruleIdempotent` 语义 | 每局一次 | 见 [RULES.md](RULES.md)「本局只扣一次」 |
 | `banReasonSuffix` | `"申诉请加群"` | 封禁理由末尾**自动**追加的申诉提示。`banPlayer()` 统一拼成 `<理由> \| 申诉请加群`，超长会截断明细但保证后缀完整。**所以配置里写理由时不要自己再写一遍。** |
 | `banReasonMaxLength` | `160` | 封禁理由最大字符数（含后缀） |
+| `kickBanReason` | `因疑似作弊被封禁，申诉请加Q群（{reason}）` | **写进 NW 的 `reason`**（业力踢出 / 永封规则 / 禁止武器都用它，`{reason}` = 规则细节）。NW 自带的踢出/封禁公告会把这个 reason 展示给玩家 —— 所以它写的是**给玩家看的话**，不是内部规则名 |
+| `kickBanAnnounce` | `{name}因疑似作弊被封禁, 申诉请加Q群` | **我们自己的**全服公告文案（`{name}` = 玩家名）。与 NW 自带公告**只开一个**：D1 flag `announce_kickban='0'` 就关掉我们的 |
 | `whisperMaxLength` | `256` | 单条 whisper 上限（Nightwatch 实测 256 通过 / 257 → 400，ASCII 与 CJK 都按字符计）。`whisper()` 超长自动按标点分段 |
 
 ## 2. 判定阈值 / 扣分
@@ -131,8 +133,8 @@
 | --- | --- | --- | --- |
 | `mineBanEnabled` | `true` | 编译期开关 | — |
 | `mineBanKeywords` | `["atmine","sr_04","mmgl"]` | 名单的**默认/兜底**值 | 面板底部输入框 → D1 `settings.bannedWeapons`（**留空才回退到这里**） |
-| `mineBanReason` | `使用禁止的武器` | 封禁理由（末尾自动追加 `banReasonSuffix`） | — |
-| `mineBanAnnounce` | `{name} 因使用禁止的武器被封禁 加群查看细则+申诉` | 全服公告文案，`{name}` = 玩家名 | — |
+| `mineBanReason` | `因使用禁止的武器被封禁，加群查看细则+申诉（{reason}）` | 封禁理由（`{reason}` = 命中的武器，末尾自动追加 `banReasonSuffix`） | — |
+| `mineBanAnnounce` | `{name} 因使用禁止的武器被封禁 加群查看细则+申诉` | 全服公告文案，`{name}` = 玩家名（`announce_kickban='0'` 时完全不发） | — |
 
 运行时**总开关**：D1 flag `weapon_ban`（后台面板「功能开关」区，未设置 = 开）。
 

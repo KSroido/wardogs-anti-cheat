@@ -34,7 +34,8 @@ export const SWITCH_FLAGS: { key: string; label: string; defaultOff?: boolean }[
   { key: "meal_notice", label: "饭点提醒" },
   { key: "admin_leave", label: "管理员下线提醒" },
   { key: "switch_guard", label: "换边守卫" },
-  { key: "weapon_ban", label: "禁止武器规则（地雷 / AMR 50 / 榴弹发射器）" }
+  { key: "weapon_ban", label: "禁止武器规则（地雷 / AMR 50 / 榴弹发射器）" },
+  { key: "announce_kickban", label: "我们自己的踢出/封禁全服公告（关掉＝改用 NW 自带公告，避免重复播报）" }
 ];
 
 /** 禁止武器名单的 key：单独渲染在最下面的输入框里（不混进「白名单 / 名单」区） */

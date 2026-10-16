@@ -22,6 +22,8 @@ import type { PlayerInfo } from "../shared/util";
 
 /** 已成功封禁计数（发消息节流用，存 D1 flags） */
 const ANNOUNCE_COUNT_KEY = "region_ban_count";
+/** 踢出/封禁全服公告总开关（与 hook 同一把开关）：'0' = 不播公告（改用 NW 自带的封禁公告） */
+const ANNOUNCE_KICKBAN_FLAG = "announce_kickban";
 
 /**
  * 每封禁 regionAnnounceEvery 个才发一次服务器内消息，文案 regionAnnounceTemplate
@@ -31,6 +33,8 @@ const ANNOUNCE_COUNT_KEY = "region_ban_count";
  * 双方会读到同一个旧计数，于是同一条公告发两遍，计数还多跳一次（后面的公告节奏全乱）。
  */
 async function maybeAnnounce(env: Env, name: string): Promise<void> {
+  // 总开关：`announce_kickban='0'` 时我们完全不播公告（NW 自带公告会展示写进 reason 的理由）
+  if (!(await db.flagEnabled(env.DB, ANNOUNCE_KICKBAN_FLAG))) return;
   const every = Math.max(0, Math.floor(CONFIG.regionAnnounceEvery));
   if (every <= 0) return;
   const curRaw = await db.getFlag(env.DB, ANNOUNCE_COUNT_KEY);

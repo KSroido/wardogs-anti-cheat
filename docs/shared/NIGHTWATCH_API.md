@@ -138,7 +138,12 @@ DELETE 再 POST（见 [OPERATIONS.md](OPERATIONS.md#清理面板封禁理由里�
 NW 可能直接返回成功而不新建记录。所以判断「封禁到底存不存在」要**回读**
 `GET /api/servers/{id}/bans` 对账，不要只看 `r.ok`。
 
-封禁后公告文案：`<name>因疑似作弊被封禁, 申诉请加Q群`
+踢出/封禁的公告与 reason 分工（2026-10-16 起）：
+
+- 写进 NW 的 `reason`（NW 自带踢出/封禁公告会展示它）= `CONFIG.kickBanReason` / `mineBanReason`（公告口径），
+  规则细节在末尾括号里；`banPlayer()` 还会统一追加 `| 申诉请加群`；
+- **我们自己的**全服公告 = `CONFIG.kickBanAnnounce` / `mineBanAnnounce`，由 D1 flag `announce_kickban` 控制
+  （默认开，`'0'` = 完全不播）。NW 那边开了自带的踢出/封禁公告时，把它设成 `'0'`，两边就不会重复播报。
 
 > ⚠️ **whisper 单条上限 256 字符**（实测 256 通过、257 → HTTP 400，按字符计不按字节）。
 > `whisper()` 超过 `CONFIG.whisperMaxLength` 会自动在标点处分段、逐条发送。

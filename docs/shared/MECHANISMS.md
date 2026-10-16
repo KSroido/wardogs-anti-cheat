@@ -200,6 +200,8 @@ else {
   VAC 踢出用 `queueActionOnce('vackick', persistent=false)`（只按 pending 去重，重进再踢）。
 - 封禁本身**静默**，每 `regionAnnounceEvery` 个才广播一次 `regionAnnounceTemplate`（只带一个人名）。
   计数存 `flags.region_ban_count`，**广播失败不计数**（下一个人再试）。本来就在封禁列表里（`alreadyBanned`）不重复公告。VAC 踢出不广播。
+- 公告受**总开关** `announce_kickban` 管（默认开，`'0'` = 我们完全不播）。写进 NW 的 `reason` 用的是
+  `regionBanReason`（公告口径的话）—— NW 那边开了自带的封禁公告时，关掉我们的这个开关，两边就不会重复。
 - 运行时用 5 个 D1 flag 分别开关（前四个默认开、`region_vac` 默认关）。
 
 > ⚠️ **已知局限**：`loccountrycode` 是玩家在 Steam 个人资料里**自填**的可选字段 —— **留空即可绕过区域判定**（但等级/私密判定仍生效）。
@@ -328,7 +330,11 @@ else {
 > ⚠️ 因为踢出是临时的：**区域检查**已从 `persistent=true` 改成 `persistent=false`（只看 pending 去重），
 > 否则"踢一次就永远不再踢"，玩家重进就失效。业力/地雷本来就是只看 pending 去重，不用改。
 >
-> 📢 公告文案（`enforceBan` 里的「因疑似作弊被封禁」、`mineBanAnnounce`）**暂未改**——仍写「被封禁」。需要的话改成「被踢出」。
+> 📢 **公告与 reason 的分工**（2026-10-16 起）：
+> - 写进 NW 的 `reason`（= 玩家在 NW 踢出/封禁公告里看到的那句话）用公告口径的模板
+>   `kickBanReason`（业力踢出 / 永封）与 `mineBanReason`（禁止武器），规则细节放在末尾括号里；
+> - **我们自己的全服公告**由 D1 flag `announce_kickban` 管（默认开）：NW 那边开了自带的踢出/封禁公告时，
+>   把它设成 `'0'` 关掉我们的，否则同一件事会播两遍。
 
 **「重进后不被自动二次踢」的核心机制**（重要）：
 

@@ -501,6 +501,20 @@ export async function getFlag(d1: D1Database, key: string): Promise<string | nul
 }
 
 /**
+ * 读一个「**默认开**」的布尔开关：只有明确写成 `'0'` 才算关（缺行 / 其它值 = 开）。
+ *
+ * 用于公告类开关（如 `announce_kickban`）：读取失败（D1 抖动）也按**开**处理 ——
+ * 宁可多播一条，也别因为一次读失败把该发的公告吞掉。
+ */
+export async function flagEnabled(d1: D1Database, key: string): Promise<boolean> {
+  try {
+    return (await getFlag(d1, key)) !== "0";
+  } catch {
+    return true;
+  }
+}
+
+/**
  * 条件更新（**原子抢锁**）：只有当 flag 当前值仍然等于 expected 时才写入 value。
  * 返回 true = 抢到（这一轮归我）；false = 值已被别人改过（别人抢到了，我方放弃）。
  *

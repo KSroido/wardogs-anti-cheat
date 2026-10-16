@@ -11,6 +11,15 @@ import { welcomeOnNewMatch } from "../shared/welcome";
 
 type AnyObj = Record<string, unknown>;
 
+/**
+ * 踢出/封禁**全服公告**的总开关（D1 flag，**默认开**）：`'0'` = 我们完全不播公告。
+ *
+ * 什么时候关：NW 面板那边开了自带的踢出/封禁公告，两边的公告会同一件事播两遍。
+ * 关掉我们的之后，玩家看到的就只剩 NW 那条（内容来自我们写进 NW 的 `reason`，
+ * 见 `CONFIG.kickBanReason` / `CONFIG.mineBanReason`）。
+ */
+const ANNOUNCE_KICKBAN_FLAG = "announce_kickban";
+
 /** 兼容多种回传包裹：数组 / {serverId,serverName,events:[...]} / {items:[...]} / 单个对象 */
 function normalizeEvents(parsed: unknown): AnyObj[] {
   if (Array.isArray(parsed)) return parsed.filter((o): o is AnyObj => o != null && typeof o === "object");
@@ -294,7 +303,8 @@ async function processKill(env: Env, ctx: ExecutionContext, k: KillEvent): Promi
   if (CONFIG.mineBanEnabled && killerId && killerId !== victimId && isBannedWeaponCause(k.cause || "")) {
     // 总开关：D1 flag `weapon_ban`（面板顶部，未设置 = 开）
     if ((await db.getFlag(env.DB, "weapon_ban")) !== "0") {
-      const reason = CONFIG.mineBanReason;
+      // reason 就是「写进 NW 的理由」：用公告口径文案（NW 自带公告会展示它），括号里带上命中的武器
+      const reason = CONFIG.mineBanReason.replace("{reason}", matchedWeaponKeywords(k.cause || "").join("/") || k.cause || "");
       const queued = await db.queueActionOnce(env.DB, killerId, k.killer || "", "mineban", reason);
       if (queued) {
         ctx.waitUntil(enforceMineBan(env, killerId, k.killer || "", reason));
@@ -316,10 +326,15 @@ function bannedWeaponKeywords(): string[] {
 
 /** 伤害来源(cause)是否命中「禁止武器名单」：关键字子串匹配，忽略大小写；载具类名（如 MineLayer）不算 */
 function isBannedWeaponCause(cause: string): boolean {
+  return matchedWeaponKeywords(cause).length > 0;
+}
+
+/** 命中的禁止武器关键字（写进 ban reason 用）；没命中返回空数组 */
+function matchedWeaponKeywords(cause: string): string[] {
   const c = (cause || "").toLowerCase();
-  if (!c) return false;
-  if (c.startsWith("vehicle.") || c.startsWith("id.vehicle.")) return false;
-  return bannedWeaponKeywords().some((k) => k && c.includes(k.toLowerCase()));
+  if (!c) return [];
+  if (c.startsWith("vehicle.") || c.startsWith("id.vehicle.")) return [];
+  return bannedWeaponKeywords().filter((k) => k && c.includes(k.toLowerCase()));
 }
 
 async function evaluatePlayer(env: Env, ctx: ExecutionContext, steamId: string): Promise<void> {
@@ -395,15 +410,19 @@ async function evaluatePlayer(env: Env, ctx: ExecutionContext, steamId: string):
 }
 
 async function enforceBan(env: Env, steamId: string, name: string, reason: string): Promise<void> {
-  const message = `${name}因疑似作弊被封禁, 申诉请加Q群`;
-  const r = await kickPlayer(env, steamId, reason);
+  const message = CONFIG.kickBanAnnounce.replace("{name}", name);
+  // 写进 NW 的 reason 用**公告口径**（NW 自带的踢出/封禁公告会展示它）；规则细节附在括号里
+  const r = await kickPlayer(env, steamId, CONFIG.kickBanReason.replace("{reason}", reason));
   // 404 = 玩家已不在（已离线/已踢）→ 也当作完成，别反复重试
   if (r.ok || r.status === 404) {
     await db.markActionExecuted(env.DB, steamId, "kick");
     // 踢出后复位状态（业力/本局进度），保证玩家重进时是干净的
     await db.resetPlayerAfterBan(env.DB, steamId);
-    const b = await broadcast(env, message);
-    if (!b.ok) await db.logError(env.DB, "ban", `kick announce failed: ${b.status}`);
+    // 全服公告：`announce_kickban='0'` 时完全不发（改用 NW 自带的踢出公告，避免重复播报）
+    if (await db.flagEnabled(env.DB, ANNOUNCE_KICKBAN_FLAG)) {
+      const b = await broadcast(env, message);
+      if (!b.ok) await db.logError(env.DB, "ban", `kick announce failed: ${b.status}`);
+    }
   } else {
     // 踢出失败：删掉 pending 记录，下次再扣到 0 时能重新入队重试；并记日志方便排错
     await db.logError(env.DB, "ban", `kick ${steamId} failed: ${r.status}`);
@@ -419,14 +438,16 @@ async function enforceBan(env: Env, steamId: string, name: string, reason: strin
  * 白名单回溯解封仍走 `steamWhitelistUnban`（它按 action='regionban' 反查，permban 不含，如需可扩展）。
  */
 async function enforcePermanentBan(env: Env, steamId: string, name: string, reason: string): Promise<void> {
-  const message = `${name}因疑似作弊被封禁, 申诉请加Q群`;
-  const r = await banPlayer(env, steamId, reason, name);
+  const message = CONFIG.kickBanAnnounce.replace("{name}", name);
+  // 写进 NW 的 reason 用**公告口径**（NW 自带的踢出/封禁公告会展示它）；规则细节附在括号里
+  const r = await banPlayer(env, steamId, CONFIG.kickBanReason.replace("{reason}", reason), name);
   if (r.ok || r.status === 404) {
     await db.markActionExecuted(env.DB, steamId, "permban");
     // 封禁后复位状态（业力/本局进度），保证万一被手动解封后重进是干净的
     await db.resetPlayerAfterBan(env.DB, steamId);
     // 本来就已经在封禁列表里（alreadyBanned）= 不是我们新封的，不重复公告
-    if (!banAlreadyBanned(r)) {
+    // 全服公告：`announce_kickban='0'` 时完全不发（改用 NW 自带的封禁公告）
+    if (!banAlreadyBanned(r) && (await db.flagEnabled(env.DB, ANNOUNCE_KICKBAN_FLAG))) {
       const b = await broadcast(env, message);
       if (!b.ok) await db.logError(env.DB, "ban", `permban announce failed: ${b.status}`);
     }
@@ -441,13 +462,16 @@ async function enforcePermanentBan(env: Env, steamId: string, name: string, reas
 
 async function enforceMineBan(env: Env, steamId: string, name: string, reason: string): Promise<void> {
   const message = CONFIG.mineBanAnnounce.replace("{name}", name);
+  // 同 kick/permban：写进 NW 的 reason 用公告口径（`{reason}` = 命中的武器）
   const r = await kickPlayer(env, steamId, reason);
   if (r.ok || r.status === 404) {
     await db.markActionExecuted(env.DB, steamId, "mineban");
     // 踢出后复位状态（业力/本局进度），避免玩家重进后被自动再次踢
     await db.resetPlayerAfterBan(env.DB, steamId);
-    const b = await broadcast(env, message);
-    if (!b.ok) await db.logError(env.DB, "mineban", `kick announce failed: ${b.status}`);
+    if (await db.flagEnabled(env.DB, ANNOUNCE_KICKBAN_FLAG)) {
+      const b = await broadcast(env, message);
+      if (!b.ok) await db.logError(env.DB, "mineban", `kick announce failed: ${b.status}`);
+    }
   } else {
     // 踢出失败：删 pending 记录，下次再违规时能重新入队；并记日志
     await db.logError(env.DB, "mineban", `kick ${steamId} failed: ${r.status}`);

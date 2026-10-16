@@ -78,6 +78,19 @@ export const CONFIG = {
   banReasonMaxLength: 160,
 
   /**
+   * 踢出/封禁时**写进 NW 的 `reason`**（NW 自带的踢出/封禁公告会把它展示给玩家）。
+   * `{reason}` = 触发的规则细节（规则名 + 数值）；不想让玩家看到细节就把 `{reason}` 去掉。
+   */
+  kickBanReason: "因疑似作弊被封禁，申诉请加Q群（{reason}）",
+  /**
+   * 我们自己的**全服公告**文案（`{name}` = 玩家名）。
+   *
+   * ⚠️ 和 NW 自带的踢出/封禁公告**只需开一个**，否则同一件事会播两遍。
+   * 关掉我们的：D1 flag `announce_kickban='0'`（后台面板「功能开关」区，或让 NW 那边开公告）。
+   */
+  kickBanAnnounce: "{name}因疑似作弊被封禁, 申诉请加Q群",
+
+  /**
    * Nightwatch 熔断退避（分钟）：连续命中 429 / `auth_locked_out` 时按次数取下一档，冷却期内
    * **不再往 NW 发包**（详见 `rcon.ts` 的熔断）。最后一档封顶。
    * 场景：NW 换域名后旧 JWT 作废，若不收敛，hook/cron 会每分钟狂发请求，
@@ -196,9 +209,9 @@ export const CONFIG = {
    * 注意：`Launcher_04` 是 9K333 Verba（防空导弹），不是榴弹发射器，别拿它当榴弹。
    */
   mineBanKeywords: ["atmine", "sr_04", "mmgl"],
-  /** 禁止武器封禁理由（写进 ban reason，末尾会自动追加 banReasonSuffix） */
-  mineBanReason: "使用禁止的武器",
-  /** 禁止武器封禁全服公告文案（`{name}` 会替换成玩家名） */
+  /** 禁止武器封禁理由（写进 NW ban reason；`{reason}` = 命中的武器，末尾自动追加 banReasonSuffix） */
+  mineBanReason: "因使用禁止的武器被封禁，加群查看细则+申诉（{reason}）",
+  /** 禁止武器封禁全服公告文案（`{name}` 会替换成玩家名；`announce_kickban='0'` 时完全不发） */
   mineBanAnnounce: "{name} 因使用禁止的武器被封禁 加群查看细则+申诉",
 
   // ---------- Steam 账户风险（区域 / 等级 / 私密 / 无资料页 / VAC+游戏封禁）----------

@@ -88,6 +88,7 @@ npx wrangler tail --config wrangler.cron.jsonc     # 实时日志
 | `truck_notice` | `'0'` | 关闭卡车规则定时播报 |
 | `meal_notice` | `'0'` | 关闭饭点提醒 |
 | `admin_leave` | `'0'` | 关闭管理员下线提醒 |
+| `announce_kickban` | `'0'` | 关掉**我们自己的**踢出/封禁全服公告（默认开）。NW 那边开了自带的踢出/封禁公告时设成 `'0'`，避免重复播报 |
 
 ```powershell
 # 临时关闭某功能
