@@ -5,9 +5,9 @@ import type { KillEvent, MatchCashSample, MatchCashSeriesPoint, PlayerRow, RuleH
 import { nowIso } from "./util";
 
 /**
- * D1 单条语句的绑定参数有上限。**实测大约 100**：绑到 ~100 个就报
- * `D1_ERROR: too many SQL variables at offset ...: SQLITE_ERROR`（2026-10-15 由 `upsertMatchCash`
- * 每行 10 个参数、一块 20 行 = 200 个踩到；同一处一块 9 行 = 90 个正常）。
+ * D1 单条语句的绑定参数有上限。**实测区间 192~200**：一块 200 个参数（`upsertMatchCash`
+ * 早期 20 行 × 10）直接报 `D1_ERROR: too many SQL variables at offset ...`，而 192 个（24 行 × 8）
+ * 实测正常写入 —— 所以安全线取 90~100，留足余量，别贴着上限试。
  * 凡是把「不定长列表」拼进 `IN (...)` 或 VALUES 的地方都必须分块，块大小用这个。
  */
 const SQL_IN_CHUNK = 90;
@@ -717,8 +717,8 @@ export async function listKarmaEvents(d1: D1Database, limit = 100): Promise<unkn
 // ---------- 对局赚钱统计（match_cash：每局每人「本局入账」的最大值）----------
 
 /**
- * 每个玩家一行 11 个绑定参数，而 D1 单条语句的绑定参数上限实测约 100（见 `SQL_IN_CHUNK` 注释），
- * 所以一块最多 8 行（88 个参数），块与块之间用 `batch` 一次性提交。
+ * 每个玩家一行 11 个绑定参数。D1 单条语句绑定参数上限实测 192 能过 / 200 报错（见 `SQL_IN_CHUNK` 注释），
+ * 所以一块取 8 行（88 个参数）留足余量，块与块之间用 `batch` 一次性提交。
  * ⚠️ 别调大：20 行 = 200 个参数会直接 `too many SQL variables`（2026-10-15 踩过）。
  */
 const CASH_ROWS_PER_STMT = 8;
@@ -909,7 +909,7 @@ export async function listCashSeries(d1: D1Database, matchIds: string[], limit =
 /**
  * 批量写逐人现金快照（每分钟一次；同一 `(match_id, epoch, minute, steam_id)` 覆盖，幂等）。
  *
- * 每行 8 个绑定参数，按 `CASH_SNAP_ROWS_PER_STMT`（12 行 = 96 参数 < 100）分块后 `batch` 提交。
+ * 每行 8 个绑定参数，按 `CASH_SNAP_ROWS_PER_STMT`（12 行 = 96 参数）分块后 `batch` 提交。
  * ⚠️ `minute` 统一补成 `YYYY-MM-DDTHH:MM:00.000Z`（和 `match_cash_series.minute` 同格式）：
  * 只截到分钟（16 字符）的话，字符串比较会漏掉窗口起始那一分钟（'…T10:05' < '…T10:05:00.000Z'）。
  */
