@@ -27,6 +27,7 @@ function run(label, script, args) {
 }
 
 run("迁移编号检查", join(root, "scripts", "check-migrations.mjs"), []);
+run("明文凭据检查", join(root, "scripts", "check-secrets.mjs"), []);
 run("TypeScript 类型检查", join(root, "node_modules", "typescript", "bin", "tsc"), ["--noEmit"]);
 
 if (failed) {

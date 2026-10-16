@@ -19,6 +19,9 @@ git pull --rebase --autostash
 
 - **`git add` 只加你改的文件，明确列路径**。`git add -A` / `git add .` 会把别人未提交的工作一起
   吞进你的提交 —— **头号禁忌**。
+- **绝不把明文密钥写进仓库**：密码 / token / API key / 私钥一律走 GitHub Secret（CI 同步到
+  Worker secret）。`npm run check:secrets`（pre-commit 钩子 + CI 也会跑）会拦下来；
+  2026-10-16 就发生过 `docs/rcon.md` 里写着游戏服 RCON 明文密码的事故。
 - 改完**立刻** `npm run preflight` → commit → push。不要攒：共享目录里未提交的改动随时会丢。
 - push 被拒 = 别人先推了 → `git pull --rebase --autostash` 再推（autostash 会保住工作区里
   对方未提交的改动）。
@@ -91,6 +94,7 @@ OpenCode 里也可以直接用内置的 worktree 工具。同一目录两个 age
 | 「读 flag → 判断 → 写 flag」 | 定时任务必须用 `db.claimOrInit` 原子抢锁（cron 会重叠），见 MECHANISMS.md |
 | 同图多局共用 matchId | 「每局」语义一律用 `flags.match_epoch` 分桶，别用 matchId |
 | `git add -A` | 禁止。明确列路径 |
+| 明文密钥入库 | 禁止。密码/token 放 GitHub Secret（CI 同步到 Worker secret）；`npm run check:secrets` 会拦 |
 | `npm run db:reset` | 禁止（清空真实数据） |
 
 更多机制见 [docs/shared/MECHANISMS.md](docs/shared/MECHANISMS.md)，日常运维见

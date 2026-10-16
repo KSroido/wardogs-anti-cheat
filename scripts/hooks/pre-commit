@@ -12,6 +12,9 @@
 echo "[pre-commit] migrations 编号检查…"
 node scripts/check-migrations.mjs || exit 1
 
+echo "[pre-commit] 明文凭据检查…"
+node scripts/check-secrets.mjs || exit 1
+
 if git diff --cached --name-only | grep -qE '\.ts$'; then
   echo "[pre-commit] TypeScript 类型检查…"
   npx tsc --noEmit || exit 1

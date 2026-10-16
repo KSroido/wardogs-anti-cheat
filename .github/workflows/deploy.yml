@@ -58,6 +58,8 @@ jobs:
         run: npm ci
       - name: Check migration numbering
         run: node scripts/check-migrations.mjs
+      - name: Check for plaintext secrets
+        run: node scripts/check-secrets.mjs
       - name: Typecheck
         run: npm run typecheck
 

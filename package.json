@@ -13,6 +13,7 @@
     "deploy:switch": "wrangler deploy --config wrangler.switch.jsonc",
     "typecheck": "tsc --noEmit",
     "check:migrations": "node scripts/check-migrations.mjs",
+    "check:secrets": "node scripts/check-secrets.mjs",
     "preflight": "node scripts/preflight.mjs",
     "postinstall": "node scripts/install-hooks.mjs",
     "db:create": "wrangler d1 create wardogs-anticheat",
