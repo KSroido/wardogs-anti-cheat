@@ -173,6 +173,7 @@ npm run db:reset        # ⚠️ 清空并重建，会丢数据，仅首次/紧�
 
 | 我想… | 看 |
 | --- | --- |
+| **多 agent / 多人协作规则** | [AGENTS.md](AGENTS.md) |
 | 改阈值 / 扣分 / 文案 / 名单 | [docs/shared/CONFIG.md](docs/shared/CONFIG.md) |
 | 加一条判定规则 | [docs/shared/RULES.md](docs/shared/RULES.md) |
 | 了解某功能的行为与设计原因 | [docs/shared/MECHANISMS.md](docs/shared/MECHANISMS.md) |
@@ -183,5 +184,7 @@ npm run db:reset        # ⚠️ 清空并重建，会丢数据，仅首次/紧�
 | hook Worker 的路由与排错 | [docs/hook/README.md](docs/hook/README.md) |
 | cron Worker 的任务与排错 | [docs/cron/README.md](docs/cron/README.md) |
 
-> ⚠️ **铁律**：改完任何代码/阈值/文档都要 `npx tsc --noEmit` → commit → push。
+> ⚠️ **铁律**：改完任何代码/阈值/文档都要 `npm run preflight` → commit（**明确列文件路径**）→ push。
 > **不允许只改本地不推 GitHub**（CI 自动部署，不推就等于没改）。
+> 🤖 **多 agent / 多人协作的硬规则见 [AGENTS.md](AGENTS.md)**：开工前 `git status` 必须干净、
+> 禁 `git add -A`、迁移编号 = 现有最大编号 + 1、并行开发开 worktree。

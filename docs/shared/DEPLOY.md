@@ -1,28 +1,38 @@
 ﻿# 发布流程 / GitHub Actions / 密钥 / D1 迁移
 
+> 🤖 **多 agent / 多人协作的硬规则在 [AGENTS.md](../../AGENTS.md)**（开工前 git status 检查、
+> 禁 `git add -A`、迁移编号规则、并行用 worktree）。本文只讲发布与部署本身。
+
 ## ⚠️ 铁律（每次改完代码必做，缺一步都不算完成）
 
 ```
-npx tsc --noEmit  →  git commit  →  git pull --rebase  →  git push
+npm run preflight  →  git commit（明确列文件路径）  →  git pull --rebase --autostash  →  git push
 ```
 
 **推上 GitHub 后 Actions 自动部署四个 Worker**，不需要手动 `wrangler deploy`。
 **不允许只改本地不推 GitHub，也不允许部署了不推 GitHub。**
 
 ```powershell
-# 1) 本地类型检查 —— 必须无任何报错输出
-npx tsc --noEmit
+# 0) 开工前：工作区必须是干净的（有脏文件 = 别的 agent/人正在干活，见 AGENTS.md §0）
+git status --porcelain
 
-# 2) 提交
-git add -A
+# 1) 提交前预检：迁移编号 + 类型检查（pre-commit 钩子也会自动跑一遍）
+npm run preflight
+
+# 2) 提交 —— ⚠️ 明确列出你改的文件，禁止 git add -A（会吞掉别人未提交的工作）
+git add src/cron/join.ts docs/shared/DEPLOY.md
 git commit -m "简短中文说明这次改了什么"
 
-# 3) 拉远端 + 变基（避免 push 被拒）
-git pull --rebase
+# 3) 拉远端 + 变基（autostash 会保住工作区里对方未提交的改动）
+git pull --rebase --autostash
 
 # 4) 推送 —— 这一步触发自动部署
 git push
 ```
+
+> 仓库装了 git pre-commit 钩子（`npm install` 自动启用，`core.hooksPath=scripts/hooks`）：
+> 提交时自动跑迁移编号检查 + 类型检查。应急跳过用 `--no-verify`，但 CI 仍会再查一遍。
+> 第一次克隆后记得跑一次 `npm install`（或 `npm run postinstall`）把钩子装上。
 
 ## 部署管线（`.github/workflows/deploy.yml`）
 
@@ -30,7 +40,7 @@ git push
 
 | # | Job | 内容 | 失败后果 |
 | --- | --- | --- | --- |
-| 1 | **Typecheck** | `npm ci` + `npm run typecheck` | **唯一的总闸**：失败则后面全部不跑，四个 Worker 都保持旧版 |
+| 1 | **Typecheck** | `npm ci` + **迁移编号检查** + `npm run typecheck` | **唯一的总闸**：失败则后面全部不跑，四个 Worker 都保持旧版。编号检查专防「两个 agent 建了同号迁移」（真实事故） |
 | 2 | **D1 migrate** | `wrangler d1 migrations list/apply --remote`（幂等，没待执行迁移就是 no-op） | 不部署（避免「代码写了新列但库上没这列」） |
 | 3a | **Deploy hook** | `npx wrangler deploy` → `wardogs-anticheat` | 其它三个照常部署 |
 | 3b | **Deploy cron** | `npx wrangler deploy --config wrangler.cron.jsonc` → `wardogs-anticheat-cron` | 其它三个照常部署 |
@@ -49,7 +59,9 @@ git push
 其他设计点：
 
 - **`paths-ignore: ["**/*.md", "docs/**", ".github/**"]`** —— 纯文档改动不触发部署（省掉一次无意义构建）；只要动了代码文件就一定触发。
-- **`concurrency: deploy-<ref> / cancel-in-progress: true`** —— 同一分支只保留最新一次部署；连推多次时旧的自动取消，**不会**出现「先部署旧版再部署新版」的中间态。
+- **`concurrency: deploy-<ref> / cancel-in-progress: false`（排队）** —— 多 agent / 多人连推时**按顺序完整部署**，不取消跑到一半的。
+  曾用 `cancel-in-progress: true`：连推会掐死在途部署，出现「hook 新版、cron 旧版」的混合版本（2026-10-16 改掉）。
+  排队的代价是连推 N 次就跑 N 次全量部署（每次约 2 分钟），按 AGENTS.md 小步提交的节奏完全可接受。
 - **用 `npx wrangler`（本地 `node_modules`，CI 里 `npm ci` 装好）而不是 `cloudflare/wrangler-action`** —— 版本和本地一致，避免 action 自带的 wrangler 与本地行为不一致。
 - 纯文档改动想手动跑一次全流程 → Actions 页 → `Deploy` → **Run workflow**。
 
@@ -125,8 +137,12 @@ npx wrangler deploy --config wrangler.cron.jsonc      # cron
 - `schema.sql` 是**全量建表**（`CREATE TABLE IF NOT EXISTS`），`npm run db:init` 幂等、**不会清数据**。
 - **加列**必须走 `migrations/` 目录 + wrangler 的迁移机制（SQLite 不支持 `ADD COLUMN IF NOT EXISTS`，
   靠 D1 的 `d1_migrations` 表保证只执行一次）。
+- ⚠️ **迁移编号规则**：新文件编号 = `migrations/` 里现有最大编号 + 1（四位补零）。
+  两个 agent 同时建同号迁移会卡死 CI —— `npm run check:migrations` / pre-commit 钩子 / CI typecheck
+  三层都会拦（真实事故 2026-10-15）。
 
 ```bash
+npm run check:migrations  # 查编号重复/跳号（pre-commit 和 CI 也会自动查）
 npm run db:migrate        # 应用所有待执行迁移（线上）
 npm run db:migrate:list   # 看哪些已应用 / 哪些待应用
 ```

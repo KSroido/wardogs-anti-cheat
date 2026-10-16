@@ -1,0 +1,22 @@
+#!/bin/sh
+# git pre-commit 门禁（`npm run setup:hooks` 或 `npm install` 时自动装上）。
+#
+# 目的：多 agent / 多人共用这个仓库时，把「提交前必须做的两件事」自动化，
+#      不依赖每个人记得文档里的铁律：
+#   1. migrations/ 编号检查 —— 两个 agent 同时建 0009_*.sql 会卡死 CI（真实事故）
+#   2. TypeScript 类型检查 —— 只在暂存区里有 .ts 文件时才跑（纯文档提交直接放行）
+#
+# 应急跳过：git commit --no-verify（CI 的 typecheck/migrate 仍是最后一道闸）。
+# 卸载：git config --unset core.hooksPath
+
+echo "[pre-commit] migrations 编号检查…"
+node scripts/check-migrations.mjs || exit 1
+
+if git diff --cached --name-only | grep -qE '\.ts$'; then
+  echo "[pre-commit] TypeScript 类型检查…"
+  npx tsc --noEmit || exit 1
+fi
+
+# 多 agent 保护：如果暂存区里有你本次没改过的文件（可能是别人 stash/回滚后留下的），
+# 温馨提示一下但【不阻断】——阻断交给 AGENTS.md 的「git status 不干净就停手」规则。
+exit 0

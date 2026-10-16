@@ -12,11 +12,14 @@
     "deploy:friends": "wrangler deploy --config wrangler.friends.jsonc",
     "deploy:switch": "wrangler deploy --config wrangler.switch.jsonc",
     "typecheck": "tsc --noEmit",
+    "check:migrations": "node scripts/check-migrations.mjs",
+    "preflight": "node scripts/preflight.mjs",
+    "postinstall": "node scripts/install-hooks.mjs",
     "db:create": "wrangler d1 create wardogs-anticheat",
     "db:init": "wrangler d1 execute wardogs-anticheat --remote --file=./schema.sql",
     "db:migrate": "wrangler d1 migrations apply wardogs-anticheat --remote",
     "db:migrate:list": "wrangler d1 migrations list wardogs-anticheat",
-    "db:reset": "wrangler d1 execute wardogs-anticheat --remote --file=./schema.drop.sql && wrangler d1 execute wardogs-anticheat --remote --file=./schema.sql"
+    "db:reset": "echo '禁止使用 db:reset：会清空全部真实数据。日常改表走 migrations/（见 AGENTS.md §3）' && exit 1"
   },
   "devDependencies": {
     "wrangler": "^3.100.0",

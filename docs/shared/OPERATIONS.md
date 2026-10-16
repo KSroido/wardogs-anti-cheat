@@ -3,6 +3,35 @@
 > 约定：所有 D1 命令都要 `--remote`（操作线上库）。仓库里已配好 wrangler，本地直接跑即可；
 > 若报 token 相关错误，先 `$env:CLOUDFLARE_API_TOKEN = "<从密码管理器取>"`。
 
+## 查远程 D1（本地没有 token → 走 Query D1 workflow）
+
+本地直接跑 `npx wrangler d1 execute --remote` 在**非交互环境**会报
+`In a non-interactive environment, it's necessary to set a CLOUDFLARE_API_TOKEN`。
+不想配本地 token 的**正规姿势**是仓库自带的 `Query D1` workflow（读 / 写都能跑，**默认只当只读用**）：
+
+```powershell
+# 1) 发起（SQL 作为 workflow input；多条语句用 ; 分隔一次发）
+gh workflow run "Query D1" -f "sql=SELECT COUNT(*) c FROM kills"
+
+# 2) 拿 run id 并等它跑完
+gh run list --workflow=query-d1.yml --limit 1 --json databaseId
+gh run watch <runId> --interval 15 --exit-status
+
+# 3) 读结果（JSON 打在 Execute 步骤的日志里；PowerShell 下别用 --jq）
+gh run view <runId> --log
+```
+
+三个真实踩过的坑（2026-10-15）：
+
+1. **SQL 里别用双引号**：`LIKE '%"type":"x"%'` 这类经 bash 转发后报
+   `incomplete input: SQLITE_ERROR` —— 改用 `json_extract(...)` 或单引号方案；
+2. **时间过滤两边都要过 `datetime()`**（详见下文「at 列的时间格式坑」）；
+3. `wrangler d1 execute --json` 的输出**顶层是数组**，接管道时用
+   `| ConvertFrom-Json` → `[0].results`，别用 `--jq`（PowerShell 下不可靠）。
+
+> 这是**共享通道**（多个 agent / 人会同时用）：只跑只读 SQL；写操作走 `migrations/`
+> （CI 自动应用）或专门维护流程，并在 AGENTS.md §4 的约束下进行。
+
 ## 常用查询
 
 ```powershell

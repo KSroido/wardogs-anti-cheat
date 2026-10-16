@@ -3,6 +3,7 @@
 本项目有**四个独立的 Cloudflare Worker**，文档按「哪个 Worker」和「共用的东西」分文件夹。
 
 ```
+AGENTS.md                ← 🤖 多 agent / 多人协作硬规则（开工前必读）
 docs/
   README.md               ← 你在这里：总览 + 索引
   hook/README.md          ← 【Worker 1】转发 Worker：接收 Nightwatch 击杀事件
@@ -81,8 +82,11 @@ docs/
 **任何代码 / `config.ts` 阈值 / 文档改动，都要走完：**
 
 ```
-本地 npx tsc --noEmit  →  git commit  →  git pull --rebase  →  git push
+npm run preflight  →  git commit（明确列文件路径）  →  git pull --rebase --autostash  →  git push
 ```
+
+> 🤖 **多 agent 并行维护的硬规则见 [AGENTS.md](../AGENTS.md)**：开工前 `git status` 必须干净、
+> 禁 `git add -A`、新迁移编号 = 最大编号 + 1、并行开发开 worktree。
 
 推上 GitHub 后 **GitHub Actions 自动部署四个 Worker**，不需要手动 `wrangler deploy`。
 **不允许只改本地不推 GitHub。** 完整清单见 [shared/DEPLOY.md](shared/DEPLOY.md)。
