@@ -286,9 +286,21 @@ npx wrangler d1 execute wardogs-anticheat --remote --command="DELETE FROM feed_e
 
 ### 7.9 match_cash_series（对局内「阵营总金钱」时间序列，`/cash` 的 CASH THIS MATCH 图）
 
-`match_id, at, faction, cash, players`，主键 `(match_id, at, faction)`
+`match_id, epoch, minute, faction, cash, players`，主键 `(match_id, epoch, minute, faction)`
 
+- `epoch`：`flags.match_epoch`（hook 收到 match_state PreMatch 时 +1）。Season 2 **同图多局共用 matchId**，
+  所以「哪一局」= `(match_id, epoch)`；不带 epoch 会把上一局的钱画进新局曲线开头（假山 bug）。
+- `minute`：归整到整分钟的采样时间（同一分钟重写即覆盖，cron 重跑不产生锯齿点）。
 - 每分钟每阵营一条：`cash` = 这一刻**当前在场**该阵营所有玩家的 `cash` 之和（`players` = 该阵营此刻的人数）。
   **算法和 Nightwatch 面板自己一样**（按阵营求和），所以 `cash` 会随玩家进出服上下波动 —— 正常现象。
 - 页面上的 `Total` 线 = 三个阵营之和（**不是**全服所有人之和：没有阵营名的玩家不计入，和 NW 的 Total 口径一致）。
-- 同一 `(match_id, at, faction)` 重复写就覆盖（同一分钟重跑幂等）。
+
+### 7.10 cash_snapshots（逐人每分钟现金快照，`/cash` 的「时间段赚钱统计」）
+
+`match_id, epoch, minute, steam_id, name, faction, cash, updated_at`，主键 `(match_id, epoch, minute, steam_id)`
+
+- 每分钟每人一条（同一主键覆盖，幂等）；约 100 行/分钟/服。
+- 用途：选一段时间 `[from, to]` → 对时段内**每一局**算 `时段末 cash − 时段初 cash`，**跨局加和**
+  → 每个人在这段时间赚了多少（换局 `cash` 归零，所以必须按局分段算差值）。
+- 保留 `config.cashSnapshotRetentionDays`（30 天），cron 每天 00:00 那轮清理更早的行。
+- ⚠️ **从 2026-10-16 起才有数据**。

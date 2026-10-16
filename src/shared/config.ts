@@ -20,6 +20,8 @@ export const CONFIG = {
   tooFarTagKeywords: ["toofar", "longshot"],
   /** Season 2「过远击杀」按距离判定：步兵枪械 distance（米）≥ 该值即过远（`isTooFar`） */
   tooFarMinMeters: 300,
+  /** 逐人现金快照（`cash_snapshots`）保留天数：cron 每天清理一次更早的行。100 人 × 1 行/分钟 ≈ 14 万行/天 */
+  cashSnapshotRetentionDays: 30,
 
   /** 判定阈值 */
   // 改名：renameWindowMinutes 窗口内改名 >= renameCountThreshold 次 → 直接扣 renameAmount

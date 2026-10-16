@@ -46,6 +46,10 @@ input{flex:1;min-width:180px}
 select{min-width:300px}
 button.btn{padding:8px 14px;border-radius:8px;border:0;background:#d4af37;color:#1a1506;font-size:13px;cursor:pointer;font-weight:600}
 button.btn:hover{filter:brightness(1.1)}
+button.btn2{padding:6px 12px;border-radius:8px;border:1px solid rgba(90,106,117,.5);background:transparent;color:#c3cbd6;font-size:12px;cursor:pointer}
+button.btn2:hover{border-color:#d4af37;color:#d4af37}
+input[type=datetime-local]{padding:7px 9px;border-radius:8px;border:1px solid rgba(90,106,117,.4);background:#0b0f12;color:#eaeaea;font-size:13px}
+label.small{color:#8b9aa6;font-size:12px;display:inline-flex;align-items:center;gap:6px}
 .hint{color:#8b9aa6;font-size:12px;margin:0 0 16px}
 .hint code{background:#141a20;padding:1px 5px;border-radius:4px}
 section{background:#141a20;border:1px solid rgba(90,106,117,.28);border-radius:10px;padding:14px 16px;margin:0 0 18px}
@@ -479,6 +483,63 @@ function render(){
 
 var CHARTS={};   // uid -> 曲线段数据（保存 hidden / hoverIndex 状态）
 
+// ---------- 时间段赚钱统计（跨局加和：每局「时段末 cash − 时段初 cash」求和） ----------
+function localInput(d){
+  // Date → <input type="datetime-local"> 需要的本地时间字符串 'YYYY-MM-DDTHH:MM'
+  function p(n){ return n<10?"0"+n:""+n; }
+  return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate())+"T"+p(d.getHours())+":"+p(d.getMinutes());
+}
+function loadWindow(){
+  var fv=document.getElementById("win-from").value, tv=document.getElementById("win-to").value;
+  if(!fv||!tv) return;
+  var from=new Date(fv), to=new Date(tv);
+  var box=document.getElementById("win-result");
+  box.innerHTML='<p class="small">统计中…</p>';
+  fetch("/cash/api?"+q({from: from.toISOString(), to: to.toISOString()})).then(function(r){return r.json();}).then(function(d){
+    if(d.error){ box.innerHTML='<p class="small">出错了：'+esc(d.error)+'</p>'; return; }
+    var ms=d.matches||[], rows=d.rows||[];
+    var head='<p class="small">时段 '+esc(ts(d.from))+' – '+esc(ts(d.to))+'　·　命中 '+ms.length+' 局'+
+      (ms.length?'（'+ms.map(function(m){ return '第 '+(ORD[m.match_id]||"?")+' 局 '+esc(hm(m.first_min))+'–'+esc(hm(m.last_min)); }).join('、')+'）':'')+
+      '　·　有统计的玩家 '+rows.length+' 人</p>';
+    if(!ms.length||!rows.length){
+      box.innerHTML=head+'<p class="small">这段时间没有采样数据。逐人快照从 2026-10-16 起才有（cron 每分钟一份）。</p>';
+      return;
+    }
+    var body=rows.map(function(r,i){
+      var detail=(r.byMatch||[]).filter(function(x){return x.earned;}).map(function(x){
+        return '第 '+(ORD[x.match_id]||"?")+' 局 '+(x.earned>0?"+":"")+num(x.earned);
+      }).join('　');
+      return '<tr><td class="rank">'+(i+1)+'</td>'+
+        '<td>'+esc(r.name||"")+'</td>'+
+        '<td class="sid">'+esc(r.steam_id)+'</td>'+
+        '<td class="num cash">'+(r.earned>0?"+":"")+num(r.earned)+'</td>'+
+        '<td class="small">'+esc(detail)+'</td></tr>';
+    }).join("");
+    box.innerHTML=head+'<table><thead><tr><th class="rank">#</th><th>玩家</th><th>SteamID</th><th class="num">时段赚钱</th><th>各局明细</th></tr></thead><tbody>'+body+'</tbody></table>';
+  });
+}
+function quickWin(hours){
+  var to=new Date(), from=new Date(to.getTime()-hours*3600*1000);
+  document.getElementById("win-from").value=localInput(from);
+  document.getElementById("win-to").value=localInput(to);
+  loadWindow();
+}
+function setupWin(){
+  // 默认：最近 6 小时（自动统计一次，打开页面就有东西看）
+  quickWin(6);
+  document.getElementById("win-run").addEventListener("click",loadWindow);
+  document.getElementById("win-1h").addEventListener("click",function(){ quickWin(1); });
+  document.getElementById("win-6h").addEventListener("click",function(){ quickWin(6); });
+  document.getElementById("win-24h").addEventListener("click",function(){ quickWin(24); });
+  // 「打满今天」：今天 00:00 → 现在
+  document.getElementById("win-today").addEventListener("click",function(){
+    var now=new Date(), start=new Date(now.getFullYear(),now.getMonth(),now.getDate(),0,0,0);
+    document.getElementById("win-from").value=localInput(start);
+    document.getElementById("win-to").value=localInput(now);
+    loadWindow();
+  });
+}
+
 function setup(){
   document.getElementById("sel").addEventListener("change",function(){
     var v=this.value;
@@ -487,6 +548,7 @@ function setup(){
   });
   document.getElementById("search").addEventListener("input",render);
   document.getElementById("refresh").addEventListener("click",loadAll);
+  setupWin();
   loadAll();
 }
 setup();
@@ -503,6 +565,21 @@ export function cashPage(token: string): Response {
 <h1>金钱排行榜</h1>
 <p class="sub">最近 30 天的每个对局一块：上面是这一局的「Cash this match」（照 Nightwatch 面板那张图做的：三队 + 合计，每分钟一个点），下面是逐人榜。点表头可升/降序。<a href="/dashboard${token ? "?token=" + encodeURIComponent(token) : ""}">→ 后台面板</a></p>
 
+<section>
+<div class="card-head"><h3>时间段赚钱统计</h3><span class="hint">跨局加和：每局「时段末 cash − 时段初 cash」</span></div>
+<div class="row">
+  <label class="small">从 <input type="datetime-local" id="win-from" /></label>
+  <label class="small">到 <input type="datetime-local" id="win-to" /></label>
+  <button class="btn" id="win-run">统计</button>
+  <button class="btn2" id="win-1h">最近 1 小时</button>
+  <button class="btn2" id="win-6h">最近 6 小时</button>
+  <button class="btn2" id="win-24h">最近 24 小时</button>
+  <button class="btn2" id="win-today">今天 00:00 起</button>
+</div>
+<p class="hint">选一段时间（精确到分钟），该时段内**每一局**都算一次「时段末的 cash − 时段初的 cash」，然后**跨局加和**得到每个人这段时间赚了多少。时段开始后才进服的人，初值取他第一次被采到的值（也就是他在这段时间赚的钱）。<b>逐人分钟快照从 2026-10-16 起才有。</b></p>
+<div id="win-result"></div>
+</section>
+
 <div class="row">
   <select id="sel"></select>
   <input id="search" placeholder="按名字 / SteamID 搜" />
@@ -518,6 +595,9 @@ export function cashPage(token: string): Response {
 
 export async function cashApi(env: Env, request: Request): Promise<Response> {
   const url = new URL(request.url);
+  const from = (url.searchParams.get("from") || "").trim();
+  const to = (url.searchParams.get("to") || "").trim();
+  if (from && to) return cashWindow(env, from, to);
   const match = (url.searchParams.get("match") || "").trim();
   if (match) {
     const [rows, series] = await Promise.all([
@@ -535,4 +615,73 @@ export async function cashApi(env: Env, request: Request): Promise<Response> {
     db.listCashSeries(env.DB, ids, 50000)
   ]);
   return json({ matches, rows, series });
+}
+
+/** 把任意时间输入归整成快照 `minute` 的格式 `YYYY-MM-DDTHH:MM:00.000Z` */
+function toMinute(v: string): string {
+  const d = new Date(v);
+  if (!Number.isNaN(d.getTime())) return `${d.toISOString().slice(0, 16)}:00.000Z`;
+  return `${v.slice(0, 16)}:00.000Z`;
+}
+
+/** 一次统计最多算多少局（每局一次 D1 查询；Workers 单请求子请求有上限，30 足够覆盖一天） */
+const WINDOW_MAX_MATCHES = 30;
+
+/**
+ * **时间段赚钱统计**：给定 `[from, to]`（归整到分钟），对该时段内**每一局**算
+ *   `该玩家在本局的 时段末 cash − 时段初 cash`
+ * 再把这几个数**跨局加和** → 每个人在这段时间赚了多少。
+ *
+ * 与「逐人榜（每局最大值）」的区别：那是「这一局一共赚了多少」，这是「这段时间赚了多少」——
+ * 中间如果换过局，`cash` 会归零，所以必须按局分别算差值再相加，不能直接拿跨局的两个值相减。
+ */
+async function cashWindow(env: Env, fromRaw: string, toRaw: string): Promise<Response> {
+  const fromMin = toMinute(fromRaw);
+  const toMin = toMinute(toRaw);
+  if (toMin < fromMin) return json({ error: "结束时间早于开始时间" });
+
+  const found = await db.cashWindowMatches(env.DB, fromMin, toMin);
+  const used = found.slice(0, WINDOW_MAX_MATCHES);
+
+  const agg = new Map<string, {
+    steam_id: string;
+    name: string;
+    faction: string;
+    earned: number;
+    first_cash: number;
+    last_cash: number;
+    byMatch: Array<{ match_id: string; epoch: number; earned: number; first_cash: number; last_cash: number }>;
+  }>();
+
+  for (const m of used) {
+    const rows = await db.cashWindowByMatch(env.DB, m.match_id, m.epoch, fromMin, toMin);
+    for (const r of rows) {
+      const cur = agg.get(r.steam_id) ?? {
+        steam_id: r.steam_id,
+        name: r.name ?? "",
+        faction: r.faction ?? "",
+        earned: 0,
+        first_cash: 0,
+        last_cash: 0,
+        byMatch: []
+      };
+      cur.earned += r.earned;
+      cur.first_cash += r.first_cash;
+      cur.last_cash += r.last_cash;
+      if (r.name) cur.name = r.name;
+      if (r.faction) cur.faction = r.faction;
+      cur.byMatch.push({ match_id: m.match_id, epoch: m.epoch, earned: r.earned, first_cash: r.first_cash, last_cash: r.last_cash });
+      agg.set(r.steam_id, cur);
+    }
+  }
+
+  const rows = [...agg.values()].sort((a, b) => b.earned - a.earned);
+  return json({
+    from: fromMin,
+    to: toMin,
+    truncated: found.length > used.length,
+    matches: used,
+    rows,
+    total: rows.reduce((s, r) => s + r.earned, 0)
+  });
 }

@@ -891,6 +891,117 @@ export async function listCashSeries(d1: D1Database, matchIds: string[], limit =
   return out;
 }
 
+/**
+ * 批量写逐人现金快照（每分钟一次；同一 `(match_id, epoch, minute, steam_id)` 覆盖，幂等）。
+ *
+ * 每行 4 个绑定参数，按 `CASH_SNAP_ROWS_PER_STMT`（24 行 = 96 参数 < 100）分块后 `batch` 提交。
+ */
+const CASH_SNAP_ROWS_PER_STMT = 24;
+
+export async function insertCashSnapshots(
+  d1: D1Database,
+  matchId: string,
+  epoch: number,
+  minute: string,
+  rows: Array<{ steamId: string; name: string; faction: string; cash: number }>,
+  updatedAt: string
+): Promise<void> {
+  if (!matchId || !rows.length) return;
+  const stmts: D1PreparedStatement[] = [];
+  for (let i = 0; i < rows.length; i += CASH_SNAP_ROWS_PER_STMT) {
+    const chunk = rows.slice(i, i + CASH_SNAP_ROWS_PER_STMT);
+    const values = chunk.map(() => "(?,?,?,?,?,?,?,?)").join(",");
+    const params = chunk.flatMap((r) => [
+      matchId, epoch, minute, r.steamId, r.name, r.faction, r.cash, updatedAt
+    ]);
+    stmts.push(
+      d1
+        .prepare(
+          `INSERT INTO cash_snapshots (match_id, epoch, minute, steam_id, name, faction, cash, updated_at)
+           VALUES ${values}
+           ON CONFLICT(match_id, epoch, minute, steam_id)
+           DO UPDATE SET name = excluded.name, faction = excluded.faction, cash = excluded.cash, updated_at = excluded.updated_at`
+        )
+        .bind(...params)
+    );
+  }
+  await d1.batch(stmts);
+}
+
+/**
+ * 【时间段赚钱统计】核心查询：给定一个 `(match_id, epoch)` 局和分钟窗口 `[fromMin, toMin]`，
+ * 返回该局内每个玩家的「窗口内最后快照 cash − 窗口内首个快照 cash」。
+ *
+ * 只统计窗口内**至少出现一次**的玩家（窗口开始之后才进服的人，初值就是他第一次被采到的值 ——
+ * 按口径这就是他在这段时间赚的钱）。
+ */
+export async function cashWindowByMatch(
+  d1: D1Database,
+  matchId: string,
+  epoch: number,
+  fromMin: string,
+  toMin: string
+): Promise<Array<{ steam_id: string; name: string | null; faction: string | null; earned: number; first_cash: number; last_cash: number }>> {
+  const r = await d1
+    .prepare(
+      `WITH win AS (
+         SELECT steam_id,
+                MIN(minute) AS first_min,
+                MAX(minute) AS last_min
+         FROM cash_snapshots
+         WHERE match_id = ? AND epoch = ? AND minute >= ? AND minute <= ?
+         GROUP BY steam_id
+       )
+       SELECT w.steam_id,
+              s1.name  AS name,
+              s1.faction AS faction,
+              (s2.cash - s1.cash) AS earned,
+              s1.cash AS first_cash,
+              s2.cash AS last_cash
+       FROM win w
+       JOIN cash_snapshots s1 ON s1.match_id = ? AND s1.epoch = ? AND s1.minute = w.first_min AND s1.steam_id = w.steam_id
+       JOIN cash_snapshots s2 ON s2.match_id = ? AND s2.epoch = ? AND s2.minute = w.last_min  AND s2.steam_id = w.steam_id
+       ORDER BY earned DESC`
+    )
+    .bind(matchId, epoch, fromMin, toMin, matchId, epoch, matchId, epoch)
+    .all();
+  return (r.results ?? []) as Array<{
+    steam_id: string;
+    name: string | null;
+    faction: string | null;
+    earned: number;
+    first_cash: number;
+    last_cash: number;
+  }>;
+}
+
+/** 时段内「有统计」的局：该局在窗口内有快照（返回每局的 epoch、首末采样分钟、参与人数） */
+export async function cashWindowMatches(
+  d1: D1Database,
+  fromMin: string,
+  toMin: string
+): Promise<Array<{ match_id: string; epoch: number; first_min: string; last_min: string; players: number }>> {
+  const r = await d1
+    .prepare(
+      `SELECT match_id, epoch, MIN(minute) AS first_min, MAX(minute) AS last_min, COUNT(DISTINCT steam_id) AS players
+       FROM cash_snapshots
+       WHERE minute >= ? AND minute <= ?
+       GROUP BY match_id, epoch
+       ORDER BY first_min DESC
+       LIMIT 200`
+    )
+    .bind(fromMin, toMin)
+    .all();
+  return (r.results ?? []) as Array<{ match_id: string; epoch: number; first_min: string; last_min: string; players: number }>;
+}
+
+/** 清理过期快照（cron 每小时调一次；`days` 天前的行删掉） */
+export async function pruneCashSnapshots(d1: D1Database, days: number): Promise<void> {
+  await d1
+    .prepare(`DELETE FROM cash_snapshots WHERE minute < datetime('now', '-${Math.max(1, Math.floor(days))} days')`)
+    .run();
+}
+
 /** 取若干对局的逐人入账（给 `/cash` 页面：按局分批查询再拼接，同 `listCashSeries`） */
 export async function listMatchCashForMatches(d1: D1Database, matchIds: string[], limit = 50000): Promise<unknown[]> {
   const ids = matchIds.filter(Boolean);

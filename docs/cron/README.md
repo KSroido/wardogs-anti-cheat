@@ -31,7 +31,7 @@
 | 3.5 | **自动平衡**：`[clan tag]` 归队 + 超编再平衡（「新进服」判定也读 feed 事件） | `balance.ts` | ✅ | `flags.balance_plan` / `balance_last_done` |
 | 3.55 | **Steam 账户风险**（5 个独立开关）：区域 / 等级 / 账号私密 / 未创建资料页 → **真封禁**；VAC+游戏封禁 合计≥3 → **踢出** | `region.ts` | — | `players.region_allow` / `actions`（`regionban` / `vackick`）/ `flags.region_ban_count` |
 | 3.56 | **白名单回溯解封**：`steamWhitelist` 里被封过的自动解封 | `region.ts` `steamWhitelistUnban` | — | `actions`（`regionban` → `reverted`） |
-| 3.57 | **对局赚钱统计**：把在线玩家的**本局入账**（NW `/players` 的 `cash`）按 `(match_id, steam_id)` 取 **MAX** 落库，同时按阵营汇总成时间序列 → `/cash` 每局一张「CASH THIS MATCH」图 + 逐人榜（**中途退出不丢**）。换局信号是 hook 的 `flags.match_epoch`（match_state 驱动），不再看记分板 | `cash.ts` | — | `match_cash` / `match_cash_series` 表 / `flags.cash_prev_epoch` |
+| 3.57 | **对局赚钱统计**：每分钟把在线玩家的**本局入账**（NW `/players` 的 `cash`）写三份 —— 逐人每局 MAX（`match_cash`）、按阵营分钟曲线（`match_cash_series`）、**逐人分钟快照**（`cash_snapshots`，支撑「时间段赚钱统计」）→ `/cash`（**中途退出不丢**）。换局信号是 hook 的 `flags.match_epoch`（match_state 驱动），不再看记分板 | `cash.ts` | — | 三张表 + `flags.cash_minute` |
 | 3.6 | **暖服奖励**：人数从冷爬到暖跨越 [20,30) → 当天首次给前 20 人发免排卡（**节假日/周末 1 日、工作日含调休 2 日**）+ 只对拿卡者公告 + 每天抽奖一次 | `reserved.ts` | — | `flags.reserved_grant_day` / `reserved_prev_count` / `reserved_daily_grants` / `reserved_draw_day` |
 | 3.7 | **卡车规则播报**：每 `truckNoticeIntervalMinutes`(15) 分钟全服广播一次 | `notice.ts` | — | `flags.truck_notice_at`（**原子抢锁**） |
 | 3.75 | **饭点提醒**：北京时间 11:30 / 17:30 各广播一次（每天每点一次，含宽限补发） | `notice.ts` `mealNotice` | — | `flags.meal_notice_last`（**原子抢锁**） |

@@ -184,3 +184,21 @@ CREATE TABLE IF NOT EXISTS match_cash_series (
   players   INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (match_id, epoch, minute, faction)
 );
+
+-- 12) 逐人每分钟现金快照（`/cash` 的「时间段赚钱统计」用）
+--     选 [from, to] 算「时段末 cash − 时段初 cash」需要每个玩家每一分钟的值（match_cash 只存 max 不够）。
+--     cron 每分钟写一次（同 (match_id, epoch, minute, steam_id) 覆盖，幂等）；约 100 行/分钟，
+--     cron 每小时清理 30 天前的行（config.cashSnapshotRetentionDays）。
+CREATE TABLE IF NOT EXISTS cash_snapshots (
+  match_id   TEXT NOT NULL,
+  epoch      INTEGER NOT NULL DEFAULT 0,
+  minute     TEXT NOT NULL,
+  steam_id   TEXT NOT NULL,
+  name       TEXT,
+  faction    TEXT,
+  cash       INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT,
+  PRIMARY KEY (match_id, epoch, minute, steam_id)
+);
+CREATE INDEX IF NOT EXISTS idx_cash_snap_win ON cash_snapshots(match_id, epoch, minute);
+CREATE INDEX IF NOT EXISTS idx_cash_snap_player ON cash_snapshots(steam_id, minute);

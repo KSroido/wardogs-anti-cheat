@@ -1,9 +1,14 @@
-// 对局赚钱统计（match_cash）：每分钟把在线玩家的**本局入账**记下来，按「一局」聚合。
+// 对局赚钱统计（match_cash / match_cash_series / cash_snapshots）：每分钟采样一次。
 //
 // 数据来源：Nightwatch `/api/servers/{id}/players` 的 `cash` 字段。
 //   ⚠️ `cash` **不是**玩家存款/余额，而是**本局赚到的钱**：局内单调递增、换局归零。
-//   所以「这一局某人赚了多少」= 该 `(match_id, steam_id)` 的**最大值**。
 //   花销不用管（这个字段本身就是入账口径）。
+//
+// 三张表、三种用途（同一份 /players 数据，写入时多写几份）：
+//   1) `match_cash`         逐人：每局取**最大值**    → 榜单「这局谁赚了多少」（中途退出也不丢）
+//   2) `match_cash_series`  按阵营：每分钟一条        → NW 面板那张 CASH THIS MATCH 曲线
+//   3) `cash_snapshots`     逐人：每分钟一条          → 「时间段赚钱统计」（时段末 cash − 时段初 cash，
+//                                                     可跨多局加和；精确到分钟）
 //
 // 为什么不直接用 NW 面板的现金图：面板那是**按阵营求和**、而且存在**浏览器 sessionStorage** 里
 //   （`wdh-rcon-cash`，最多 2160 个点）—— 既不精确到人、也没有服务端历史。所以我们自己采样落 D1。
@@ -12,12 +17,13 @@
 //   照常参与排名（`samples` 不再增长 = 已离场，可用来标注「提前退出」）。
 //
 // 为什么不会额外增加 NW 请求：cron 每分钟**本来就在调** `/players`（改名检测 + 自动平衡），
-//   这里只是把那一次响应里的 `cash` 多存一份。
+//   这里只是把那一次响应里的 `cash` 多存几份。
 //
 // 对局 id 用 `flags.current_match`（hook 收到 match_state / 击杀时写入的 NW `matchId`），
 //   这样出榜时可以直接和 `kills.match_id` 对上、按 `matchId` 筛对局。
 //   ⚠️ Season 2 实测同图多局共用 matchId —— 换局信号是 hook 的 match_epoch（match_state 驱动）。
 
+import { CONFIG } from "../shared/config";
 import * as db from "../shared/db";
 import type { Env, MatchCashSample, MatchCashSeriesPoint } from "../shared/types";
 import { nowIso, type PlayerInfo } from "../shared/util";
@@ -80,6 +86,22 @@ async function cashPollInner(env: Env, list: PlayerInfo[], matchId: string, map:
     byFaction.set(f, cur);
   }
   if (byFaction.size) await db.insertCashSeries(env.DB, matchId, epoch, at, [...byFaction.values()]);
+
+  // 逐人每分钟快照 → `/cash` 的「时间段赚钱统计」（时段末 cash − 时段初 cash）。
+  // `match_cash` 只留了每局最大值，算不出「时段初的值」，所以必须单独存这份。
+  await db.insertCashSnapshots(
+    env.DB,
+    matchId,
+    epoch,
+    minute,
+    rows.map((r) => ({ steamId: r.steamId, name: r.name, faction: r.faction, cash: r.cash })),
+    at
+  );
+
+  // 整点顺带清理过期快照（一天一次就够，多删无害；D1 免费额度友好）
+  if (at.slice(11, 16) === "00:00") {
+    await db.pruneCashSnapshots(env.DB, CONFIG.cashSnapshotRetentionDays);
+  }
 }
 
 /**
