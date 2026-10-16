@@ -17,7 +17,7 @@
 | --- | --- | --- | --- |
 | 部队好友排查 | `https://wardogs.ksroido.art/friends` | `ADMIN_TOKEN`（**可选**，未配则开放） | 输入部队 tag → 查成员好友里「在局但非本队 tag」的玩家 |
 | **后台面板** | `https://wardogs.ksroido.art/dashboard` | **必须** `ADMIN_TOKEN`（能改 D1） | 白名单增删改查 + 功能开关（存 D1 `settings`/`flags`） |
-| 对局赚钱榜 | `https://wardogs.ksroido.art/cash` | `ADMIN_TOKEN`（**可选**，同 `/friends`） | **每个对局一块**：CASH THIS MATCH 图（三队 + 合计）+ 逐人金钱榜（读 D1 `match_cash` / `match_cash_series`） |
+| 金钱统计 | `https://wardogs.ksroido.art/cash` | **公开**（`cash_public='0'` 才需要 token） | 上方时段综合（跨局加和）+ 下方单局曲线/逐人榜 |
 
 > ⚠️ **白名单已迁到 D1**（`settings` 表）：`whitelist` / `vacWhitelist` / `steamWhitelist` / `vipList` / `welcomeList` / `adminLeaveWatch` / `steamBlockedCodes` 不再写在 `config.ts`，改由后台面板增删，约 1 分钟内在跑的功能生效。
 > 🎁 **赞助商 + 有效预留位默认豁免所有检测**：`vipList` + `welcomeList` 里的人，以及**当前有有效预留位**（`expiresAtUtc` 为空=永久 或 未过期）的人，判定时自动并入 `whitelist` / `vacWhitelist` / `steamWhitelist`（`db.getExemptList`，**运行时并集、不复制数据**）。
@@ -71,15 +71,14 @@
 - **改动约 1 分钟内生效**（各 Worker 每次请求/每轮 cron 开头读一次 D1）。
 - `/dashboard` **强制要求 ADMIN_TOKEN**（能改生产行为）；没配 → 一律 401。
 
-## 对局赚钱榜（`/cash`）
+## 金钱统计（`/cash`）
 
-**最近 30 天的每个对局一块**（下拉可只看某一局、或按名字/SteamID 搜），块里两样东西：
+**默认公开访问**（`https://wardogs.ksroido.art/cash`，不用带 token —— 要给群友/合作方看榜）。
+想收紧就把 D1 flag `cash_public` 设成 `'0'`，立刻退回「必须带 `ADMIN_TOKEN`」，不用发版。
 
-1. **CASH THIS MATCH 图**（照 Nightwatch 面板的样子）：Total + Valkyra / Lonestar / Manticore 四条线，
-   每分钟一个点；图例是「该队本局**峰值** + 相对首采样的涨幅」，鼠标划过显示那一刻各队的值；
-2. 该局**逐人金钱排行榜**（名次 / 玩家 / SteamID / 本局入账 / 最后采样），表头可点升/降序。
-
-每局标题写清「第 N 局 + 起止时间 + 地图 + 人数 + 榜首」（第 N 局按时间从早到晚编号），方便人工核对是哪一场。
+页面分两块：
+- **上方：时段综合** —— 选一段 `[from, to]`（精确到分钟，默认最近 1 小时），跨局加和；
+- **下方：单局数据** —— 每局一块（曲线 + 逐人榜），`?m=<match_id>:<epoch>` 可直接定位某一局。
 
 数据来自 D1 两张表（**cron 每分钟采样**，见 [../cron/README.md](../cron/README.md) 的 3.57）：
 
@@ -95,10 +94,13 @@
 
 | 路由 | 方法 | 鉴权 | 说明 |
 | --- | --- | --- | --- |
-| `/cash` | GET | `ADMIN_TOKEN`（**可选**，同 `/friends`） | 页面；`?m=<match_id>:<epoch>` 直接定位某一局（可分享） |
-| `/cash/api` | GET | 同上 | `{ matches, rows, series }` —— 最近 **12 局**（一局 = 一个 matchId+epoch）的完整数据 |
+| `/cash` | GET | **公开**（`cash_public='0'` 时改成需要 token） | 页面；`?m=<match_id>:<epoch>` 直接定位某一局（可分享） |
+| `/cash/api` | GET | 同上 | `{ matches, rows, series }` —— 局列表（30 天）+ 最近 12 局的明细 |
 | `/cash/api?match=<id>&epoch=<n>` | GET | 同上 | `{ match, epoch, rows, series }` —— 只要这一局（`epoch` 省略 = 该 matchId 所有局合并，仅调试用） |
-| `/cash/api?from=<iso>&to=<iso>` | GET | 同上 | **时间段统计**：`{ from, to, matches, rows, total }`；`rows` 每人带 `earned`（时段内赚钱）与 `byMatch`（各局明细） |
+| `/cash/api?from=<iso>&to=<iso>` | GET | 同上 | **时段综合**：`{ from, to, matches, rows, total }`；`rows` 每人带 `earned` 与 `byMatch`（各局明细）。跨度上限 31 天 |
+
+> 时段统计**整段只用两条 D1 查询**（局列表 + 整窗口的逐人差值），与命中多少局无关。
+> 早期版本按局循环查（一局一次往返），24 小时窗口要 20 秒以上 —— 别改回去。
 
 ### 时间段赚钱统计（页面上那块「从 / 到」）
 
