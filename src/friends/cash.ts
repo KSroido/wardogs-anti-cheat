@@ -159,7 +159,7 @@ function loadOne(mid, epoch){
 function fillSelect(){
   var sel=document.getElementById("sel");
   var want=sel.value||new URLSearchParams(location.search).get("m")||"";
-  sel.innerHTML='<option value="">最近 30 天全部对局（'+MATCHES.length+' 局 / '+ALL.length+' 人次）</option>'+MATCHES.map(function(m){
+  sel.innerHTML='<option value="">最近 30 天全部对局（'+MATCHES.length+' 局，明细已加载 '+Object.keys(LOADED).length+' 局）</option>'+MATCHES.map(function(m){
     var k=keyOf(m.match_id,m.epoch);
     return '<option value="'+esc(k)+'">第 '+(ORD[k]||"?")+' 局 · '+ts(m.started_at)+' · '+esc(m.map||"?")+' · '+num(m.players)+'人 · 榜首 '+num(m.top_cash)+'</option>';
   }).join("");
@@ -625,7 +625,10 @@ export function cashPage(token: string): Response {
   <input id="search" placeholder="按名字 / SteamID 搜" />
   <button class="btn" id="refresh">刷新</button>
 </div>
-<p class="hint"><code>cash</code> = Nightwatch 的「<b>本局赚到的钱</b>」（局内入账，不是存款/余额）；局内只增不减，所以每人每局取最大值。<b>中途退出的人也在榜上</b>（标「提前退出」，成绩照算）。图例上的数字是<b>该队本局峰值</b>（当前在场所有人之和的最大值；换局瞬间全部归零，已忽略）。数据落在我们的 D1 里，NW 面板那张只存在浏览器里、关页面就没 —— 这里每局都永久可回看。本地时间显示。</p>
+<p class="hint"><b>一局 = 一个 (matchId, epoch)</b>（Season 2 同一张图的多局共用 matchId，换局时 hook 把 <code>match_epoch</code> +1，所以榜单/曲线/时段统计都按这个口径）。
+<code>cash</code> = Nightwatch 的「<b>本局赚到的钱</b>」（局内入账，不是存款/余额）；局内只增不减，所以每人每局取最大值。<b>中途退出的人也在榜上</b>（标「提前退出」，成绩照算）。
+图例上的数字是<b>该队本局峰值</b>（当前在场所有人之和的最大值），点图例可隐藏/显示线条（重绘后保留）；鼠标划过曲线看那一分钟各队的值。
+数据落在我们的 D1 里（NW 面板那张只存在浏览器里），每局都永久可回看。下面默认只展开最近 12 局，更早的用上面的下拉选。本地时间显示。</p>
 
 <div id="tables"></div>
 <p class="small" id="count"></p>
