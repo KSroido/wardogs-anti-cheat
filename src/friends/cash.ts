@@ -500,6 +500,7 @@ function render(){
   });
 
   REDRAWS=chartKeys.map(function(ck){ return ck.uid; });   // resize 时重画这些
+  renderWin();   // 时段统计里的「第 N 局」要等 MATCHES 到了才填得上（loadWindow 可能先返回）
   document.getElementById("count").textContent="共 "+kept.length+" 行 / "+keys.length+" 局（本地时间）";
 }
 
@@ -520,31 +521,42 @@ function loadWindow(){
   var fv=document.getElementById("win-from").value, tv=document.getElementById("win-to").value;
   if(!fv||!tv) return;
   var from=new Date(fv), to=new Date(tv);
-  var box=document.getElementById("win-result");
-  box.innerHTML='<p class="small">统计中…</p>';
+  document.getElementById("win-result").innerHTML='<p class="small">统计中…</p>';
   fetch("/cash/api?"+q({from: from.toISOString(), to: to.toISOString()})).then(function(r){return r.json();}).then(function(d){
-    if(d.error){ box.innerHTML='<p class="small">出错了：'+esc(d.error)+'</p>'; return; }
-    var ms=d.matches||[], rows=d.rows||[];
-    var head='<p class="small">时段 '+esc(ts(d.from))+' – '+esc(ts(d.to))+'　·　命中 '+ms.length+' 局'+
-      (ms.length?'（'+ms.map(function(m){ return '第 '+(ORD[m.match_id]||"?")+' 局 '+esc(hm(m.first_min))+'–'+esc(hm(m.last_min)); }).join('、')+'）':'')+
-      '　·　有统计的玩家 '+rows.length+' 人'+
-      (d.truncated?'　·　<b style="color:#d4af37">时段内超过 30 局，只统计了最近 30 局</b>':'')+'</p>';
-    if(!ms.length||!rows.length){
-      box.innerHTML=head+'<p class="small">这段时间没有逐人快照。快照从 <b>2026-10-16</b> 起才开始写（cron 每分钟一份）——更早的时段查不到，请用上面的逐局榜/曲线。</p>';
-      return;
-    }
-    var body=rows.map(function(r,i){
-      var detail=(r.byMatch||[]).filter(function(x){return x.earned;}).map(function(x){
-        return '第 '+(ORD[keyOf(x.match_id,x.epoch)]||"?")+' 局 '+(x.earned>0?"+":"")+num(x.earned);
-      }).join('　');
-      return '<tr><td class="rank">'+(i+1)+'</td>'+
-        '<td>'+esc(r.name||"")+'</td>'+
-        '<td class="sid">'+esc(r.steam_id)+'</td>'+
-        '<td class="num cash">'+(r.earned>0?"+":"")+num(r.earned)+'</td>'+
-        '<td class="small">'+esc(detail)+'</td></tr>';
-    }).join("");
-    box.innerHTML=head+'<table><thead><tr><th class="rank">#</th><th>玩家</th><th>SteamID</th><th class="num">时段赚钱</th><th>各局明细</th></tr></thead><tbody>'+body+'</tbody></table>';
+    LAST_WIN=d; renderWin();
+  }).catch(function(){
+    document.getElementById("win-result").innerHTML='<p class="small">统计失败，稍后重试。</p>';
   });
+}
+
+var LAST_WIN=null;   // 最近一次时段统计的结果（局号要等 MATCHES 到了才填得上，所以留着重画）
+
+function renderWin(){
+  var d=LAST_WIN, box=document.getElementById("win-result");
+  if(!d) return;
+  if(d.error){ box.innerHTML='<p class="small">出错了：'+esc(d.error)+'</p>'; return; }
+  var ms=d.matches||[], rows=d.rows||[];
+  var label=function(m){ return (ORD[keyOf(m.match_id,m.epoch)]?'第 '+ORD[keyOf(m.match_id,m.epoch)]+' 局':'（未在列表里的局）')+' '+esc(hm(m.first_min))+'–'+esc(hm(m.last_min)); };
+  var head='<p class="small">时段 '+esc(ts(d.from))+' – '+esc(ts(d.to))+'　·　命中 '+ms.length+' 局'+
+    (ms.length?'（'+ms.map(label).join('、')+'）':'')+
+    '　·　有统计的玩家 '+rows.length+' 人'+
+    (d.truncated?'　·　<b style="color:#d4af37">时段内超过 30 局，只统计了最近 30 局</b>':'')+'</p>';
+  if(!ms.length||!rows.length){
+    box.innerHTML=head+'<p class="small">这段时间没有逐人快照。快照从 <b>2026-10-16</b> 起才开始写（cron 每分钟一份）——更早的时段查不到，请用下面的逐局榜/曲线。</p>';
+    return;
+  }
+  var body=rows.map(function(r,i){
+    var detail=(r.byMatch||[]).filter(function(x){return x.earned;}).map(function(x){
+      var n=ORD[keyOf(x.match_id,x.epoch)];
+      return (n?'第 '+n+' 局':hm(x.first_min||""))+' '+(x.earned>0?"+":"")+num(x.earned);
+    }).join('　');
+    return '<tr><td class="rank">'+(i+1)+'</td>'+
+      '<td>'+esc(r.name||"")+'</td>'+
+      '<td class="sid">'+esc(r.steam_id)+'</td>'+
+      '<td class="num cash">'+(r.earned>0?"+":"")+num(r.earned)+'</td>'+
+      '<td class="small">'+esc(detail)+'</td></tr>';
+  }).join("");
+  box.innerHTML=head+'<table><thead><tr><th class="rank">#</th><th>玩家</th><th>SteamID</th><th class="num">时段赚钱</th><th>各局明细</th></tr></thead><tbody>'+body+'</tbody></table>';
 }
 function quickWin(hours){
   var to=new Date(), from=new Date(to.getTime()-hours*3600*1000);
