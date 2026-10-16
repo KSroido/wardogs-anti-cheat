@@ -25,10 +25,22 @@
 
 import * as db from "../shared/db";
 import type { Env } from "../shared/types";
-import { json } from "../shared/util";
+import { json, mapDisplayName } from "../shared/util";
 
 /** `/cash` 一次拉多少天的对局（30 天，覆盖整个活动期还有余） */
 const CASH_DAYS = 30;
+
+/**
+ * 展示层翻译：D1 里存的 `map` 是**世界名**（如 `Europe`），群友要看**游戏内地图名**（如 `Ozeti`）。
+ * 只在 API 响应出口翻，**不动库**——历史数据也能一起翻出来，不用回填。
+ */
+function withMapName<T>(rows: T[]): T[] {
+  return rows.map((r) => {
+    if (r == null || typeof r !== "object") return r;
+    const o = r as Record<string, unknown>;
+    return { ...o, map: mapDisplayName(o.map) } as T;
+  });
+}
 
 /** 「全部对局」视图一次渲染几局（一局 = 一个 (match_id, epoch)，比原来按 matchId 更细） */
 const PAGE_MATCHES = 12;
@@ -616,7 +628,7 @@ export function cashPage(token: string): Response {
   <button class="btn2" id="win-24h">最近 24 小时</button>
   <button class="btn2" id="win-today">今天 00:00 起</button>
 </div>
-<p class="hint">选一段时间（精确到分钟），该时段内<b>每一局</b>都算一次「时段末的 cash − 时段初的 cash」，然后<b>跨局加和</b>得到每个人这段时间赚了多少。时段开始后才进服的人，初值取他第一次被采到的值（也就是他在这段时间赚的钱）。<b>逐人分钟快照从 2026-10-16 起才有。</b></p>
+<p class="hint">选一段时间（精确到分钟），该时段内<b>每一局</b>分别统计、再<b>跨局加和</b>得到每个人这段时间赚了多少。每局的算法是<b>累加每分钟的正增量</b>：钱只涨的正常局里它就等于「时段末 − 时段初」，而<b>换局清零</b>（旧局的钱变 0）或局内掉钱都不会被当成「负收入」冲减。<b>逐人分钟快照从 2026-10-16 起才有。</b></p>
 <div id="win-result"></div>
 </section>
 
@@ -650,7 +662,7 @@ export async function cashApi(env: Env, request: Request): Promise<Response> {
       db.listMatchCash(env.DB, match, epoch, 1000),
       db.listCashSeries(env.DB, [match], 5000)
     ]);
-    return json({ match, epoch, rows, series });
+    return json({ match, epoch, rows: withMapName(rows), series });
   }
 
   // 「全部」视图：列表给**最近 30 天全部局**（选择器里都能选），明细只预加载最近 PAGE_MATCHES 局
@@ -671,7 +683,7 @@ export async function cashApi(env: Env, request: Request): Promise<Response> {
   const rows = rowsAll.filter(
     (r) => want.has(`${String((r as { match_id?: unknown }).match_id ?? "")}:${Number((r as { epoch?: unknown }).epoch ?? 0)}`)
   );
-  return json({ matches, preloaded: [...want], rows, series: seriesAll });
+  return json({ matches: withMapName(matches), preloaded: [...want], rows: withMapName(rows), series: seriesAll });
 }
 
 /** 把任意时间输入归整成快照 `minute` 的格式 `YYYY-MM-DDTHH:MM:00.000Z` */
@@ -703,15 +715,14 @@ async function cashWindow(env: Env, fromRaw: string, toRaw: string): Promise<Res
     db.cashWindowRows(env.DB, fromMin, toMin, windowRows)
   ]);
 
-  // 按玩家把各局的「末值 − 初值」加起来
+  // 按玩家把各局的「这段时间赚到的钱」（各局正增量之和）加起来
   const agg = new Map<string, {
     steam_id: string;
     name: string;
     faction: string;
     earned: number;
-    first_cash: number;
-    last_cash: number;
-    byMatch: Array<{ match_id: string; epoch: number; earned: number; first_cash: number; last_cash: number }>;
+    samples: number;
+    byMatch: Array<{ match_id: string; epoch: number; earned: number; samples: number }>;
   }>();
   for (const r of flat) {
     const cur = agg.get(r.steam_id) ?? {
@@ -719,21 +730,18 @@ async function cashWindow(env: Env, fromRaw: string, toRaw: string): Promise<Res
       name: r.name ?? "",
       faction: r.faction ?? "",
       earned: 0,
-      first_cash: 0,
-      last_cash: 0,
+      samples: 0,
       byMatch: []
     };
     cur.earned += r.earned;
-    cur.first_cash += r.first_cash;
-    cur.last_cash += r.last_cash;
+    cur.samples += r.samples;
     if (r.name) cur.name = r.name;
     if (r.faction) cur.faction = r.faction;
     cur.byMatch.push({
       match_id: r.match_id,
       epoch: r.epoch,
       earned: r.earned,
-      first_cash: r.first_cash,
-      last_cash: r.last_cash
+      samples: r.samples
     });
     agg.set(r.steam_id, cur);
   }

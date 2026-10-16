@@ -32,6 +32,8 @@ import { nowIso, type PlayerInfo } from "../shared/util";
 const TRACK_FLAG = "cash_track";
 /** 本轮已采过的「整分钟」标记（去重：同一分钟两轮 cron 交叠/重跑时只采第一次） */
 const CASH_MINUTE_FLAG = "cash_minute";
+/** 上一轮采样时的 epoch：变了说明换局了，那一份样本夹着上一局的余额 → 跳过 */
+const SEEN_EPOCH_FLAG = "cash_seen_epoch";
 
 /**
  * 采样一轮。
@@ -50,6 +52,18 @@ async function cashPollInner(env: Env, list: PlayerInfo[], matchId: string, map:
 
   // 还没有对局 id（hook 从没收过任何对局事件）→ 不采样：否则所有局会被并成同一行，数字全错
   if (!matchId) return;
+
+  // 换局后的**第一份样本**要丢掉：实测换局那一分钟 `/players` 里还是**上一局的钱**
+  //  （epoch 7 首采：Valkyra 1.19M / Lonestar 876k / Manticore 676k；下一分钟才全 0），
+  //   把它记进新局会让榜单虚高（第 7 局榜首 93,055 其实是上一局的余额）、时段统计出负数。
+  //   只在「epoch 变了」时跳过一份；部署后第一次采样（flag 为空）照常采，不丢数据。
+  const seenEpoch = await db.getFlag(env.DB, SEEN_EPOCH_FLAG);
+  if (seenEpoch !== null && Number(seenEpoch) !== epoch) {
+    await db.setFlag(env.DB, SEEN_EPOCH_FLAG, String(epoch));
+    console.log(`[cash] new epoch ${epoch} -> skip the transition sample (上一局的余额还没清)`);
+    return;
+  }
+  if (seenEpoch === null) await db.setFlag(env.DB, SEEN_EPOCH_FLAG, String(epoch));
 
   // 归整到整分钟：同一分钟内两轮 cron 交叠/重跑时，series 写的是同一个键（覆盖，幂等），
   // 不会像毫秒级时间戳那样产生同一分钟的多个点（锯齿 bug）。

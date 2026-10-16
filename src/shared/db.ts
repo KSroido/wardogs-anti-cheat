@@ -962,14 +962,20 @@ export async function insertCashSnapshots(
 
 /**
  * 【时间段赚钱统计】核心查询（**整段时间一次查完**）：对窗口 `[fromMin, toMin]` 内的
- * **每一局**、每个玩家，算「窗口内最后快照 cash − 窗口内首个快照 cash」。
+ * **每一局**、每个玩家，累加这一局里他的**正增量**（`LAG` 拿上一分钟的值比对）。
+ *
+ * 为什么不是「窗口末值 − 窗口初值」：
+ * - 正常局内钱只增，两者**完全等价**；
+ * - 但 `cash` 会在**换局时清零**（实测：epoch 换掉那一分钟还是旧局的钱、下一分钟全 0），
+ *   也会因为死亡/损失回落 —— 用末值减初值就会算出**负数**（真实出现过 -9 万），
+ *   而那并不是「没赚到钱」，只是计数器归零。
+ * 所以只累加正的部分：这段时间赚到的钱 = 各局正增量之和。
  *
  * 返回的每行是 `(match_id, epoch, steam_id)` 粒度，调用方按 steam_id 跨局加和。
  *
  * ⚠️ 别退化成「每局查一次」：之前是按 `cashWindowMatches()` 的结果循环、一局一次 D1 往返，
  * 24 小时窗口能命中 30 局 → 30 次串行往返 → **实测 22~53 秒**、前端看起来就是「卡死」。
- * 现在一条 SQL 出全部（两次 JOIN 都走 `(match_id, epoch, minute, steam_id)` 主键），
- * 配合 `minute` 上的范围索引，1 秒内返回。
+ * 现在一条 SQL 出全部（窗口函数 + `minute` 上的范围索引），1 秒内返回。
  */
 export async function cashWindowRows(
   d1: D1Database,
@@ -984,29 +990,27 @@ export async function cashWindowRows(
     name: string | null;
     faction: string | null;
     earned: number;
-    first_cash: number;
-    last_cash: number;
+    samples: number;
   }>
 > {
   const r = await d1
     .prepare(
-      `WITH win AS (
-         SELECT match_id, epoch, steam_id,
-                MIN(minute) AS first_min,
-                MAX(minute) AS last_min
+      `WITH s AS (
+         SELECT match_id, epoch, steam_id, name, faction, minute, cash,
+                LAG(cash) OVER (PARTITION BY match_id, epoch, steam_id ORDER BY minute) AS prev
          FROM cash_snapshots
          WHERE minute >= ? AND minute <= ?
-         GROUP BY match_id, epoch, steam_id
        )
-       SELECT w.match_id, w.epoch, w.steam_id,
-              s1.name    AS name,
-              s1.faction AS faction,
-              (s2.cash - s1.cash) AS earned,
-              s1.cash AS first_cash,
-              s2.cash AS last_cash
-       FROM win w
-       JOIN cash_snapshots s1 ON s1.match_id = w.match_id AND s1.epoch = w.epoch AND s1.minute = w.first_min AND s1.steam_id = w.steam_id
-       JOIN cash_snapshots s2 ON s2.match_id = w.match_id AND s2.epoch = w.epoch AND s2.minute = w.last_min  AND s2.steam_id = w.steam_id
+       SELECT match_id, epoch, steam_id,
+              MAX(name)    AS name,
+              MAX(faction) AS faction,
+              -- 只累加「正增量」：正常局内（钱只增）与「末值 − 初值」完全等价，
+              -- 但换局清零（旧局的钱 → 0）、死亡掉钱这些回落都不会再算出负数 —— 那些不是「没赚到」，
+              -- 而是计数器归零/损失，不该冲减这段时间赚到的钱。
+              SUM(CASE WHEN prev IS NOT NULL AND cash > prev THEN cash - prev ELSE 0 END) AS earned,
+              COUNT(*) AS samples
+       FROM s
+       GROUP BY match_id, epoch, steam_id
        ORDER BY earned DESC
        LIMIT ?`
     )
@@ -1019,8 +1023,7 @@ export async function cashWindowRows(
     name: string | null;
     faction: string | null;
     earned: number;
-    first_cash: number;
-    last_cash: number;
+    samples: number;
   }>;
 }
 
