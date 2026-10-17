@@ -173,7 +173,7 @@ export const CONFIG = {
   truckNoticeEnabled: true,
   /** 播报文案（每 truckNoticeIntervalMinutes 分钟全服广播一次） */
   truckNotice:
-    "本服禁反载具地雷(可阔剑), 圈外禁止任何攻击行为, 圈内禁止攻击圈外人员, 不设置圈边 按照游戏的圈一刀切 违者将会封禁 细则加群597583175 ",
+    "本服禁反载具地雷(可阔剑), 圈外禁止任何攻击行为, 圈内禁止攻击圈外人员, 不设置圈边 按照游戏的圈一刀切 无其他规则 欢迎加群举报违规行为(需要全屏截图/录屏证据)597583175 ",
   /** 播报间隔（分钟） */
   truckNoticeIntervalMinutes: 12,
 
