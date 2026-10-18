@@ -377,7 +377,7 @@ export const CONFIG = {
 
   // ---------- 预留位数量自动调整（maxReservedSlots）----------
   // 逻辑见 src/cron/reserved-auto.ts：每 X 分钟看一次「在线人数 A / 预留位上限 R / 期望人数 Y」，
-  // A + R < Y 不动（**等于 Y 也要调**）；否则 A<Y 就把 R 减 (Y-A)、A>=Y 就把 R 加 (A-Y)。
+  // A < Y 就把 R 减 1、A >= Y 就把 R 加 1（**每轮只动 1 个**；算出来越界就整体不动）。
   // 运行时开关：D1 flag `reserved_auto`（**默认关**，只有 '1' 才开）；X / Y 存 D1 settings，面板「文案」区可改。
 
   /** 编译期总开关（关掉则整段逻辑不跑） */
@@ -389,7 +389,7 @@ export const CONFIG = {
   /** 面板留空时预留位数量的**下限**（不会调到比它更低） */
   reservedAutoMinSlots: 12,
   /** 面板留空时预留位数量的**上限**（不会调到比它更高） */
-  reservedAutoMaxSlots: 35,
+  reservedAutoMaxSlots: 25,
   /** 读不到 `maxPlayers` 时的服务器上限兜底（正常情况以 NW 设置里的值为准） */
   reservedAutoServerCapFallback: 100,
 

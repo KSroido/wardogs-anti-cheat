@@ -62,7 +62,7 @@ export const SWITCH_FLAGS: { key: string; label: string; defaultOff?: boolean }[
   { key: "auto_balance", label: "自动平衡" },
   { key: "reserved_grant", label: "暖服免排卡赠送（每天一次，给最早到的 20 人）" },
   { key: "reserved_draw", label: "暖服抽奖（每天一次，随机 1 人）" },
-  { key: "reserved_auto", label: "预留位数量自动调整（在线 + 预留位 > 期望人数 Y 时，按下面 X / Y 改 maxReservedSlots）", defaultOff: true },
+  { key: "reserved_auto", label: "预留位数量自动调整（在线 A < 期望 Y 就 −1、A ≥ Y 就 +1，每轮只动 1 个）", defaultOff: true },
   { key: "warmup_tip", label: "暖服提示悄悄话" },
   { key: "truck_notice", label: "卡车规则定时播报" },
   { key: "meal_notice", label: "饭点提醒" },
@@ -258,7 +258,7 @@ function renderReserved(ids){
 <section><h2>白名单 / 名单</h2><p class="hint">🎁 <b>赞助商</b>（VIP / 赞助商两个名单）和<b>当前有有效预留位</b>的人<b>默认豁免所有检测</b>（业力 / VAC / Steam 风险 / 换边），不用往下面重复加。</p><div id="lists">加载中…</div></section>
 <section><h2>文案（可随时改，留空 = 用代码里的默认值）</h2><div id="texts">加载中…</div></section>
 <section><h2>预留位数量自动调整</h2>
-<p class="hint">每 X 分钟看一次「在线 A + 预留位上限 R」：<code>A + R &lt; Y</code>（Y = 下面「期望调整到」的人数）就不动；等于 Y 也要调。否则 <code>A &lt; Y</code> 把 R 减 <code>(Y−A)</code>、<code>A ≥ Y</code> 把 R 加 <code>(A−Y)</code>；算出来 <b>超出下限/上限就整体不动</b>（不夹到边界）。开关在下面「功能开关」里。</p>
+<p class="hint">每 X 分钟看一次<b>在线人数 A</b>：<code>A &lt; Y</code> 就把预留位 <b>−1</b>（放开容量让人进得来）、<code>A ≥ Y</code> 就 <b>+1</b>（收紧容量压一压人数）—— <b>每轮只动 1 个</b>，不看差值；算出来 <b>超出下限/上限就整体不动</b>（不夹到边界）。Y = 下面「期望调整到」的人数。开关在下面「功能开关」里。</p>
 <div class="nums" id="nums">加载中…</div>
 <div class="row"><div id="auto-last" style="flex:1"></div><button onclick="refreshAutoLast()">刷新</button></div>
 </section>

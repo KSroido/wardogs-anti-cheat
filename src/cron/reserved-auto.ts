@@ -6,15 +6,14 @@
 //
 //   每 X 分钟看一次（在线人数 A、预留位上限 R、期望人数 Y =
 //   `settings.reserved_auto_target`，默认 90）：
-//   1) `A + R < Y` → 还没到期望人数，**不动**（`A + R == Y` 也要动 —— 2026-10-19 改）；
-//   2) `A + R >  Y` 时：
-//        - `A <  Y` → **减少** R，减 `Y - A`（放开容量，让人进得来）
-//        - `A >= Y` → **增加** R，加 `A - Y`（收紧容量，压一压人数）
-//   3) 算出来的新值如果**超出 [下限, 上限]**（默认 12 ~ 35）→ **整体不动**（不是夹到边界！）
+//   1) `A <  Y` → **减少** R 1 个（放开容量，让人进得来）
+//      `A >= Y` → **增加** R 1 个（收紧容量，压一压人数）
+//      —— **每轮只动 1 个**，不看差值；
+//   2) 算出来的新值如果**超出 [下限, 上限]**（默认 12 ~ 25）→ **整体不动**（不是夹到边界！）
+//   3) 当前值已经在区间外 → 先自愈拉回最近的边界。
 //
-// ⚠️ 判断用的是**期望人数 Y**，不是服务器上限 `C=maxPlayers`（2026-10-18 改）：
-// 旧写法 `A + R <= C` 要等到「在线 + 预留位」顶满 100 才动手，等于总比期望人数晚一步；
-// 现在只要越过 Y 就开始往 Y 上带。`maxPlayers` 只剩日志/快照用途。
+// ⚠️ 2026-10-19 简化：原来按 `(Y − A)` 的差值一次调到位，并且有一条 `A + R < Y` 就不动的判断，
+// 现在都去掉 —— 决策只看 **A 与 Y**，步长恒为 **1**。（`maxPlayers` 只剩日志/快照用途。）
 //
 // X / Y / 下限 / 上限 都存 D1 `settings`（面板「文案」区可改，见 dashboard 的 TEXT_META），
 // 留空用 `config.ts` 默认值。运行时开关：D1 flag `reserved_auto`（**默认关**，只有显式 `'1'` 才开）。
@@ -89,15 +88,6 @@ export async function autoReservedSlots(env: Env, online: number): Promise<void>
     return;
   }
 
-  // 本轮不动的两种“正常”情况：没到期望人数 / 差值算出来是 0
-  const quiet = async (reason: string) => {
-    await db.setFlag(env.DB, LAST_AT_KEY, String(Date.now())); // 记时间戳，免得每分钟重复查设置
-    console.log(
-      `[reserved-auto] skip (${reason}): online=${online} reserved=${current} sum=${online + current} ` +
-        `target=${target} cap=${maxPlayers}`
-    );
-  };
-
   const writeBack = async (next: number, extra: Record<string, unknown>) => {
     const put = await setGameSettings(env, { ...st, maxReservedSlots: next });
     if (!put.ok) {
@@ -123,12 +113,10 @@ export async function autoReservedSlots(env: Env, online: number): Promise<void>
     return;
   }
 
-  // 1) 在线 + 预留位上限**还没到期望人数 Y**（严格小于）→ 不动；等于 Y 也要往下走
-  if (online + current < target) return await quiet("below target");
-
-  // 2) A < Y 减少 (Y - A)；A >= Y 增加 (A - Y)
-  const delta = online < target ? -(target - online) : online - target;
-  if (delta === 0) return await quiet("delta=0");
+  // 1) 只看在线人数与期望人数的关系，**每轮只动 1 个**：
+  //    A <  Y → 预留位 -1（放开容量，让人进得来）
+  //    A >= Y → 预留位 +1（收紧容量，压一压人数）
+  const delta = online < target ? -1 : 1;
 
   // 3) 越界就整体不动（不夹到边界），并把原因写到面板上
   const next = current + delta;
