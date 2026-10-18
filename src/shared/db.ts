@@ -1231,13 +1231,22 @@ export async function insertReservedAutoLog(d1: D1Database, row: ReservedAutoLog
   }
 }
 
-/** 最近 N 行（新的在前），面板展示用 */
-export async function recentReservedAutoLog(d1: D1Database, limit = 12): Promise<unknown[]> {
+/** 最近 N 行（新的在前），面板分页用；`offset` 为跳过多少行 */
+export async function recentReservedAutoLog(d1: D1Database, limit = 10, offset = 0): Promise<unknown[]> {
   const r = await d1
-    .prepare(`SELECT minute, online, reserved, used, idle, want, delta, reason FROM reserved_auto_log ORDER BY minute DESC LIMIT ?`)
-    .bind(Math.max(1, Math.min(200, Math.floor(limit))))
+    .prepare(
+      `SELECT minute, online, reserved, used, idle, want, delta, reason FROM reserved_auto_log
+       ORDER BY minute DESC LIMIT ? OFFSET ?`
+    )
+    .bind(Math.max(1, Math.min(200, Math.floor(limit))), Math.max(0, Math.floor(offset)))
     .all();
   return r.results ?? [];
+}
+
+/** 观测总行数（面板分页要算页数） */
+export async function countReservedAutoLog(d1: D1Database): Promise<number> {
+  const row = await d1.prepare(`SELECT COUNT(*) AS n FROM reserved_auto_log`).first<{ n: number }>();
+  return Number(row?.n ?? 0);
 }
 
 /** 清理老观测行（默认留 30 天）。⚠️ 两边都要过 datetime()（minute 是带 T 的 ISO 串） */

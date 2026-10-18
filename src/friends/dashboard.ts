@@ -140,7 +140,10 @@ const STYLE = [
   ".msg.show{opacity:1}",
   ".ralog{width:100%;border-collapse:collapse;font-size:12px;margin-top:10px}",
   ".ralog th,.ralog td{border-bottom:1px solid #23272f;padding:3px 6px;text-align:left;color:#cbd5e1;white-space:nowrap}",
-  ".ralog th{color:#9aa4b2;font-weight:500}"
+  ".ralog th{color:#9aa4b2;font-weight:500}",
+  ".rpage{margin-top:8px;font-size:12px;color:#9aa4b2}",
+  ".pg{padding:3px 10px;font-size:12px;border-radius:6px}",
+  ".pg:disabled{opacity:.4;cursor:default}"
 ].join("");
 
 export function dashboardPage(token: string): Response {
@@ -269,7 +272,7 @@ function toggleSwitch(el){
 }
 api("", {method:"GET"}).then(function(st){
   if(!st||!st.lists){document.getElementById("switches").textContent="加载失败（检查 token）";document.getElementById("lists").textContent="";document.getElementById("reserved").textContent="";document.getElementById("tx-${BANNED_WEAPONS_KEY}").textContent="";return;}
-  renderSwitches(st.switches); renderLists(st.lists); renderTexts(st.texts||{}); renderNums(st.nums||{}); renderTick(st.nums||{}); renderNight(st.nums||{}); renderReserved(st.reservedValid||[]); renderBannedWeapons(st.lists["${BANNED_WEAPONS_KEY}"]||[]); renderAutoLast(st.reservedAutoLast); renderRalog(st.reservedAutoLog||[]);
+  renderSwitches(st.switches); renderLists(st.lists); renderTexts(st.texts||{}); renderNums(st.nums||{}); renderTick(st.nums||{}); renderNight(st.nums||{}); renderReserved(st.reservedValid||[]); renderBannedWeapons(st.lists["${BANNED_WEAPONS_KEY}"]||[]); renderAutoLast(st.reservedAutoLast); renderRalog(st.reservedAutoLog||[], st.reservedAutoLogPage, st.reservedAutoLogTotal, st.reservedAutoLogPerPage);
 });
 // 快照里的 at 存的是 UTC ISO 串（\`...Z\`）；面板一律显示**北京时间（UTC+8）**。
 // 存储不动（UTC 是唯一无歧义的），只在渲染时换算。
@@ -298,16 +301,35 @@ function renderAutoLast(raw){
   el.innerHTML='<p class="hint">上次调整：<b>'+esc(bj(o.at))+'</b>（北京时间）　在线 <b>'+o.online+'</b> 人　预留位上限 <b>'+o.from+'</b> → <b>'+o.to+'</b>'+
     '（'+((o.delta>0)?"+":"")+o.delta+'）'+(o.used!==undefined?'　在用 <b>'+o.used+'</b>　空着 <b>'+o.idle+'</b>（目标 '+o.want+'）':'')+(o.reason?'　·　'+esc(o.reason):'')+'</p>';
 }
-// 最近几次观测（每分钟一条）：时间 / 在线 A / 预留 R / 在用 U / 空着 W / 目标 / 动作 / 原因
-function renderRalog(rows){
+// 观测历史（每页 10 条，**翻页就在这个板块里**，不是整页翻）
+function renderRalog(rows, page, total, perPage){
   var el=document.getElementById("ralog"); if(!el) return;
-  if(!rows||!rows.length){ el.innerHTML='<p class="hint">还没有观测记录。</p>'; return; }
+  page=page||1; perPage=perPage||10; total=total||0;
+  var pages=Math.max(1, Math.ceil(total/perPage));
   var h='<table class="ralog"><tr><th>时间（北京）</th><th>在线 A</th><th>预留 R</th><th>在用 U</th><th>空着 W</th><th>目标</th><th>动作</th><th>原因</th></tr>';
-  rows.forEach(function(r){
-    var act=r.delta>0?'+1':(r.delta<0?'−1':'不动');
-    h+='<tr><td>'+esc(bj(r.minute))+'</td><td>'+r.online+'</td><td>'+r.reserved+'</td><td>'+r.used+'</td><td>'+r.idle+'</td><td>'+r.want+'</td><td>'+act+'</td><td>'+esc(r.reason||'')+'</td></tr>';
-  });
-  el.innerHTML=h+'<p class="hint">最近 '+rows.length+' 次评估（每次评估一条，保留 30 天）。</p>';
+  if(!rows||!rows.length){
+    h+='<tr><td colspan="8">还没有观测记录</td></tr>';
+  }else{
+    rows.forEach(function(r){
+      var act=r.delta>0?'+1':(r.delta<0?'−1':'不动');
+      h+='<tr><td>'+esc(bj(r.minute))+'</td><td>'+r.online+'</td><td>'+r.reserved+'</td><td>'+r.used+'</td><td>'+r.idle+'</td><td>'+r.want+'</td><td>'+act+'</td><td>'+esc(r.reason||'')+'</td></tr>';
+    });
+  }
+  h+='</table>';
+  h+='<div class="rpage">共 <b>'+total+'</b> 条（保留 30 天）　'+
+     '<button class="pg"'+(page<=1?' disabled':'')+' onclick="gotoRalogPage('+(page-1)+')">← 上一页</button>　'+
+     '第 <b>'+page+'</b> / '+pages+' 页　'+
+     '<button class="pg"'+(page>=pages?' disabled':'')+' onclick="gotoRalogPage('+(page+1)+')">下一页 →</button></div>';
+  el.innerHTML=h;
+}
+function gotoRalogPage(n){
+  if(!(n>0)) return;
+  fetch("/dashboard/api?token="+encodeURIComponent(TOKEN)+"&ralogPage="+n)
+    .then(function(r){return r.json();})
+    .then(function(st){
+      if(!st) return;
+      renderRalog(st.reservedAutoLog||[], st.reservedAutoLogPage, st.reservedAutoLogTotal, st.reservedAutoLogPerPage);
+    });
 }
 // 手动刷新「上次调整」这一行：只重取快照，**不动**你正在编辑的输入框（免得覆盖未保存的内容）
 function refreshAutoLast(){
@@ -316,7 +338,7 @@ function refreshAutoLast(){
   api("", {method:"GET"}).then(function(st){
     if(!st){ if(el) el.innerHTML='<p class="hint">刷新失败（检查 token / 网络）</p>'; flash("刷新失败"); return; }
     renderAutoLast(st.reservedAutoLast);
-    renderRalog(st.reservedAutoLog||[]);
+    renderRalog(st.reservedAutoLog||[], st.reservedAutoLogPage, st.reservedAutoLogTotal, st.reservedAutoLogPerPage);
     flash("已刷新");
   });
 }
@@ -396,9 +418,14 @@ export async function dashboardApi(env: Env, request: Request): Promise<Response
       const v = await db.getSetting(env.DB, n.key);
       nums[n.key] = v && v.trim() ? v : n.fallback;
     }
-    // 预留位自动调整的「上次结果」快照 + 最近几次观测（都只读展示）
+    // 预留位自动调整的「上次结果」快照 + 观测历史（分页，每页 10 条）
     const autoLast = await db.getFlag(env.DB, "reserved_auto_last");
-    const reservedAutoLog = await db.recentReservedAutoLog(env.DB, 12);
+    const perPage = 10;
+    const pageWant = Number(url.searchParams.get("ralogPage") || "1");
+    const total = await db.countReservedAutoLog(env.DB);
+    const pages = Math.max(1, Math.ceil(total / perPage));
+    const page = Math.min(pages, Math.max(1, Number.isFinite(pageWant) ? Math.floor(pageWant) : 1));
+    const reservedAutoLog = await db.recentReservedAutoLog(env.DB, perPage, (page - 1) * perPage);
     return json({
       lists,
       switches,
@@ -406,7 +433,10 @@ export async function dashboardApi(env: Env, request: Request): Promise<Response
       nums,
       reservedValid: db.getReservedValid(),
       reservedAutoLast: autoLast ?? "",
-      reservedAutoLog
+      reservedAutoLog,
+      reservedAutoLogPage: page,
+      reservedAutoLogTotal: total,
+      reservedAutoLogPerPage: perPage
     });
   }
 
