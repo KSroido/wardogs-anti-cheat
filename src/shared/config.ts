@@ -32,9 +32,10 @@ export const CONFIG = {
   // 该检查的白名单存 D1 `settings.vacWhitelist`（只豁免这一条）。
   // 过远击杀（TooFar / LongShot）扣分
   tooFarKillAmount: 50,
-  // 爆头率：>= headshotPercentThreshold 且击杀 >= headshotMinKills → 扣 headshotAmount
+  // 爆头率：> headshotPercentThreshold 且击杀 > headshotMinKills → 扣 headshotAmount
+  // （**严格大于**：20 个人头也不触发，等于给第一条命留 5 个头缓冲 —— 2026-10-18 调）
   headshotPercentThreshold: 60,
-  headshotMinKills: 15,
+  headshotMinKills: 20,
   headshotAmount: 100,
   // K/D：击杀 >= kdMinKills 且 K/D > kdThreshold 且爆头率 >= kdMinHeadshotPercent → 扣 kdAmount
   kdMinKills: 20,
@@ -52,9 +53,10 @@ export const CONFIG = {
   severeMinKd: 10,
   severeMinHeadshotPercent: 70,
   severeAmount: 100,
-  // 轻度疑似作弊：击杀 >= suspectMinKills 且 K/D >= suspectMinKd 且爆头率 >= suspectMinHeadshotPercent → 扣 suspectAmount
-  suspectMinKills: 15,
-  suspectMinKd: 12,
+  // 轻度疑似作弊：击杀 > suspectMinKills 且 K/D > suspectMinKd 且爆头率 > suspectMinHeadshotPercent → 扣 suspectAmount
+  // （**三条件都是严格大于**：kills>20 / K/D>15 / HS>60 —— 2026-10-18 按「第一条命留 5 个头缓冲」调）
+  suspectMinKills: 20,
+  suspectMinKd: 15,
   suspectMinHeadshotPercent: 60,
   suspectAmount: 50,
   // 刷杀组合：击杀 >= extremeMinKills 且 K/D >= extremeMinKd 且爆头率 >= extremeMinHeadshotPercent → 扣 extremeAmount（默认直接封）

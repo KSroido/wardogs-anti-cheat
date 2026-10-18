@@ -61,9 +61,9 @@ export const RULES: Rule[] = [
     id: "kd_hs_suspect",
     label: "Suspected cheat (mild)",
     evaluate: (c) =>
-      c.kills >= CONFIG.suspectMinKills &&
-      c.killDeathRatio >= CONFIG.suspectMinKd &&
-      c.headshotPercent >= CONFIG.suspectMinHeadshotPercent
+      c.kills > CONFIG.suspectMinKills &&
+      c.killDeathRatio > CONFIG.suspectMinKd &&
+      c.headshotPercent > CONFIG.suspectMinHeadshotPercent
         ? {
             hit: true,
             amount: CONFIG.suspectAmount,
@@ -89,7 +89,7 @@ export const RULES: Rule[] = [
     id: "headshot_rate_high",
     label: "Headshot rate too high",
     evaluate: (c) =>
-      c.headshotPercent >= CONFIG.headshotPercentThreshold && c.kills >= CONFIG.headshotMinKills
+      c.headshotPercent > CONFIG.headshotPercentThreshold && c.kills > CONFIG.headshotMinKills
         ? {
             hit: true,
             amount: CONFIG.headshotAmount,
