@@ -377,6 +377,32 @@ else {
 **解封**：`DELETE /api/servers/{id}/bans/{steamId}`（面板操作 / `rcon.unban()`）。因为有上面的复位机制，
 解封后玩家是干净的，不会被自动再次封禁。`steamWhitelist` 里的人由 cron 自动回溯解封（见上）。
 
+## 预留位数量自动调整（`reserved-auto.ts`）
+
+把服务器人数往「期望 Y 人」上带，**调的是 NW 的 `maxReservedSlots`**（预留位**上限**，相当于给 VIP 留出来的容量）：
+R 越大普通玩家可用位置越少、R 越小普通玩家越容易挤进来。
+
+每 **X 分钟**（`settings.reserved_auto_minutes`，默认 10）看一次：
+
+| 条件 | 动作 |
+| --- | --- |
+| `A + R <= C`（不挤） | **不动**（照样记时间戳，避免每分钟重复查设置） |
+| `A <  Y` | R **减** `Y - A`（放开容量，让人进得来） |
+| `A >= Y` | R **加** `A - Y`（收紧容量，压一压人数） |
+
+- `A` = 在线人数（cron 每轮本来就有）、`R` = 当前 `maxReservedSlots`、`C` = `maxPlayers`（从 NW 设置读）；
+- `X` / `Y` 存 D1 `settings`（面板「文案」区能改，填数字；留空/非法 → 用 `config.ts` 默认）；
+- `R` 夹在 NW 允许的 `[0, 128]`；差值算出来是 0、或已经顶到边界 → 什么都不做；
+- **运行时开关 `flags.reserved_auto`（默认关，只有 `'1'` 才开）** —— 它会自己改服务器配置，所以默认不碰；
+- 节流用 `flags.reserved_auto_at`（**成功**写回后才更新；失败下一分钟重试，并记 `worker_errors`）；
+  面板上的「上次调整」读 `flags.reserved_auto_last`（`{at, online, maxPlayers, from, to, target, delta}`）。
+
+> ⚠️ 写设置必须「**读全量 → 改一个字段 → PUT 回去**」（NW 面板自己也是这么写的）。只 PUT
+> 要改的字段会把 `serverName` 之类清掉 —— 见 `rcon.ts` 的 `setGameSettings()` 注释。
+>
+> ⚠️ 这是**负反馈调节**：R 调大→人数掉→下次 A<Y 时再把 R 调小。如果 R 已经顶到 128 而人数仍 ≥ Y，
+> 它就停在 128（不会无限涨）；X 设太小会来回抖，建议 ≥ 5 分钟。
+
 ## 错误日志
 
 所有 fetch / cron 异常都写进 D1 `worker_errors` 表（`db.logError(source, message)`），

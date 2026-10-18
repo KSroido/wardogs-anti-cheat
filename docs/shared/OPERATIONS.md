@@ -109,6 +109,9 @@ npx wrangler d1 execute wardogs-anticheat --remote --command="SELECT key, value,
 | `announce_kickban` | 人 | `'0'` = 关掉**我们自己的**踢出/封禁全服公告（**默认开**）。NW 那边开了自带的踢出/封禁公告时设成 `'0'`，避免同一件事播两遍；`reason` 仍照写（NW 公告展示的就是它） | ✅ **开关** |
 | `reserved_grant` | 人 | `'0'` = 关闭**暖服免排卡赠送**（只管发卡；抽奖由 `reserved_draw` 独立控制） | ✅ **开关** |
 | `reserved_draw` | 人 | `'0'` = 关闭**暖服每日抽奖**（只管抽奖；发卡由 `reserved_grant` 独立控制） | ✅ **开关** |
+| `reserved_auto` | 人 | `'1'` = 打开**预留位数量自动调整**（改 NW 的 `maxReservedSlots`；**默认关**，只有 `'1'` 才开） | ✅ **开关** |
+| `reserved_auto_at` | cron | 上次**成功**调整的时间戳（毫秒），做「每 X 分钟一次」节流 | ❌ 自动维护 |
+| `reserved_auto_last` | cron | 上次调整结果快照 `{at,online,maxPlayers,from,to,target,delta}`（面板「上次调整」只读展示） | 可（删掉=清掉展示） |
 | `warmup_tip` | 人 | `'0'` = 关闭暖服提示悄悄话 | ✅ **开关** |
 | `truck_notice` | 人 | `'0'` = 关闭卡车规则定时播报 | ✅ **开关** |
 | `meal_notice` | 人 | `'0'` = 关闭饭点提醒 | ✅ **开关** |

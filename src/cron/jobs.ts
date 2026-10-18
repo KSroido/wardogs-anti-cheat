@@ -18,6 +18,7 @@ import { leavePoll } from "./leave";
 import { mealNotice, truckNotice } from "./notice";
 import { regionCheck, steamWhitelistUnban } from "./region";
 import { dailyReservedSlots, refreshReservedValid } from "./reserved";
+import { autoReservedSlots } from "./reserved-auto";
 
 export async function runMinuteJob(env: Env, ctx?: ExecutionContext): Promise<void> {
   // 0a) 刷新「有效预留位」（cron 拉 NW → 写 flags.reserved_valid）；本轮判定豁免要用
@@ -75,6 +76,10 @@ export async function runMinuteJob(env: Env, ctx?: ExecutionContext): Promise<vo
 
   // 3.75) 饭点提醒（北京时间 11:30 / 17:30）——不依赖 list，照常
   await mealNotice(env);
+
+  // 3.77) 预留位数量自动调整（`maxReservedSlots`，把人数往期望值 Y 上带）——依赖 list 拿在线人数。
+  //       运行时开关 `reserved_auto`（**默认关**）；每 X 分钟才真查一次 NW 设置，其余分钟零请求。
+  if (list) await autoReservedSlots(env, list.length);
 
   // 3.8) 管理员下线提醒（监测 adminLeaveWatch 的 leave 事件 → 全服播报）——不依赖 list，照常
   await leavePoll(env);

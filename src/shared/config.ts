@@ -173,8 +173,7 @@ export const CONFIG = {
 
   /** 定时播报总开关（编译期默认）；运行时可用 D1 flag `truck_notice=0` 强制关闭 */
   truckNoticeEnabled: true,
-  /**
-   * 卡车规则播报文案（每 truckNoticeIntervalMinutes 分钟全服广播一次）。
+  /** 卡车规则播报文案（每 truckNoticeIntervalMinutes 分钟全服广播一次）。
    *
    * ⚠️ **平时改这个去面板**（`/dashboard` → 文案 → 「卡车规则播报文案」，存 D1 `settings.truckNotice`）。
    * 这里的值只是**面板留空时的兜底**。
@@ -355,6 +354,20 @@ export const CONFIG = {
   reservedDrawAnnounce: "恭喜{name}中奖暖服礼品：加速器周卡，加群领奖哦～（可换免排周卡）",
   /** 抽奖排除名单（服主不参与抽奖） */
   reservedDrawExclude: ["76561198322901040"],
+
+  // ---------- 预留位数量自动调整（maxReservedSlots）----------
+  // 逻辑见 src/cron/reserved-auto.ts：每 X 分钟看一次「在线人数 A / 预留位上限 R / 服务器上限 C」，
+  // A + R <= C 不动；否则 A<Y 就把 R 减 (Y-A)、A>=Y 就把 R 加 (A-Y)。
+  // 运行时开关：D1 flag `reserved_auto`（**默认关**，只有 '1' 才开）；X / Y 存 D1 settings，面板「文案」区可改。
+
+  /** 编译期总开关（关掉则整段逻辑不跑） */
+  reservedAutoEnabled: true,
+  /** 面板留空时的「每 X 分钟检测一次」默认值 */
+  reservedAutoIntervalMinutes: 10,
+  /** 面板留空时的「期望调整到 Y 人」默认值 */
+  reservedAutoTargetPlayers: 90,
+  /** 读不到 `maxPlayers` 时的服务器上限兜底（正常情况以 NW 设置里的值为准） */
+  reservedAutoServerCapFallback: 100,
 
   // ---------- 暖服提示（进服 picked 时的一次性悄悄话）----------
 

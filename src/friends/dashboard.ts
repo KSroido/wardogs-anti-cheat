@@ -38,6 +38,21 @@ export const TEXT_META: { key: string; label: string; hint: string; fallback: st
     label: "卡车规则播报文案",
     hint: "每 truckNoticeIntervalMinutes 分钟全服广播一次；留空 = 用 config.ts 里的 truckNotice",
     fallback: CONFIG.truckNotice
+  },
+  {
+    key: "reserved_auto_minutes",
+    label: "预留位自动调整：每 X 分钟检测一次",
+    hint: "只填数字（分钟）。默认 " + CONFIG.reservedAutoIntervalMinutes + "；留空 = 用默认值",
+    fallback: String(CONFIG.reservedAutoIntervalMinutes)
+  },
+  {
+    key: "reserved_auto_target",
+    label: "预留位自动调整：期望调整到 Y 人",
+    hint:
+      "只填数字（人）。默认 " +
+      CONFIG.reservedAutoTargetPlayers +
+      "；留空 = 用默认值。规则：在线 A + 预留位 R ≤ 服务器上限就不动；否则 A<Y 时 R 减 (Y−A)、A≥Y 时 R 加 (A−Y)",
+    fallback: String(CONFIG.reservedAutoTargetPlayers)
   }
 ];
 
@@ -51,6 +66,7 @@ export const SWITCH_FLAGS: { key: string; label: string; defaultOff?: boolean }[
   { key: "auto_balance", label: "自动平衡" },
   { key: "reserved_grant", label: "暖服免排卡赠送（每天一次，给最早到的 20 人）" },
   { key: "reserved_draw", label: "暖服抽奖（每天一次，随机 1 人）" },
+  { key: "reserved_auto", label: "预留位数量自动调整（按下面 X / Y，改 maxReservedSlots）", defaultOff: true },
   { key: "warmup_tip", label: "暖服提示悄悄话" },
   { key: "truck_notice", label: "卡车规则定时播报" },
   { key: "meal_notice", label: "饭点提醒" },
@@ -161,8 +177,16 @@ function toggleSwitch(el){
 }
 api("", {method:"GET"}).then(function(st){
   if(!st||!st.lists){document.getElementById("switches").textContent="加载失败（检查 token）";document.getElementById("lists").textContent="";document.getElementById("reserved").textContent="";document.getElementById("tx-${BANNED_WEAPONS_KEY}").textContent="";return;}
-  renderSwitches(st.switches); renderLists(st.lists); renderTexts(st.texts||{}); renderReserved(st.reservedValid||[]); renderBannedWeapons(st.lists["${BANNED_WEAPONS_KEY}"]||[]);
+  renderSwitches(st.switches); renderLists(st.lists); renderTexts(st.texts||{}); renderReserved(st.reservedValid||[]); renderBannedWeapons(st.lists["${BANNED_WEAPONS_KEY}"]||[]); renderAutoLast(st.reservedAutoLast);
 });
+function renderAutoLast(raw){
+  var el=document.getElementById("auto-last");
+  if(!el) return;
+  var o=null; try{ o=raw?JSON.parse(raw):null; }catch(e){ o=null; }
+  if(!o){ el.innerHTML='<p class="hint">还没有调整记录（开关打开后，第一次到达检测间隔才会有）。</p>'; return; }
+  el.innerHTML='<p class="hint">上次调整：<b>'+esc(o.at||"")+'</b>　在线 <b>'+o.online+'</b> 人　预留位上限 <b>'+o.from+'</b> → <b>'+o.to+'</b>'+
+    '（'+((o.delta>0)?"+":"")+o.delta+'，目标 '+o.target+'，服务器上限 '+o.maxPlayers+'）</p>';
+}
 function renderBannedWeapons(vals){
   var el=document.getElementById("tx-${BANNED_WEAPONS_KEY}");
   if(el) el.value=(vals||[]).join("\\n");
@@ -182,6 +206,7 @@ function renderReserved(ids){
 <section><h2>功能开关</h2><div id="switches">加载中…</div></section>
 <section><h2>白名单 / 名单</h2><p class="hint">🎁 <b>赞助商</b>（VIP / 赞助商两个名单）和<b>当前有有效预留位</b>的人<b>默认豁免所有检测</b>（业力 / VAC / Steam 风险 / 换边），不用往下面重复加。</p><div id="lists">加载中…</div></section>
 <section><h2>文案（可随时改，留空 = 用代码里的默认值）</h2><div id="texts">加载中…</div></section>
+<section><h2>预留位数量自动调整（上次结果，只读）</h2><div id="auto-last">加载中…</div></section>
 <section><h2>有效预留位（只读）</h2><div id="reserved">加载中…</div></section>
 <section><h2>禁止武器名单（命中即封禁）</h2>
 <p class="hint">填 <code>cause</code> 关键字（子串匹配、忽略大小写），一行一个或空格分隔。命中即封禁使用者（<b>不受满人限制</b>）。留空 = 回退到代码里的默认名单。<br>
@@ -216,7 +241,9 @@ export async function dashboardApi(env: Env, request: Request): Promise<Response
       const v = await db.getSetting(env.DB, t.key);
       texts[t.key] = v && v.trim() ? v : t.fallback;
     }
-    return json({ lists, switches, texts, reservedValid: db.getReservedValid() });
+    // 预留位自动调整的「上次结果」快照（只读展示）
+    const autoLast = await db.getFlag(env.DB, "reserved_auto_last");
+    return json({ lists, switches, texts, reservedValid: db.getReservedValid(), reservedAutoLast: autoLast ?? "" });
   }
 
   if (request.method === "POST") {

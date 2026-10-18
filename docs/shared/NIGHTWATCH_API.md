@@ -41,6 +41,10 @@
 | `GET /api/servers/{serverId}/reserved-slots` | 预留位列表 → `{ reservedSlots: [{ steamId, name, reason, expiresAtUtc }] }`。`expiresAtUtc` 为空 = **永久**预留。由前端 `js/api.js` 的 `reservedSlots()` 确认 |
 | `POST /api/servers/{serverId}/reserved-slots` | 新增/覆盖预留位，body `{ steamId, playerName, expiresAtUtc(ISO UTC), reason }`；`expiresAtUtc` 留空 = 永久。由前端 `js/api.js` 的 `addReserved()` 确认 |
 | `DELETE /api/servers/{serverId}/reserved-slots/{steamId}` | 删除预留位 |
+| `GET /api/servers/{serverId}/settings` | **服务器游戏设置**（整份）：`maxPlayers`(人数上限) / **`maxReservedSlots`(预留位上限)** / `minPlayerLevel` / `maxPlayerLevel` / `minPlayerCash` / `maxPlayerCash` / `scorePeriod` / `lockOverpopulatedTeams` / `overpopulatedTeamThreshold` / `serverName` / `bannerUrl` / `joinPassword` / `writable` … 由前端 `js/api.js` 的 `gameSettings()` 确认（NW 面板 `#game` 页就是它） |
+| `PUT /api/servers/{serverId}/settings` | 写回游戏设置。⚠️ **payload 必须是完整对象**：NW 面板自己的写法是 `GET` 一份 → `Object.assign({}, current)` → 只覆盖要改的键 → `PUT`（见 `js/app.js` 的 `applyPresetTo`）。只 PUT 一个字段会把 `serverName` 之类的字段清掉 |
+
+> 我们只用其中的 `maxReservedSlots`（预留位数量自动调整，见 `src/cron/reserved-auto.ts`）。
 
 > ⚠️ **`POST /reserved-slots` 是覆盖语义**：同一 steamId 再发一次会替换原来的 `expiresAtUtc`（原本剩 9 天，直接发「2 天」会变成 2 天）。要「加天数」必须先 `GET` 现有剩余到期，再写 `max(剩余, 现在) + N 天`（见 `src/cron/reserved.ts`）。
 

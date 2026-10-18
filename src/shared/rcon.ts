@@ -411,6 +411,27 @@ export async function reservedSlots(env: Env): Promise<RconResult> {
 }
 
 /**
+ * 服务器**游戏设置**：`GET /api/servers/{id}/settings`
+ *
+ * 返回整份设置（`maxPlayers`(最大人数) / `maxReservedSlots`(预留位上限) / `minPlayerLevel` /
+ * `scorePeriod` / `serverName` / `writable` …）。**改设置要「读全量 → 改一个字段 → PUT 回去」**，
+ * 直接 PUT 部分字段会把其它字段（比如 serverName）清掉 —— 这也是 NW 面板自己的写法
+ * （`js/app.js` 的 `applyPresetTo`：`Object.assign({}, current)` 之后只覆盖要改的键）。
+ */
+export async function getGameSettings(env: Env): Promise<RconResult> {
+  const id = await getServerId(env);
+  if (!id) return { ok: false, status: 0, data: { error: "no server id" } };
+  return nwRequest(env, "/api/servers/" + encodeURIComponent(id) + "/settings", "GET");
+}
+
+/** 写回游戏设置：`PUT /api/servers/{id}/settings`（payload 必须是**完整**的设置对象） */
+export async function setGameSettings(env: Env, payload: Record<string, unknown>): Promise<RconResult> {
+  const id = await getServerId(env);
+  if (!id) return { ok: false, status: 0, data: { error: "no server id" } };
+  return nwRequest(env, "/api/servers/" + encodeURIComponent(id) + "/settings", "PUT", payload);
+}
+
+/**
  * 新增/覆盖预留位：POST /api/servers/{id}/reserved-slots
  * body：{ steamId, playerName, expiresAtUtc(ISO UTC，留空=永久), reason }
  * ⚠️ 这是**覆盖**语义：同一个 steamId 再发一次会替换掉原来的 expiresAtUtc，
