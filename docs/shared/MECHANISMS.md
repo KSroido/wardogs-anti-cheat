@@ -279,6 +279,11 @@ else {
 3. **每天抽奖一次**（`flags.reserved_draw_day`）：从当前在线玩家排除 `reservedDrawExclude`（服主）
    随机 1 人 → 公告 `reservedDrawAnnounce`。
 
+> **发卡与抽奖是两把独立开关**（`reserved_grant` / `reserved_draw`，都默认开）：
+> 只关发卡时，抽奖照常走上面同一个触发（暖服时段 + 跨越阈值）；
+> 两者都关就整个跳过，只维护人数游标。`reserved_grant_day` **只在真走了发卡流程时**才写，
+> 只抽奖的那天不写 —— 免得分不清「今天发过卡」和「今天只抽了奖」（临时关掉发卡再打开时尤其明显）。
+
 ### ⚠️ 预留位接口是「覆盖」语义
 
 `POST /reserved-slots` 会**整个替换**该玩家的预留位列表，所以必须先 GET 现有剩余到期时间，

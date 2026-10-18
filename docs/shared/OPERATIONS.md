@@ -107,7 +107,8 @@ npx wrangler d1 execute wardogs-anticheat --remote --command="SELECT key, value,
 | `cash_seen_epoch` | cron | 上一轮采样时的 `match_epoch`：变了说明换局，**跳过换局后的第一份样本**（那份还是上一局的余额） | ❌ 自动维护 |
 | `cash_post_sample` | hook | 局末补采去重标记 `<matchId>:<epoch>@<at>`（`match_state PostMatch` 时补采一次，见 `src/shared/cash.ts`） | ❌ 自动维护 |
 | `announce_kickban` | 人 | `'0'` = 关掉**我们自己的**踢出/封禁全服公告（**默认开**）。NW 那边开了自带的踢出/封禁公告时设成 `'0'`，避免同一件事播两遍；`reason` 仍照写（NW 公告展示的就是它） | ✅ **开关** |
-| `reserved_grant` | 人 | `'0'` = 关闭暖服免排卡赠送/抽奖 | ✅ **开关** |
+| `reserved_grant` | 人 | `'0'` = 关闭**暖服免排卡赠送**（只管发卡；抽奖由 `reserved_draw` 独立控制） | ✅ **开关** |
+| `reserved_draw` | 人 | `'0'` = 关闭**暖服每日抽奖**（只管抽奖；发卡由 `reserved_grant` 独立控制） | ✅ **开关** |
 | `warmup_tip` | 人 | `'0'` = 关闭暖服提示悄悄话 | ✅ **开关** |
 | `truck_notice` | 人 | `'0'` = 关闭卡车规则定时播报 | ✅ **开关** |
 | `meal_notice` | 人 | `'0'` = 关闭饭点提醒 | ✅ **开关** |
@@ -133,7 +134,7 @@ npx wrangler d1 execute wardogs-anticheat --remote --command="INSERT INTO flags(
 
 > 开关只对 **cron Worker 的定时任务**生效（`region_country` / `region_level` / `region_privacy` /
 > `region_noprofile` / `region_vac` / `cash_track` / `auto_balance` / `truck_notice` /
-> `meal_notice` / `admin_leave` / `switch_guard` / `reserved_grant` / `warmup_tip`）。
+> `meal_notice` / `admin_leave` / `switch_guard` / `reserved_grant` / `reserved_draw` / `warmup_tip`）。
 > **禁止武器硬规则**（地雷 / AMR 50 / 榴弹）在 **hook Worker** 里，但有运行时开关 `weapon_ban`（面板「功能开关」区，`0` = 关）；
 > **业力判定没有运行时开关** —— 要停只能改 `config.ts` 发版。
 
@@ -263,7 +264,7 @@ Actions → Fix ban reasons → Run workflow
 ```powershell
 # 1) 关掉所有跟玩家互动多的定时任务（业力判定在 hook 里，关不掉）
 #    → auto_balance=0, region_country=0, region_level=0, region_privacy=0, region_noprofile=0, region_vac=0,
-#      truck_notice=0, meal_notice=0, admin_leave=0, switch_guard=0, reserved_grant=0, warmup_tip=0
+#      truck_notice=0, meal_notice=0, admin_leave=0, switch_guard=0, reserved_grant=0, reserved_draw=0, warmup_tip=0
 # 2) 进服私聊只有编译期开关：config.ts 的 joinMessageEnabled: false → commit + push
 # 3) 禁止武器硬规则：运行时开关 flag `weapon_ban=0`（面板或 D1，立刻生效）；彻底停用改 config.ts mineBanEnabled: false
 ```

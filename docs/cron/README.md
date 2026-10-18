@@ -83,7 +83,8 @@ npx wrangler tail --config wrangler.cron.jsonc     # 实时日志
 | `region_noprofile` | `'0'` | 关闭 Steam 风险：未创建资料页（真封禁） |
 | `region_vac` | `'1'` | **打开** Steam 风险：VAC + 游戏封禁 合计 ≥3 踢出（默认关） |
 | `cash_track` | `'0'` | 关闭「对局赚钱统计」采样（默认开；关掉后 `/cash` 不再有新数据，已有数据保留） |
-| `reserved_grant` | `'0'` | 关闭暖服免排卡赠送/抽奖 |
+| `reserved_grant` | `'0'` | 关闭**暖服免排卡赠送**（只管发卡；抽奖看下一行） |
+| `reserved_draw` | `'0'` | 关闭**暖服每日抽奖**（只管抽奖；发卡看上一行） |
 | `warmup_tip` | `'0'` | 关闭暖服提示悄悄话 |
 | `truck_notice` | `'0'` | 关闭卡车规则定时播报 |
 | `meal_notice` | `'0'` | 关闭饭点提醒 |

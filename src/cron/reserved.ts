@@ -43,6 +43,10 @@ const PREV_COUNT_KEY = "reserved_prev_count";
 const DRAW_DAY_KEY = "reserved_draw_day";
 /** 今天是否已发过暖服卡（东八区日期）——每天只发一次，发过就不再看跨越阈值 */
 const GRANT_DAY_KEY = "reserved_grant_day";
+/** 运行时开关：**免排卡赠送**（`'0'` 关，默认开）——与抽奖各自独立 */
+const GRANT_FLAG = "reserved_grant";
+/** 运行时开关：**每日抽奖**（`'0'` 关，默认开）——与赠送各自独立 */
+const DRAW_FLAG = "reserved_draw";
 /** `flags` 里存「当前有效预留位 steamId 列表」的 key（cron 每分钟刷新，供各 Worker 判定豁免用） */
 const RESERVED_VALID_KEY = "reserved_valid";
 
@@ -176,10 +180,14 @@ export async function refreshReservedValid(env: Env): Promise<void> {
 /**
  * 每分钟调用（cron）：人数跨越阈值（上一轮 < N，这一轮 >= N）时，
  * 给当前在线所有玩家叠加免排卡 + 全服公告 + 每天抽 1 人送周卡。与满人无关。
+ *
+ * **发卡与抽奖是两把独立开关**（`reserved_grant` / `reserved_draw`，都默认开）：
+ * 可以只发卡不抽奖、只抽奖不发卡；两者都关就整个跳过（只维护人数游标）。
  */
 export async function dailyReservedSlots(env: Env, list: PlayerInfo[]): Promise<void> {
-  if (!CONFIG.reservedGrantEnabled) return;
-  if ((await db.getFlag(env.DB, "reserved_grant")) === "0") return;
+  if (!CONFIG.reservedGrantEnabled) return; // 编译期总开关（管发卡 + 抽奖两件）
+  const grantOn = (await db.getFlag(env.DB, GRANT_FLAG)) !== "0";
+  const drawOn = (await db.getFlag(env.DB, DRAW_FLAG)) !== "0";
 
   const now = Date.now();
   const today = todayCst(now);
@@ -196,21 +204,20 @@ export async function dailyReservedSlots(env: Env, list: PlayerInfo[]): Promise<
   // 若只判下限就会在满人时误发卡。
   const crossed = prev !== null && Number.isFinite(prev) && prev < limit && cur >= limit && cur < max;
 
-  // 每天只发一次（北京时间）：今天已经发过暖服卡 → 直接返回，即使再次跨越阈值也不发
-  const alreadyToday = (await db.getFlag(env.DB, GRANT_DAY_KEY)) === today;
+  // 发卡：每天只发一次（北京时间）—— 今天已经发过就跳过发卡（抽奖仍按自己的标记判断）
+  const grantedToday = (await db.getFlag(env.DB, GRANT_DAY_KEY)) === today;
 
   // 今天已发卡名单 + 今天是否已抽奖
   const done = await loadDone(env, today);
   // 发卡对象：当前在线且今天没拿过的人，取**前 limit 人**（暖服只奖励最早到的那批）
-  const targets = list.filter((p) => p.steamId && !done.has(p.steamId)).slice(0, limit);
-  const needDraw = (await db.getFlag(env.DB, DRAW_DAY_KEY)) !== today;
+  const targets =
+    grantOn && !grantedToday ? list.filter((p) => p.steamId && !done.has(p.steamId)).slice(0, limit) : [];
+  const needDraw = drawOn && (await db.getFlag(env.DB, DRAW_DAY_KEY)) !== today;
 
-  if (!inGrantWindow(now) || !crossed || alreadyToday) {
+  // 触发条件（暖服时段 + 人数从冷爬到暖）对**发卡和抽奖是同一个**；
+  // 但「今天还要不要干」各自判断 —— 只关发卡时，抽奖照常走这个触发。
+  if (!inGrantWindow(now) || !crossed || (targets.length === 0 && !needDraw)) {
     // 不触发也要把本轮人数写回（下一轮比较用）；时段外同样更新，避免跨时段误判
-    await db.setFlag(env.DB, PREV_COUNT_KEY, String(cur));
-    return;
-  }
-  if (targets.length === 0 && !needDraw) {
     await db.setFlag(env.DB, PREV_COUNT_KEY, String(cur));
     return;
   }
@@ -221,8 +228,10 @@ export async function dailyReservedSlots(env: Env, list: PlayerInfo[]): Promise<
   // 抢到才干活；干活失败就把人数改回旧值，下一轮条件仍满足时自动重试。
   const locked = await db.claimOrInit(env.DB, PREV_COUNT_KEY, prevRaw, String(cur));
   if (!locked) return; // 另一轮正在发
-  // 并发兜底：抢到锁后再确认今天没发过（另一轮可能刚发完）
-  if ((await db.getFlag(env.DB, GRANT_DAY_KEY)) === today) return;
+  // 并发兜底：抢到锁后再确认一次今天的状态（另一轮可能刚发完卡 / 刚抽完奖）
+  const grantedNow = (await db.getFlag(env.DB, GRANT_DAY_KEY)) === today;
+  const doGrant = targets.length > 0 && !grantedNow; // 卡被别人抢发了就只做抽奖
+  if (!doGrant && !needDraw) return;
   const undoLock = async () => {
     if (prev !== null && Number.isFinite(prev)) await db.setFlag(env.DB, PREV_COUNT_KEY, String(prev));
   };
@@ -232,7 +241,7 @@ export async function dailyReservedSlots(env: Env, list: PlayerInfo[]): Promise<
   const grantedNames: string[] = [];
   let skippedPermanent = 0;
 
-  if (targets.length > 0) {
+  if (doGrant) {
     const rr = await reservedSlots(env);
     if (!rr.ok) {
       // 整轮失败：把人数改回旧值，下一轮（人数条件仍满足时）自动重试
@@ -294,8 +303,9 @@ export async function dailyReservedSlots(env: Env, list: PlayerInfo[]): Promise<
     }
   }
 
-  // 标记今天已发（每天一次）：之后即使再次跨越阈值也不再发
-  await db.setFlag(env.DB, GRANT_DAY_KEY, today);
+  // 标记今天已发卡（每天一次）：**只有真走了发卡流程才标记** —— 只抽奖的那天不写，
+  // 免得分不清「今天发过卡」和「今天只抽了奖」（临时关掉发卡再打开时尤其明显）
+  if (doGrant) await db.setFlag(env.DB, GRANT_DAY_KEY, today);
 
   // PREV_COUNT_KEY 已经在开头发卡前抢锁写掉了，这里不用再写。
   console.log(

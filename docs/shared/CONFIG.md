@@ -193,7 +193,7 @@
 
 | 配置项 | 当前值 | 含义 | 运行时开关 |
 | --- | --- | --- | --- |
-| `reservedGrantEnabled` | `true` | 总开关 | `reserved_grant='0'` |
+| `reservedGrantEnabled` | `true` | 总开关（同时管**发卡 + 抽奖**） | `reserved_grant='0'`（只关发卡）/ `reserved_draw='0'`（只关抽奖） |
 | `reservedGrantPlayerLimit` | `20` | 触发阈值下限：**上一轮**人数 < 该值 且 **这一轮** ≥ 该值（服务器从冷到暖满「跨越阈值」那一刻） | — |
 | `reservedGrantPlayerMax` | `30` | 触发阈值上限：这一轮人数必须 < 该值。挡「换图抖动」（掉线再瞬间回满时误发卡） | — |
 | `reservedGrantWindowStartHour` / `EndHour` | `10` / `23` | 暖服时段（**北京时间**）`[10, 23)`，即 10:00 ~ 22:59:59，**23:00 整点停** | — |
