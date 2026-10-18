@@ -1197,3 +1197,53 @@ export async function claimFeedCursor(d1: D1Database, type: string, expected: nu
   return await claimOrInit(d1, key, expRaw, String(next));
 }
 
+// ---------- 预留位自动调整的观测历史（`reserved_auto_log`） ----------
+
+export interface ReservedAutoLogRow {
+  online: number;
+  reserved: number;
+  used: number;
+  idle: number;
+  want: number;
+  delta: number;
+  reason: string;
+}
+
+/**
+ * 写一行观测（**同一分钟重跑幂等**：主键是截到整分的 UTC ISO）。
+ * 表很小（每分钟一行），失败不阻断主流程。
+ */
+export async function insertReservedAutoLog(d1: D1Database, row: ReservedAutoLogRow): Promise<void> {
+  const minute = `${nowIso().slice(0, 16)}:00.000Z`;
+  try {
+    await d1
+      .prepare(
+        `INSERT INTO reserved_auto_log (minute, online, reserved, used, idle, want, delta, reason)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(minute) DO UPDATE SET
+           online = excluded.online, reserved = excluded.reserved, used = excluded.used,
+           idle = excluded.idle, want = excluded.want, delta = excluded.delta, reason = excluded.reason`
+      )
+      .bind(minute, row.online, row.reserved, row.used, row.idle, row.want, row.delta, row.reason)
+      .run();
+  } catch {
+    // 观测表写失败不影响调整本身
+  }
+}
+
+/** 最近 N 行（新的在前），面板展示用 */
+export async function recentReservedAutoLog(d1: D1Database, limit = 12): Promise<unknown[]> {
+  const r = await d1
+    .prepare(`SELECT minute, online, reserved, used, idle, want, delta, reason FROM reserved_auto_log ORDER BY minute DESC LIMIT ?`)
+    .bind(Math.max(1, Math.min(200, Math.floor(limit))))
+    .all();
+  return r.results ?? [];
+}
+
+/** 清理老观测行（默认留 30 天）。⚠️ 两边都要过 datetime()（minute 是带 T 的 ISO 串） */
+export async function pruneReservedAutoLog(d1: D1Database, days = 30): Promise<void> {
+  await d1
+    .prepare(`DELETE FROM reserved_auto_log WHERE datetime(minute) < datetime('now', '-${Math.max(1, Math.floor(days))} days')`)
+    .run();
+}
+

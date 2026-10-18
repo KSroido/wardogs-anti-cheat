@@ -405,6 +405,10 @@ export const CONFIG = {
   reservedAutoMinSlots: 12,
   /** 面板留空时预留位数量的**上限**（不会调到比它更高） */
   reservedAutoMaxSlots: 25,
+  /** 面板留空时的「目标空闲预留位数」W*：平时维持这么多个空着的预留位（持卡的人随时进得来） */
+  reservedAutoIdleTarget: 2,
+  /** 面板留空时「人够/太多（A >= Y）额外允许多空几个」：W 的目标临时变成 W* + 这个数 */
+  reservedAutoIdleExtra: 3,
   /** 读不到 `maxPlayers` 时的服务器上限兜底（正常情况以 NW 设置里的值为准） */
   reservedAutoServerCapFallback: 100,
 

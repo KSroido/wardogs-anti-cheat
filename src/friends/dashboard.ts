@@ -49,7 +49,9 @@ export const NUM_META: { key: string; label: string; suffix: string; fallback: s
   { key: "reserved_auto_minutes", label: "每", suffix: "分钟检测一次", fallback: String(CONFIG.reservedAutoIntervalMinutes) },
   { key: "reserved_auto_target", label: "期望调整到", suffix: "人", fallback: String(CONFIG.reservedAutoTargetPlayers) },
   { key: "reserved_auto_min", label: "预留位下限", suffix: "（不会调到更低）", fallback: String(CONFIG.reservedAutoMinSlots) },
-  { key: "reserved_auto_max", label: "预留位上限", suffix: "（不会调到更高）", fallback: String(CONFIG.reservedAutoMaxSlots) }
+  { key: "reserved_auto_max", label: "预留位上限", suffix: "（不会调到更高）", fallback: String(CONFIG.reservedAutoMaxSlots) },
+  { key: "reserved_auto_wtarget", label: "目标空闲预留位", suffix: "（平时留几个空着）", fallback: String(CONFIG.reservedAutoIdleTarget) },
+  { key: "reserved_auto_wextra", label: "人太多时额外多留", suffix: "（A≥Y 时目标 = 上个值 + 这个）", fallback: String(CONFIG.reservedAutoIdleExtra) }
 ];
 
 /**
@@ -76,8 +78,7 @@ export const SWITCH_FLAGS: { key: string; label: string; defaultOff?: boolean }[
   { key: "auto_balance", label: "自动平衡" },
   { key: "reserved_grant", label: "暖服免排卡赠送（每天一次，给最早到的 20 人）" },
   { key: "reserved_draw", label: "暖服抽奖（每天一次，随机 1 人）" },
-  { key: "reserved_auto", label: "预留位数量自动调整（人够/太多 → +1；人少且预留位挡着人 → −1；每轮只动 1 个）", defaultOff: true },
-  { key: "reserved_auto_decay", label: "预留位「空闲回落」（没人被预留位挡住时，每轮 −1 把它收回，防半夜虚高；关掉 = 人少但不是预留位的问题就完全不动）" },
+  { key: "reserved_auto", label: "预留位数量自动调整（把「空着的预留位」调到目标值：空太多就 −1、快用满就 +1，每轮只动 1 个）", defaultOff: true },
   { key: "tick_auto", label: "对局计分间隔（Tick）自动切换（按「对局计分间隔」板块的时段表改 NW 的 scorePeriod）" },
   { key: "warmup_tip", label: "暖服提示悄悄话" },
   { key: "truck_notice", label: "卡车规则定时播报" },
@@ -125,7 +126,10 @@ const STYLE = [
   ".listblock:last-child{margin-bottom:0}",
   ".listblock h2{font-size:14px;margin:0 0 3px}",
   ".msg{position:fixed;top:14px;right:14px;z-index:10;background:#161a21;border:1px solid #2a2f3a;border-radius:8px;padding:8px 12px;font-size:13px;opacity:0;pointer-events:none;transition:.3s}",
-  ".msg.show{opacity:1}"
+  ".msg.show{opacity:1}",
+  ".ralog{width:100%;border-collapse:collapse;font-size:12px;margin-top:10px}",
+  ".ralog th,.ralog td{border-bottom:1px solid #23272f;padding:3px 6px;text-align:left;color:#cbd5e1;white-space:nowrap}",
+  ".ralog th{color:#9aa4b2;font-weight:500}"
 ].join("");
 
 export function dashboardPage(token: string): Response {
@@ -235,7 +239,7 @@ function toggleSwitch(el){
 }
 api("", {method:"GET"}).then(function(st){
   if(!st||!st.lists){document.getElementById("switches").textContent="加载失败（检查 token）";document.getElementById("lists").textContent="";document.getElementById("reserved").textContent="";document.getElementById("tx-${BANNED_WEAPONS_KEY}").textContent="";return;}
-  renderSwitches(st.switches); renderLists(st.lists); renderTexts(st.texts||{}); renderNums(st.nums||{}); renderTick(st.nums||{}); renderReserved(st.reservedValid||[]); renderBannedWeapons(st.lists["${BANNED_WEAPONS_KEY}"]||[]); renderAutoLast(st.reservedAutoLast);
+  renderSwitches(st.switches); renderLists(st.lists); renderTexts(st.texts||{}); renderNums(st.nums||{}); renderTick(st.nums||{}); renderReserved(st.reservedValid||[]); renderBannedWeapons(st.lists["${BANNED_WEAPONS_KEY}"]||[]); renderAutoLast(st.reservedAutoLast); renderRalog(st.reservedAutoLog||[]);
 });
 // 快照里的 at 存的是 UTC ISO 串（\`...Z\`）；面板一律显示**北京时间（UTC+8）**。
 // 存储不动（UTC 是唯一无歧义的），只在渲染时换算。
@@ -253,7 +257,7 @@ function renderAutoLast(raw){
   var o=null; try{ o=raw?JSON.parse(raw):null; }catch(e){ o=null; }
   if(!o){ el.innerHTML='<p class="hint">还没有调整记录（开关打开后，第一次到达检测间隔才会有）。</p>'; return; }
   if(o.blocked){
-    el.innerHTML='<p class="hint">上次<b>没调</b>（'+esc(o.blocked)+'）：<b>'+esc(bj(o.at))+'</b>（北京时间）　在线 <b>'+o.online+'</b> 人　预留 <b>'+o.from+'</b> 人'+(o.reason?'　·　'+esc(o.reason):'')+'</p>';
+    el.innerHTML='<p class="hint">上次<b>没调</b>（'+esc(o.blocked)+'）：<b>'+esc(bj(o.at))+'</b>（北京时间）　在线 <b>'+o.online+'</b> 人　预留 <b>'+o.from+'</b> 人'+(o.used!==undefined?'　在用 <b>'+o.used+'</b>　空着 <b>'+o.idle+'</b>（目标 '+o.want+'）':'')+(o.reason?'　·　'+esc(o.reason):'')+'</p>';
     return;
   }
   if(o.corrected){
@@ -262,7 +266,18 @@ function renderAutoLast(raw){
     return;
   }
   el.innerHTML='<p class="hint">上次调整：<b>'+esc(bj(o.at))+'</b>（北京时间）　在线 <b>'+o.online+'</b> 人　预留位上限 <b>'+o.from+'</b> → <b>'+o.to+'</b>'+
-    '（'+((o.delta>0)?"+":"")+o.delta+'，目标 '+o.target+'，服务器上限 '+o.maxPlayers+'）'+(o.reason?'　·　'+esc(o.reason):'')+'</p>';
+    '（'+((o.delta>0)?"+":"")+o.delta+'）'+(o.used!==undefined?'　在用 <b>'+o.used+'</b>　空着 <b>'+o.idle+'</b>（目标 '+o.want+'）':'')+(o.reason?'　·　'+esc(o.reason):'')+'</p>';
+}
+// 最近几次观测（每分钟一条）：时间 / 在线 A / 预留 R / 在用 U / 空着 W / 目标 / 动作 / 原因
+function renderRalog(rows){
+  var el=document.getElementById("ralog"); if(!el) return;
+  if(!rows||!rows.length){ el.innerHTML='<p class="hint">还没有观测记录。</p>'; return; }
+  var h='<table class="ralog"><tr><th>时间（北京）</th><th>在线 A</th><th>预留 R</th><th>在用 U</th><th>空着 W</th><th>目标</th><th>动作</th><th>原因</th></tr>';
+  rows.forEach(function(r){
+    var act=r.delta>0?'+1':(r.delta<0?'−1':'不动');
+    h+='<tr><td>'+esc(bj(r.minute))+'</td><td>'+r.online+'</td><td>'+r.reserved+'</td><td>'+r.used+'</td><td>'+r.idle+'</td><td>'+r.want+'</td><td>'+act+'</td><td>'+esc(r.reason||'')+'</td></tr>';
+  });
+  el.innerHTML=h+'<p class="hint">最近 '+rows.length+' 次评估（每次评估一条，保留 30 天）。</p>';
 }
 // 手动刷新「上次调整」这一行：只重取快照，**不动**你正在编辑的输入框（免得覆盖未保存的内容）
 function refreshAutoLast(){
@@ -271,6 +286,7 @@ function refreshAutoLast(){
   api("", {method:"GET"}).then(function(st){
     if(!st){ if(el) el.innerHTML='<p class="hint">刷新失败（检查 token / 网络）</p>'; flash("刷新失败"); return; }
     renderAutoLast(st.reservedAutoLast);
+    renderRalog(st.reservedAutoLog||[]);
     flash("已刷新");
   });
 }
@@ -294,10 +310,13 @@ function renderReserved(ids){
 <section><h2>白名单 / 名单</h2><p class="hint">🎁 <b>赞助商</b>（VIP / 赞助商两个名单）和<b>当前有有效预留位</b>的人<b>默认豁免所有检测</b>（业力 / VAC / Steam 风险 / 换边），不用往下面重复加。</p><div id="lists">加载中…</div></section>
 <section><h2>文案（可随时改，留空 = 用代码里的默认值）</h2><div id="texts">加载中…</div></section>
 <section><h2>预留位数量自动调整</h2>
-<p class="hint">每 X 分钟看一次（<b>A</b>=在线　<b>R</b>=当前预留位　<b>Y</b>=下面「期望调整到」的人数　<b>C</b>=服务器上限）：<br>
-<b>人够/太多</b>（A ≥ Y）→ 预留位 <b>+1</b>（收紧）；<b>人少且预留位在挡人</b>（A + R ≥ C，普通玩家的位置已占满）→ <b>−1</b>（放开）；<b>人少但还有空位</b>（A + R &lt; C，跟预留位无关）→ 默认也 <b>−1</b> 慢慢收回（「空闲回落」开关关掉就完全不动）。每轮只动 1 个；算出来 <b>超出下限/上限就整体不动</b>（不夹到边界）。开关在下面「功能开关」里。</p>
+<p class="hint">调的是 <b>W = 空着的预留位</b>（<code>W = 当前预留位 R − 在线且持卡的 U</code>）。每 X 分钟看一次，<b>每轮只动 1 个</b>：<br>
+<b>W &gt; 目标</b> → 预留位 <b>−1</b>（空着的太多，收回给普通玩家）；<b>W &lt; 目标</b> → <b>+1</b>（快用满了，多留点）；相等不动。<br>
+<b>人够/太多</b>（A ≥ Y）时目标临时变成「目标 + 额外」，也就是多留几个压一压普通玩家，<b>涨到那儿就停</b>。<br>
+算出来 <b>超出下限/上限就整体不动</b>（不夹到边界）。开关在下面「功能开关」里。</p>
 <div class="nums" id="nums">加载中…</div>
 <div class="row"><div id="auto-last" style="flex:1"></div><button onclick="refreshAutoLast()">刷新</button></div>
+<div id="ralog">加载中…</div>
 </section>
 <section><h2>对局计分间隔（Tick）自动切换</h2>
 <p class="hint">按北京时间自动改 NW 的 <code>scorePeriod</code>（两次计分之间隔多少秒，NW 允许 18~30）。每段从「起点小时」生效到下一段的起点小时（最后一段绕到次日 0 点）。开关在下面「功能开关」里。</p>
@@ -343,9 +362,18 @@ export async function dashboardApi(env: Env, request: Request): Promise<Response
       const v = await db.getSetting(env.DB, n.key);
       nums[n.key] = v && v.trim() ? v : n.fallback;
     }
-    // 预留位自动调整的「上次结果」快照（只读展示）
+    // 预留位自动调整的「上次结果」快照 + 最近几次观测（都只读展示）
     const autoLast = await db.getFlag(env.DB, "reserved_auto_last");
-    return json({ lists, switches, texts, nums, reservedValid: db.getReservedValid(), reservedAutoLast: autoLast ?? "" });
+    const reservedAutoLog = await db.recentReservedAutoLog(env.DB, 12);
+    return json({
+      lists,
+      switches,
+      texts,
+      nums,
+      reservedValid: db.getReservedValid(),
+      reservedAutoLast: autoLast ?? "",
+      reservedAutoLog
+    });
   }
 
   if (request.method === "POST") {

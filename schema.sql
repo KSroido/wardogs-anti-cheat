@@ -208,3 +208,16 @@ CREATE INDEX IF NOT EXISTS idx_cash_snap_player ON cash_snapshots(steam_id, minu
 -- 按 minute 取时间窗口（「时间段赚钱统计」的 WHERE minute >= ? AND minute <= ?）必须有这个索引，
 -- 否则上面两个联合索引都用不上 → 全表扫描
 CREATE INDEX IF NOT EXISTS idx_cash_snap_minute ON cash_snapshots(minute);
+
+-- 14) 预留位自动调整的每分钟观测（A / U / R / W → 见 migrations/0015_reserved_auto_log.sql）
+CREATE TABLE IF NOT EXISTS reserved_auto_log (
+  minute   TEXT PRIMARY KEY,
+  online   INTEGER NOT NULL DEFAULT 0,
+  reserved INTEGER NOT NULL DEFAULT 0,
+  used     INTEGER NOT NULL DEFAULT 0,
+  idle     INTEGER NOT NULL DEFAULT 0,
+  want     INTEGER NOT NULL DEFAULT 0,
+  delta    INTEGER NOT NULL DEFAULT 0,
+  reason   TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_reserved_auto_log_minute ON reserved_auto_log(minute);
