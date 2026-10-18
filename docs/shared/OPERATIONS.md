@@ -105,7 +105,8 @@ npx wrangler d1 execute wardogs-anticheat --remote --command="SELECT key, value,
 | `reserved_draw` | 人 | `'0'` = 关闭**暖服每日抽奖**（只管抽奖；发卡由 `reserved_grant` 独立控制） | ✅ **开关** |
 | `reserved_auto` | 人 | `'1'` = 打开**预留位数量自动调整**（改 NW 的 `maxReservedSlots`；**默认关**，只有 `'1'` 才开） | ✅ **开关** |
 | `reserved_auto_at` | cron | 上次**成功**调整的时间戳（毫秒），做「每 X 分钟一次」节流 | ❌ 自动维护 |
-| `reserved_auto_last` | cron | 上次调整结果快照 `{at,online,maxPlayers,from,to,target,delta}`（面板「上次调整」只读展示） | 可（删掉=清掉展示） |
+| `reserved_auto_last` | cron | 上次调整快照 `{at,online,maxPlayers,from,to,target,used,idle,want,delta,reason[,blocked|corrected]}`（面板「上次调整」只读展示） | 可（删掉=清掉展示） |
+| `reserved_auto_prune_day` | cron | 观测历史最后一次清理的北京时间日期（每天清一次 30 天前的行） | ❌ 自动维护 |
 | `warmup_tip` | 人 | `'0'` = 关闭暖服提示悄悄话 | ✅ **开关** |
 | `truck_notice` | 人 | `'0'` = 关闭卡车规则定时播报 | ✅ **开关** |
 | `meal_notice` | 人 | `'0'` = 关闭饭点提醒 | ✅ **开关** |
