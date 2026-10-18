@@ -217,8 +217,7 @@ function renderAutoLast(raw){
   var o=null; try{ o=raw?JSON.parse(raw):null; }catch(e){ o=null; }
   if(!o){ el.innerHTML='<p class="hint">还没有调整记录（开关打开后，第一次到达检测间隔才会有）。</p>'; return; }
   if(o.blocked){
-    el.innerHTML='<p class="hint">上次<b>没调</b>（'+esc(o.blocked)+'）：<b>'+esc(bj(o.at))+'</b>（北京时间）　在线 <b>'+o.online+'</b> 人　'+
-      '本来想把预留位上限 <b>'+o.from+'</b> → <b>'+o.to+'</b></p>';
+    el.innerHTML='<p class="hint">上次<b>没调</b>（'+esc(o.blocked)+'）：<b>'+esc(bj(o.at))+'</b>（北京时间）　在线 <b>'+o.online+'</b> 人　预留 <b>'+o.from+'</b> 人</p>';
     return;
   }
   if(o.corrected){
