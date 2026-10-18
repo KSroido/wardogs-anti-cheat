@@ -183,7 +183,7 @@ GitHub Actions 禁用后不再需要 GitHub Secrets（仓库里那些还留着�
 | `CLOUDFLARE_ACCOUNT_ID` | Cloudflare Account ID | 可选（只有一个账号时 wrangler 自己认） |
 | `NIGHTWATCH_USERNAME` / `NIGHTWATCH_PASSWORD` | 同步给 hook / cron / friends / switch 四个 Worker | ✅ |
 | `STEAM_API_KEY` | 同步给 hook / cron / friends（VAC / 区域 / 等级 / 好友列表） | 建议 |
-| `RCON_PASSWORD` | 同步给四个 Worker（Rcon 踢人 / 公告 / 预留位） | ✅ |
+| `RCON_PASSWORD` | 同步给四个 Worker。⚠️ **anticheat 的代码目前不读它**（踢人/封禁/公告/预留位全走 Nightwatch 面板 API，见 `src/shared/rcon.ts` 开头）；留着是为了以后直连游戏服 RCON。真正在用它是 **qqbot** 仓库 | 可选 |
 | `ADMIN_TOKEN` | 同步给 friends Worker（`/friends`、`/dashboard/api` 鉴权） | 可选 |
 | `QQ_APP_ID` / `QQ_APP_SECRET` / `QQ_GROUP_OPENID` | 同步给 qqbot Worker | qqbot 部署时 |
 
