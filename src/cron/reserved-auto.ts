@@ -90,6 +90,31 @@ export async function autoReservedSlots(env: Env, online: number): Promise<void>
     console.log(`[reserved-auto] skip (${reason}): online=${online} reserved=${current} cap=${maxPlayers}`);
   };
 
+  const writeBack = async (next: number, extra: Record<string, unknown>) => {
+    const put = await setGameSettings(env, { ...st, maxReservedSlots: next });
+    if (!put.ok) {
+      await db.logError(env.DB, "reserved-auto", `set maxReservedSlots=${next} failed: ${put.status}`);
+      return false; // 失败不写时间戳 → 下一分钟重试
+    }
+    await db.setFlag(env.DB, LAST_AT_KEY, String(Date.now()));
+    await db.setFlag(
+      env.DB,
+      LAST_RESULT_KEY,
+      JSON.stringify({ at: nowIso(), online, maxPlayers, from: current, to: next, target, ...extra })
+    );
+    return true;
+  };
+
+  // 0) 自愈：当前值已经在 [下限, 上限] 之外（例如老版本夹到 0~128 时被推高过）→ 先拉回最近的边界。
+  //    否则「越界不动」会把它永久卡死（比如停在 47，之后任何 +小增量都 > 35 → 永远不动）。
+  if (current < minSlots || current > maxSlots) {
+    const fixed = Math.min(maxSlots, Math.max(minSlots, current));
+    if (await writeBack(fixed, { corrected: `从 ${current} 拉回区间 [${minSlots}, ${maxSlots}]` })) {
+      console.log(`[reserved-auto] corrected: ${current} -> ${fixed}（拉回 [${minSlots}, ${maxSlots}]）`);
+    }
+    return;
+  }
+
   // 1) 不挤（在线 + 预留位上限 还没到服务器上限）→ 不动
   if (online + current <= maxPlayers) return await quiet("not crowded");
 
@@ -104,27 +129,26 @@ export async function autoReservedSlots(env: Env, online: number): Promise<void>
     await db.setFlag(
       env.DB,
       LAST_RESULT_KEY,
-      JSON.stringify({ at: nowIso(), online, maxPlayers, from: current, to: next, target, delta, blocked: `超出 [${minSlots}, ${maxSlots}]` })
+      JSON.stringify({
+        at: nowIso(),
+        online,
+        maxPlayers,
+        from: current,
+        to: next,
+        target,
+        delta,
+        blocked: `超出 [${minSlots}, ${maxSlots}]`
+      })
     );
     console.log(`[reserved-auto] blocked: ${current} -> ${next} 超出 [${minSlots}, ${maxSlots}]（不动）`);
     return;
   }
 
-  // 写回：**整份设置 + 只改 maxReservedSlots**（别只 PUT 一个字段）
-  const put = await setGameSettings(env, { ...st, maxReservedSlots: next });
-  if (!put.ok) {
-    await db.logError(env.DB, "reserved-auto", `set maxReservedSlots=${next} failed: ${put.status}`);
-    return; // 失败不写时间戳 → 下一分钟重试
+  // 4) 正常写回
+  if (await writeBack(next, { delta })) {
+    console.log(
+      `[reserved-auto] online=${online} reserved ${current} -> ${next} ` +
+        `(delta=${delta > 0 ? "+" : ""}${delta}, target=${target}, cap=${maxPlayers}, range=[${minSlots}, ${maxSlots}])`
+    );
   }
-
-  await db.setFlag(env.DB, LAST_AT_KEY, String(Date.now()));
-  await db.setFlag(
-    env.DB,
-    LAST_RESULT_KEY,
-    JSON.stringify({ at: nowIso(), online, maxPlayers, from: current, to: next, target, delta })
-  );
-  console.log(
-    `[reserved-auto] online=${online} reserved ${current} -> ${next} ` +
-      `(delta=${delta > 0 ? "+" : ""}${delta}, target=${target}, cap=${maxPlayers}, range=[${minSlots}, ${maxSlots}])`
-  );
 }

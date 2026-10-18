@@ -211,6 +211,11 @@ function renderAutoLast(raw){
       '本来想把预留位上限 <b>'+o.from+'</b> → <b>'+o.to+'</b></p>';
     return;
   }
+  if(o.corrected){
+    el.innerHTML='<p class="hint">上次<b>把超界的值拉回区间</b>（'+esc(o.corrected)+'）：<b>'+esc(o.at||"")+'</b>　在线 <b>'+o.online+'</b> 人　'+
+      '预留位上限 <b>'+o.from+'</b> → <b>'+o.to+'</b></p>';
+    return;
+  }
   el.innerHTML='<p class="hint">上次调整：<b>'+esc(o.at||"")+'</b>　在线 <b>'+o.online+'</b> 人　预留位上限 <b>'+o.from+'</b> → <b>'+o.to+'</b>'+
     '（'+((o.delta>0)?"+":"")+o.delta+'，目标 '+o.target+'，服务器上限 '+o.maxPlayers+'）</p>';
 }
