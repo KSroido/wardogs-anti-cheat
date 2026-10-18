@@ -4,16 +4,22 @@
 // 预留位上限 R（`maxReservedSlots`）相当于**给 VIP 留出来的容量**：R 越大，普通玩家可用的位置越少；
 // R 越小，普通玩家越容易挤进来。所以：
 //
-//   每 X 分钟看一次（在线人数 A、预留位上限 R、期望人数 Y =
-//   `settings.reserved_auto_target`，默认 90）：
-//   1) `A <  Y` → **减少** R 1 个（放开容量，让人进得来）
-//      `A >= Y` → **增加** R 1 个（收紧容量，压一压人数）
-//      —— **每轮只动 1 个**，不看差值；
+//   每 X 分钟看一次（在线人数 A、预留位上限 R、期望人数 Y、服务器上限 C = `maxPlayers`）：
+//   1) `A >= Y`               → R **+1**（人够/太多 → 收紧，无脑加，到上限为止）
+//      `A <  Y` 且 `A+R >= C`  → R **-1**（普通玩家的位置被预留位占满 = 就是它挡着人 → 放开）
+//      `A <  Y` 且 `A+R <  C`  → R **-1**（空闲回落：没人用得上的预留位收回来）
+//      —— **每轮只动 1 个**（恒为 1，不算差值）
 //   2) 算出来的新值如果**超出 [下限, 上限]**（默认 12 ~ 25）→ **整体不动**（不是夹到边界！）
 //   3) 当前值已经在区间外 → 先自愈拉回最近的边界。
 //
-// ⚠️ 2026-10-19 简化：原来按 `(Y − A)` 的差值一次调到位，并且有一条 `A + R < Y` 就不动的判断，
-// 现在都去掉 —— 决策只看 **A 与 Y**，步长恒为 **1**。（`maxPlayers` 只剩日志/快照用途。）
+// ⚠️ 「是不是预留位挡着人」的判据是 **A + R >= C**：R 占掉的是普通玩家的容量，
+//    所以只有「普通玩家的位置已经占满」时，人少才可能是预留位造成的。人少但还有空位
+//    （半夜没人上）就不是预留位的问题 —— 那种情况**不因为人少去减**，只把**没人用得上的**
+//    预留位慢慢收回（空闲回落，flag `reserved_auto_decay` 可关），
+//    避免傍晚涨上去之后整夜挂着一堆没意义的预留位。
+//
+// 历史：先是 `A + R <= C 就不动` 的差值算法（按 `Y−A` 一次调到位），后来简化成「只看 A 与 Y、每轮 ±1」，
+// 现在是这一版：**分清人少是不是预留位的锅** + 空闲回落。
 //
 // X / Y / 下限 / 上限 都存 D1 `settings`（面板「文案」区可改，见 dashboard 的 TEXT_META），
 // 留空用 `config.ts` 默认值。运行时开关：D1 flag `reserved_auto`（**默认关**，只有显式 `'1'` 才开）。
@@ -71,6 +77,9 @@ export async function autoReservedSlots(env: Env, online: number): Promise<void>
     Math.min(NW_MAX_SLOTS, await numSetting(env, "reserved_auto_max", CONFIG.reservedAutoMaxSlots, NW_MIN_SLOTS, NW_MAX_SLOTS))
   );
 
+  /** 空闲回落开关（D1 flag，默认开）：预留位**没在挡人**时，每轮 -1 把它收回来 */
+  const decayOn = (await db.getFlag(env.DB, "reserved_auto_decay")) !== "0";
+
   const lastAtRaw = await db.getFlag(env.DB, LAST_AT_KEY);
   const lastAt = Number(lastAtRaw || "0");
   if (Number.isFinite(lastAt) && lastAt > 0 && Date.now() - lastAt < intervalMinutes * 60_000) return;
@@ -113,10 +122,35 @@ export async function autoReservedSlots(env: Env, online: number): Promise<void>
     return;
   }
 
-  // 1) 只看在线人数与期望人数的关系，**每轮只动 1 个**：
-  //    A <  Y → 预留位 -1（放开容量，让人进得来）
-  //    A >= Y → 预留位 +1（收紧容量，压一压人数）
-  const delta = online < target ? -1 : 1;
+  // 1) 分三种情况决定这一轮往哪边挪 **1 个**（每轮只动 1 个）：
+  //    ① 人够 / 太多（A >= Y）           → 收紧：R + 1（无脑加，到上限为止）
+  //    ② 人少，且**预留位确实在挡人**      → 放开：R - 1
+  //       判据：`A + R >= C`（C = 服务器上限）—— 普通玩家可用的位置已经占满，
+  //       再多的人进不来就是因为预留位占着 → 这才是「预留位的锅」。
+  //    ③ 人少，但**预留位没在挡人**（还有空位）→ 人少跟预留位无关：
+  //       - 默认（空闲回落开着）→ 还是 R - 1，把没人用得上的预留位慢慢收回
+  //         （不然傍晚涨上去，整夜挂着一堆预留位 —— 半夜那些预留位没意义）；
+  //       - 回落关掉 → 什么都不做（严格按「不是预留位的问题就不变」）。
+  const crowded = online + current >= maxPlayers;
+  let delta: number;
+  let reason: string;
+  if (online >= target) {
+    delta = 1;
+    reason = `人够/太多（A ${online} >= Y ${target}）→ 收紧`;
+  } else if (crowded) {
+    delta = -1;
+    reason = `人少且预留位在挡人（A+R ${online + current} >= C ${maxPlayers}）→ 放开`;
+  } else if (decayOn) {
+    delta = -1;
+    reason = `人少且没挡人（A+R ${online + current} < C ${maxPlayers}）→ 空闲回落`;
+  } else {
+    await db.setFlag(env.DB, LAST_AT_KEY, String(Date.now())); // 记时间戳，免得每分钟重复查设置
+    console.log(
+      `[reserved-auto] idle: online=${online} reserved=${current} sum=${online + current} ` +
+        `cap=${maxPlayers} target=${target}（没挡人 + 回落已关 → 不动）`
+    );
+    return;
+  }
 
   // 3) 越界就整体不动（不夹到边界），并把原因写到面板上
   const next = current + delta;
@@ -133,18 +167,19 @@ export async function autoReservedSlots(env: Env, online: number): Promise<void>
         to: next,
         target,
         delta,
+        reason,
         blocked: `超出 [${minSlots}, ${maxSlots}]`
       })
     );
-    console.log(`[reserved-auto] blocked: ${current} -> ${next} 超出 [${minSlots}, ${maxSlots}]（不动）`);
+    console.log(`[reserved-auto] blocked: ${current} -> ${next} 超出 [${minSlots}, ${maxSlots}]（不动）｜${reason}`);
     return;
   }
 
   // 4) 正常写回
-  if (await writeBack(next, { delta })) {
+  if (await writeBack(next, { delta, reason })) {
     console.log(
       `[reserved-auto] online=${online} reserved ${current} -> ${next} ` +
-        `(delta=${delta > 0 ? "+" : ""}${delta}, target=${target}, cap=${maxPlayers}, range=[${minSlots}, ${maxSlots}])`
+        `(delta=${delta > 0 ? "+" : ""}${delta}, target=${target}, cap=${maxPlayers}, range=[${minSlots}, ${maxSlots}])｜${reason}`
     );
   }
 }
