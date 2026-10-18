@@ -376,8 +376,8 @@ export const CONFIG = {
   reservedDrawExclude: ["76561198322901040"],
 
   // ---------- 预留位数量自动调整（maxReservedSlots）----------
-  // 逻辑见 src/cron/reserved-auto.ts：每 X 分钟看一次「在线人数 A / 预留位上限 R / 服务器上限 C」，
-  // A + R <= C 不动；否则 A<Y 就把 R 减 (Y-A)、A>=Y 就把 R 加 (A-Y)。
+  // 逻辑见 src/cron/reserved-auto.ts：每 X 分钟看一次「在线人数 A / 预留位上限 R / 期望人数 Y」，
+  // A + R < Y 不动（**等于 Y 也要调**）；否则 A<Y 就把 R 减 (Y-A)、A>=Y 就把 R 加 (A-Y)。
   // 运行时开关：D1 flag `reserved_auto`（**默认关**，只有 '1' 才开）；X / Y 存 D1 settings，面板「文案」区可改。
 
   /** 编译期总开关（关掉则整段逻辑不跑） */
