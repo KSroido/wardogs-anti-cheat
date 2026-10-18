@@ -29,10 +29,10 @@ const NW_MAX_SECONDS = 30;
 
 type Segment = { hour: number; seconds: number };
 
-/** 读面板上的一个数字（非法/留空 → 兜底），再夹到 [min, max] */
+/** 读面板上的一个数字（**留空/非法** → 兜底，`0` 是合法值），再夹到 [min, max] */
 async function numSetting(env: Env, key: string, fallback: number, min: number, max: number): Promise<number> {
-  const raw = (await db.getSetting(env.DB, key)) ?? "";
-  const n = Number(String(raw).trim());
+  const raw = ((await db.getSetting(env.DB, key)) ?? "").trim();
+  const n = raw === "" ? NaN : Number(raw); // ⚠️ 空串不能当 0（会被夹到下限，2026-10-19 踩过）
   const v = Number.isFinite(n) ? n : fallback;
   return Math.min(max, Math.max(min, Math.floor(v)));
 }
