@@ -1249,6 +1249,47 @@ export async function countReservedAutoLog(d1: D1Database): Promise<number> {
   return Number(row?.n ?? 0);
 }
 
+export interface ReservedAutoStatCell {
+  weekday: number; // 1=周一 … 5=周五（**北京时间**）
+  hour: number; // 0..23（北京时间）
+  avgR: number; // 该「星期×小时」的平均预留位 R
+  avgA: number; // 平均在线人数
+  maxA: number; // 峰值在线人数
+  samples: number; // 样本数（每轮观测一条）
+}
+
+/**
+ * 按时段聚合观测表 → 「星期 × 小时」的平均值（面板热力图用，抄 NW insights 的 population 口径）。
+ *
+ * ⚠️ `minute` 是 UTC ISO 串，**先 `datetime(minute,'+8 hours')` 换成北京时间**再取星期/小时；
+ * `%w` = 0(周日)…6(周六)，所以周一到周五是 1…5。时间范围两端都过 `datetime()`。
+ */
+export async function reservedAutoStatsByHour(d1: D1Database, days = 7): Promise<ReservedAutoStatCell[]> {
+  const d = Math.max(1, Math.min(90, Math.floor(days)));
+  const r = await d1
+    .prepare(
+      `SELECT CAST(strftime('%w', datetime(minute, '+8 hours')) AS INTEGER) AS wd,
+              CAST(strftime('%H', datetime(minute, '+8 hours')) AS INTEGER) AS hr,
+              AVG(reserved) AS avg_r,
+              AVG(online)   AS avg_a,
+              MAX(online)   AS max_a,
+              COUNT(*)      AS samples
+       FROM reserved_auto_log
+       WHERE datetime(minute) >= datetime('now', '-${d} days')
+       GROUP BY wd, hr
+       ORDER BY wd, hr`
+    )
+    .all<{ wd: number; hr: number; avg_r: number; avg_a: number; max_a: number; samples: number }>();
+  return (r.results ?? []).map((x) => ({
+    weekday: Number(x.wd),
+    hour: Number(x.hr),
+    avgR: Number(x.avg_r) || 0,
+    avgA: Number(x.avg_a) || 0,
+    maxA: Number(x.max_a) || 0,
+    samples: Number(x.samples) || 0
+  }));
+}
+
 /** 清理老观测行（默认留 30 天）。⚠️ 两边都要过 datetime()（minute 是带 T 的 ISO 串） */
 export async function pruneReservedAutoLog(d1: D1Database, days = 30): Promise<void> {
   await d1

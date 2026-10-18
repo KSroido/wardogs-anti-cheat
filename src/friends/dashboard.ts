@@ -143,7 +143,9 @@ const STYLE = [
   ".ralog th{color:#9aa4b2;font-weight:500}",
   ".rpage{margin-top:8px;font-size:12px;color:#9aa4b2}",
   ".pg{padding:3px 10px;font-size:12px;border-radius:6px}",
-  ".pg:disabled{opacity:.4;cursor:default}"
+  ".pg:disabled{opacity:.4;cursor:default}",
+  ".statsbar{margin-top:14px;font-size:12px;color:#9aa4b2;display:flex;align-items:center;gap:6px;flex-wrap:wrap}",
+  "#stat-canvas{display:block;margin-top:6px}"
 ].join("");
 
 export function dashboardPage(token: string): Response {
@@ -272,7 +274,7 @@ function toggleSwitch(el){
 }
 api("", {method:"GET"}).then(function(st){
   if(!st||!st.lists){document.getElementById("switches").textContent="加载失败（检查 token）";document.getElementById("lists").textContent="";document.getElementById("reserved").textContent="";document.getElementById("tx-${BANNED_WEAPONS_KEY}").textContent="";return;}
-  renderSwitches(st.switches); renderLists(st.lists); renderTexts(st.texts||{}); renderNums(st.nums||{}); renderTick(st.nums||{}); renderNight(st.nums||{}); renderReserved(st.reservedValid||[]); renderBannedWeapons(st.lists["${BANNED_WEAPONS_KEY}"]||[]); renderAutoLast(st.reservedAutoLast); renderRalog(st.reservedAutoLog||[], st.reservedAutoLogPage, st.reservedAutoLogTotal, st.reservedAutoLogPerPage);
+  renderSwitches(st.switches); renderLists(st.lists); renderTexts(st.texts||{}); renderNums(st.nums||{}); renderTick(st.nums||{}); renderNight(st.nums||{}); renderReserved(st.reservedValid||[]); renderBannedWeapons(st.lists["${BANNED_WEAPONS_KEY}"]||[]); renderAutoLast(st.reservedAutoLast); renderRalog(st.reservedAutoLog||[], st.reservedAutoLogPage, st.reservedAutoLogTotal, st.reservedAutoLogPerPage); renderStats((st.reservedAutoStats||{}).cells||[], (st.reservedAutoStats||{}).days);
 });
 // 快照里的 at 存的是 UTC ISO 串（\`...Z\`）；面板一律显示**北京时间（UTC+8）**。
 // 存储不动（UTC 是唯一无歧义的），只在渲染时换算。
@@ -331,6 +333,84 @@ function gotoRalogPage(n){
       renderRalog(st.reservedAutoLog||[], st.reservedAutoLogPage, st.reservedAutoLogTotal, st.reservedAutoLogPerPage);
     });
 }
+// ---- 「星期 × 小时」分布热力图（抄 NW insights 的 "When the servers are busy"，值 = 平均预留位 R）----
+var STATS_DAYS = 7;
+var statsCells = [];
+var WD_NAMES = {1:"周一",2:"周二",3:"周三",4:"周四",5:"周五",6:"周六",0:"周日"};
+function renderStats(cells, days){
+  var el=document.getElementById("stats"); if(!el) return;
+  statsCells = cells||[]; if(days) STATS_DAYS = days;
+  el.innerHTML='<div class="statsbar">最近 <input class="num" id="stat-days" value="'+STATS_DAYS+'" inputmode="numeric" style="width:52px"> 天'+
+    '　<button onclick="reloadStats()">刷新</button>'+
+    '　<span class="numsuffix" id="stat-tip">鼠标移到格子上看详情</span></div>'+
+    '<canvas id="stat-canvas" style="width:100%;height:220px"></canvas>'+
+    '<div class="hint" id="stat-legend"></div>';
+  var cv=document.getElementById("stat-canvas");
+  if(cv) cv.addEventListener("mousemove", statsHover);
+  drawStats();
+}
+function reloadStats(){
+  var d=document.getElementById("stat-days");
+  var n=Math.max(1,Math.min(90,parseInt((d&&d.value)||"7",10)||7));
+  fetch("/dashboard/api?token="+encodeURIComponent(TOKEN)+"&statsDays="+n)
+    .then(function(r){return r.json();})
+    .then(function(st){
+      if(!st||!st.reservedAutoStats) return;
+      renderStats(st.reservedAutoStats.cells||[], st.reservedAutoStats.days);
+    });
+}
+function statsColor(v,min,max){
+  if(!isFinite(v)) return "#171b22";
+  var t=max>min?(v-min)/(max-min):0.5;
+  return "rgb("+Math.round(38+t*205)+","+Math.round(86+t*80)+","+Math.round(170-t*150)+")";
+}
+function drawStats(){
+  var cv=document.getElementById("stat-canvas"); var lg=document.getElementById("stat-legend"); if(!cv) return;
+  var rows=[1,2,3,4,5], padL=46, padT=16, padR=10, padB=22, H=220;
+  var map={}, max=-1e9, min=1e9, n=0;
+  statsCells.forEach(function(c){
+    if(!c.samples) return;
+    map[c.weekday+"_"+c.hour]={avgR:Number(c.avgR),avgA:Number(c.avgA),maxA:Number(c.maxA),samples:Number(c.samples)};
+    if(Number(c.avgR)>max) max=Number(c.avgR);
+    if(Number(c.avgR)<min) min=Number(c.avgR);
+    n+=Number(c.samples);
+  });
+  if(!n){
+    cv.style.display="none";
+    if(lg) lg.textContent="还没有样本 —— 观测表刚开始记，攒几天就有图了。";
+    return;
+  }
+  cv.style.display="";
+  var dpr=window.devicePixelRatio||1, W=cv.clientWidth||640;
+  cv.width=W*dpr; cv.height=H*dpr;
+  var g=cv.getContext("2d");
+  g.setTransform(dpr,0,0,dpr,0,0); g.clearRect(0,0,W,H);
+  var gw=(W-padL-padR)/24, gh=(H-padT-padB)/rows.length;
+  rows.forEach(function(w,ri){
+    for(var h=0;h<24;h++){
+      var c=map[w+"_"+h], x=padL+h*gw, y=padT+ri*gh;
+      g.fillStyle=c?statsColor(c.avgR,min,max):"#171b22";
+      g.fillRect(x+0.5,y+0.5,gw-1,gh-1);
+    }
+  });
+  g.fillStyle="#9aa4b2"; g.font="11px system-ui,-apple-system,sans-serif";
+  rows.forEach(function(w,ri){ g.fillText(WD_NAMES[w], 8, padT+ri*gh+gh/2+4); });
+  for(var hh=0;hh<24;hh+=2) g.fillText((hh<10?"0":"")+hh, padL+hh*gw+1, H-7);
+  if(lg) lg.textContent="颜色 = 该「星期 × 小时」的**平均预留位 R**（"+min.toFixed(1)+" ~ "+max.toFixed(1)+"，共 "+n+" 个样本，北京时间）。";
+}
+function statsHover(ev){
+  var cv=document.getElementById("stat-canvas"); if(!cv) return;
+  var tip=document.getElementById("stat-tip"); if(!tip) return;
+  var rect=cv.getBoundingClientRect(), padL=46, padT=16, padR=10, padB=22, H=220;
+  var gw=(rect.width-padL-padR)/24, gh=(H-padT-padB)/5;
+  var h=Math.floor((ev.clientX-rect.left-padL)/gw), ri=Math.floor((ev.clientY-rect.top-padT)/gh);
+  if(h<0||h>23||ri<0||ri>4){ tip.textContent="鼠标移到格子上看详情"; return; }
+  var w=[1,2,3,4,5][ri], c=null;
+  statsCells.forEach(function(k){ if(k.weekday===w&&k.hour===h&&k.samples) c=k; });
+  tip.textContent = c
+    ? (WD_NAMES[w]+" "+h+" 点：平均预留位 "+Number(c.avgR).toFixed(1)+"　平均人数 "+Number(c.avgA).toFixed(0)+"　峰值 "+c.maxA+"　"+c.samples+" 个样本")
+    : (WD_NAMES[w]+" "+h+" 点：无样本");
+}
 // 手动刷新「上次调整」这一行：只重取快照，**不动**你正在编辑的输入框（免得覆盖未保存的内容）
 function refreshAutoLast(){
   var el=document.getElementById("auto-last");
@@ -339,6 +419,7 @@ function refreshAutoLast(){
     if(!st){ if(el) el.innerHTML='<p class="hint">刷新失败（检查 token / 网络）</p>'; flash("刷新失败"); return; }
     renderAutoLast(st.reservedAutoLast);
     renderRalog(st.reservedAutoLog||[], st.reservedAutoLogPage, st.reservedAutoLogTotal, st.reservedAutoLogPerPage);
+    renderStats((st.reservedAutoStats||{}).cells||[], (st.reservedAutoStats||{}).days);
     flash("已刷新");
   });
 }
@@ -369,6 +450,7 @@ function renderReserved(ids){
 <div class="nums" id="nums">加载中…</div>
 <div class="row"><div id="auto-last" style="flex:1"></div><button onclick="refreshAutoLast()">刷新</button></div>
 <div id="ralog">加载中…</div>
+<div id="stats">加载中…</div>
 </section>
 <section><h2>对局计分间隔（Tick）自动切换</h2>
 <p class="hint">按北京时间自动改 NW 的 <code>scorePeriod</code>（两次计分之间隔多少秒，NW 允许 18~30）。每段从「起点小时」生效到下一段的起点小时（最后一段绕到次日 0 点）。开关在下面「功能开关」里。</p>
@@ -426,6 +508,10 @@ export async function dashboardApi(env: Env, request: Request): Promise<Response
     const pages = Math.max(1, Math.ceil(total / perPage));
     const page = Math.min(pages, Math.max(1, Number.isFinite(pageWant) ? Math.floor(pageWant) : 1));
     const reservedAutoLog = await db.recentReservedAutoLog(env.DB, perPage, (page - 1) * perPage);
+    // 「星期 × 小时」的分布热力图（最近 N 天，默认 7）
+    const statsWant = Number(url.searchParams.get("statsDays") || "7");
+    const statsDays = Math.min(90, Math.max(1, Number.isFinite(statsWant) ? Math.floor(statsWant) : 7));
+    const statsCells = await db.reservedAutoStatsByHour(env.DB, statsDays);
     return json({
       lists,
       switches,
@@ -436,7 +522,8 @@ export async function dashboardApi(env: Env, request: Request): Promise<Response
       reservedAutoLog,
       reservedAutoLogPage: page,
       reservedAutoLogTotal: total,
-      reservedAutoLogPerPage: perPage
+      reservedAutoLogPerPage: perPage,
+      reservedAutoStats: { days: statsDays, cells: statsCells }
     });
   }
 
