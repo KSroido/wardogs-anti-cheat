@@ -145,15 +145,19 @@ docs/           全部文档 → docs/README.md
 
 ## 部署
 
-推 `main` 即自动部署（GitHub Actions）：类型检查 → D1 迁移 → 部署四个 Worker → 同步各 Worker 的密钥 → 部署后验证。
-纯文档改动不触发部署。
+**GitHub Actions 已于 2026-10-18 禁用**（省额度），`git push` **不再触发部署**。
+
+部署改在本地跑仓库外的脚本（流程和原来 CI 一模一样：类型检查 → D1 迁移 → 部署四个 Worker →
+同步密钥 → 部署后验证）：
 
 ```powershell
-npx tsc --noEmit                # 本地类型检查（必做）
-git add -A; git commit -m "..."; git pull --rebase; git push
+cd D:\wardogs-anti-cheat; npm run preflight     # 本地类型检查（唯一闸门，必做）
+git add <你改的文件>; git commit -m "..."; git pull --rebase --autostash; git push
+cd D:\wardogs-ops; node wardogs-ops.mjs deploy  # ← 部署（这一步不能省）
 ```
 
-密钥走 `wrangler secret put`（只存 Cloudflare，不进 git）。详见 [docs/shared/DEPLOY.md](docs/shared/DEPLOY.md)。
+密钥放仓库外的 `D:\wardogs-ops\.env.local`（不进 git，脚本读它，留空的项自动跳过）。
+详见 [docs/shared/DEPLOY.md](docs/shared/DEPLOY.md)。
 
 ## 常用命令
 
@@ -184,7 +188,8 @@ npm run db:reset        # ⚠️ 清空并重建，会丢数据，仅首次/紧�
 | hook Worker 的路由与排错 | [docs/hook/README.md](docs/hook/README.md) |
 | cron Worker 的任务与排错 | [docs/cron/README.md](docs/cron/README.md) |
 
-> ⚠️ **铁律**：改完任何代码/阈值/文档都要 `npm run preflight` → commit（**明确列文件路径**）→ push。
-> **不允许只改本地不推 GitHub**（CI 自动部署，不推就等于没改）。
+> ⚠️ **铁律**：改完任何代码/阈值/文档都要 `npm run preflight` → commit（**明确列文件路径**）→ push
+> → **在本地跑一次 `node D:\wardogs-ops\wardogs-ops.mjs deploy`**。
+> **不允许只改本地不推 GitHub**（不推就等于没改），也**不允许推了不部署**（Actions 已禁用，没人替你部署）。
 > 🤖 **多 agent / 多人协作的硬规则见 [AGENTS.md](AGENTS.md)**：开工前 `git status` 必须干净、
 > 禁 `git add -A`、迁移编号 = 现有最大编号 + 1、并行开发开 worktree。

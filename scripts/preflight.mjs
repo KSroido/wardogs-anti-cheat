@@ -2,7 +2,7 @@
 /**
  * 提交前一键预检（`npm run preflight`）：
  *   1. migrations/ 编号检查（防多 agent 撞车，见 scripts/check-migrations.mjs）
- *   2. TypeScript 类型检查（和 CI 的 typecheck job 一致）
+ *   2. TypeScript 类型检查（和原来的 CI typecheck 一致）
  *
  * 通过 = 可以放心 commit/push。任何一步失败都直接退出 1。
  * 建议每次改完就跑（AGENTS.md §1）：共享目录里未提交的改动随时会被别的 agent 影响。
@@ -31,7 +31,7 @@ run("明文凭据检查", join(root, "scripts", "check-secrets.mjs"), []);
 run("TypeScript 类型检查", join(root, "node_modules", "typescript", "bin", "tsc"), ["--noEmit"]);
 
 if (failed) {
-  console.error("\n✗ preflight 未通过 —— 先修好再提交（别指望 CI 替你挡）");
+  console.error("\n✗ preflight 未通过 —— 先修好再提交（这是唯一的闸门，Actions 已禁用，没人替你挡）");
   process.exit(1);
 }
-console.log("\n✓ preflight 全部通过，可以 commit → push（push 会触发自动部署）");
+console.log("\n✓ preflight 全部通过，可以 commit → push（push 不再触发部署，记得在 D:\\wardogs-ops 跑 node wardogs-ops.mjs deploy）");

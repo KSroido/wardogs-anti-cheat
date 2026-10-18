@@ -14,7 +14,7 @@ docs/
     CONFIG.md             ← config.ts 全量配置表（改阈值/文案/名单看这里）
     RULES.md              ← 判定规则系统（业力模型、新增规则）
     MECHANISMS.md         ← 关键机制（满人开关/去重/抢锁/禁止武器/区域/暖服/平衡/播报）
-    DEPLOY.md             ← 发布流程 / GitHub Actions / 密钥 / D1 迁移 / 回滚
+    DEPLOY.md             ← 发布流程 / 本地部署脚本 / 密钥 / D1 迁移 / 回滚
     OPERATIONS.md         ← 日常运维：查数据、开关功能、排错
     DATA_FORMAT.md        ← Nightwatch 转发过来的数据格式与字段映射
     NIGHTWATCH_API.md     ← Nightwatch 工作台 API（封禁/公告/玩家/日志）
@@ -88,5 +88,6 @@ npm run preflight  →  git commit（明确列文件路径）  →  git pull --r
 > 🤖 **多 agent 并行维护的硬规则见 [AGENTS.md](../AGENTS.md)**：开工前 `git status` 必须干净、
 > 禁 `git add -A`、新迁移编号 = 最大编号 + 1、并行开发开 worktree。
 
-推上 GitHub 后 **GitHub Actions 自动部署四个 Worker**，不需要手动 `wrangler deploy`。
-**不允许只改本地不推 GitHub。** 完整清单见 [shared/DEPLOY.md](shared/DEPLOY.md)。
+**GitHub Actions 已禁用**（2026-10-18），`git push` 只推代码。部署在本地跑
+`node D:\wardogs-ops\wardogs-ops.mjs deploy`（等价于原来的 CI：preflight → 迁移 → 四个 Worker → 密钥 → 验证）。
+**不允许只改本地不推 GitHub**（推了还要记得部署）。完整清单见 [shared/DEPLOY.md](shared/DEPLOY.md)。
