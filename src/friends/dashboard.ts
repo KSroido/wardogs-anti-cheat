@@ -62,7 +62,7 @@ export const SWITCH_FLAGS: { key: string; label: string; defaultOff?: boolean }[
   { key: "auto_balance", label: "自动平衡" },
   { key: "reserved_grant", label: "暖服免排卡赠送（每天一次，给最早到的 20 人）" },
   { key: "reserved_draw", label: "暖服抽奖（每天一次，随机 1 人）" },
-  { key: "reserved_auto", label: "预留位数量自动调整（按下面 X / Y，改 maxReservedSlots）", defaultOff: true },
+  { key: "reserved_auto", label: "预留位数量自动调整（在线 + 预留位 > 期望人数 Y 时，按下面 X / Y 改 maxReservedSlots）", defaultOff: true },
   { key: "warmup_tip", label: "暖服提示悄悄话" },
   { key: "truck_notice", label: "卡车规则定时播报" },
   { key: "meal_notice", label: "饭点提醒" },
