@@ -228,6 +228,16 @@ function renderAutoLast(raw){
   el.innerHTML='<p class="hint">上次调整：<b>'+esc(bj(o.at))+'</b>（北京时间）　在线 <b>'+o.online+'</b> 人　预留位上限 <b>'+o.from+'</b> → <b>'+o.to+'</b>'+
     '（'+((o.delta>0)?"+":"")+o.delta+'，目标 '+o.target+'，服务器上限 '+o.maxPlayers+'）</p>';
 }
+// 手动刷新「上次调整」这一行：只重取快照，**不动**你正在编辑的输入框（免得覆盖未保存的内容）
+function refreshAutoLast(){
+  var el=document.getElementById("auto-last");
+  if(el) el.innerHTML='<p class="hint">刷新中…</p>';
+  api("", {method:"GET"}).then(function(st){
+    if(!st){ if(el) el.innerHTML='<p class="hint">刷新失败（检查 token / 网络）</p>'; flash("刷新失败"); return; }
+    renderAutoLast(st.reservedAutoLast);
+    flash("已刷新");
+  });
+}
 function renderBannedWeapons(vals){
   var el=document.getElementById("tx-${BANNED_WEAPONS_KEY}");
   if(el) el.value=(vals||[]).join("\\n");
@@ -248,9 +258,9 @@ function renderReserved(ids){
 <section><h2>白名单 / 名单</h2><p class="hint">🎁 <b>赞助商</b>（VIP / 赞助商两个名单）和<b>当前有有效预留位</b>的人<b>默认豁免所有检测</b>（业力 / VAC / Steam 风险 / 换边），不用往下面重复加。</p><div id="lists">加载中…</div></section>
 <section><h2>文案（可随时改，留空 = 用代码里的默认值）</h2><div id="texts">加载中…</div></section>
 <section><h2>预留位数量自动调整</h2>
-<p class="hint">每 X 分钟看一次「在线 A + 预留位上限 R」：<code>A + R ≤ 服务器上限</code>就不动；否则 <code>A &lt; Y</code> 把 R 减 <code>(Y−A)</code>、<code>A ≥ Y</code> 把 R 加 <code>(A−Y)</code>；算出来**超出下限/上限就整体不动**（不夹到边界）。开关在下面「功能开关」里。</p>
+<p class="hint">每 X 分钟看一次「在线 A + 预留位上限 R」：<code>A + R ≤ Y</code>（Y = 下面「期望调整到」的人数）就不动；否则 <code>A &lt; Y</code> 把 R 减 <code>(Y−A)</code>、<code>A ≥ Y</code> 把 R 加 <code>(A−Y)</code>；算出来 <b>超出下限/上限就整体不动</b>（不夹到边界）。开关在下面「功能开关」里。</p>
 <div class="nums" id="nums">加载中…</div>
-<div id="auto-last">加载中…</div>
+<div class="row"><div id="auto-last" style="flex:1"></div><button onclick="refreshAutoLast()">刷新</button></div>
 </section>
 <section><h2>有效预留位（只读）</h2><div id="reserved">加载中…</div></section>
 <section><h2>禁止武器名单（命中即封禁）</h2>
