@@ -6,7 +6,7 @@
 //
 //   每 X 分钟看一次（在线人数 A、预留位上限 R、期望人数 Y =
 //   `settings.reserved_auto_target`，默认 90）：
-//   1) `A + R <= Y` → 还没到期望人数，**不动**；
+//   1) `A + R < Y` → 还没到期望人数，**不动**（`A + R == Y` 也要动 —— 2026-10-19 改）；
 //   2) `A + R >  Y` 时：
 //        - `A <  Y` → **减少** R，减 `Y - A`（放开容量，让人进得来）
 //        - `A >= Y` → **增加** R，加 `A - Y`（收紧容量，压一压人数）
@@ -123,8 +123,8 @@ export async function autoReservedSlots(env: Env, online: number): Promise<void>
     return;
   }
 
-  // 1) 在线 + 预留位上限**还没到期望人数 Y** → 不动（到 Y 之前都别干预）
-  if (online + current <= target) return await quiet("below target");
+  // 1) 在线 + 预留位上限**还没到期望人数 Y**（严格小于）→ 不动；等于 Y 也要往下走
+  if (online + current < target) return await quiet("below target");
 
   // 2) A < Y 减少 (Y - A)；A >= Y 增加 (A - Y)
   const delta = online < target ? -(target - online) : online - target;
