@@ -15,6 +15,7 @@ import { balancePoll } from "./balance";
 import { cashPoll } from "./cash";
 import { joinPoll } from "./join";
 import { leavePoll } from "./leave";
+import { nightMode } from "./night-mode";
 import { mealNotice, truckNotice } from "./notice";
 import { regionCheck, steamWhitelistUnban } from "./region";
 import { dailyReservedSlots, refreshReservedValid } from "./reserved";
@@ -76,6 +77,10 @@ export async function runMinuteJob(env: Env, ctx?: ExecutionContext): Promise<vo
 
   // 3.75) 饭点提醒（北京时间 11:30 / 17:30）——不依赖 list，照常
   await mealNotice(env);
+
+  // 3.76) 夜间模式：北京 01:00 关掉「Steam 风险」四项 + NW「High Ping Kick」两项，10:00 再打开。
+  //       只在到点那一刻（+宽限）执行，**不追溯**；不依赖 list，照常。
+  await nightMode(env);
 
   // 3.77) 预留位数量自动调整（`maxReservedSlots`，把人数往期望值 Y 上带）——依赖 list 拿在线人数。
   //       运行时开关 `reserved_auto`（**默认关**）；每 X 分钟才真查一次 NW 设置，其余分钟零请求。

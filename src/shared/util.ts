@@ -15,6 +15,15 @@ export function nowIso(): string {
   return new Date().toISOString();
 }
 
+/** 北京时间（UTC+8）的日期 `YYYY-MM-DD` 与当日分钟数（0..1439）。用于所有「北京时间到点」的定时任务 */
+export function beijingDayMinutes(now: number): { day: string; minutes: number } {
+  const d = new Date(now + 8 * 3600_000);
+  return {
+    day: d.toISOString().slice(0, 10),
+    minutes: d.getUTCHours() * 60 + d.getUTCMinutes()
+  };
+}
+
 /** 判断 contextTags 里是否命中任一关键字（忽略大小写） */
 export function hasAnyTag(tags: unknown, keywords: string[]): boolean {
   if (!Array.isArray(tags)) return false;

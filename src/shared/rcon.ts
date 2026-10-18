@@ -432,6 +432,29 @@ export async function setGameSettings(env: Env, payload: Record<string, unknown>
 }
 
 /**
+ * 高延迟踢人（Automation → High Ping Kick）：`GET /api/WardogsServer/{id}/high-ping-kick`
+ *
+ * 两个**布尔开关**（"俩都关"指的就是这两个）：
+ *   - `workspaceEnabled`：这个工作区要不要启用这项自动化；
+ *   - `enabled`：这项自动化本身开不开。
+ * 响应里还有个只读派生字段 `effectiveEnabled`（前两个都为真才为真），**写回时不要带它**。
+ * 其余字段：`intervalSeconds` / `maxPingMs` / `kickReason` / `exemptSteamIds`（换行分隔的 steamId 白名单）。
+ * 端点与读写方式由 NW 前端 `js/api.js` 的 `highPingKick()` / `setHighPingKick()` 确认。
+ */
+export async function getHighPingKick(env: Env): Promise<RconResult> {
+  const id = await getServerId(env);
+  if (!id) return { ok: false, status: 0, data: { error: "no server id" } };
+  return nwRequest(env, "/api/WardogsServer/" + encodeURIComponent(id) + "/high-ping-kick", "GET");
+}
+
+/** 写回高延迟踢人设置：`PUT /api/WardogsServer/{id}/high-ping-kick`（payload = 上面那几个可写字段） */
+export async function setHighPingKick(env: Env, payload: Record<string, unknown>): Promise<RconResult> {
+  const id = await getServerId(env);
+  if (!id) return { ok: false, status: 0, data: { error: "no server id" } };
+  return nwRequest(env, "/api/WardogsServer/" + encodeURIComponent(id) + "/high-ping-kick", "PUT", payload);
+}
+
+/**
  * 新增/覆盖预留位：POST /api/servers/{id}/reserved-slots
  * body：{ steamId, playerName, expiresAtUtc(ISO UTC，留空=永久), reason }
  * ⚠️ 这是**覆盖**语义：同一个 steamId 再发一次会替换掉原来的 expiresAtUtc，

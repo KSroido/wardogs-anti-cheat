@@ -17,6 +17,7 @@ import { CONFIG } from "../shared/config";
 import * as db from "../shared/db";
 import { broadcast } from "../shared/rcon";
 import type { Env } from "../shared/types";
+import { beijingDayMinutes } from "../shared/util";
 
 const LAST_KEY = "truck_notice_at";
 
@@ -53,15 +54,6 @@ export async function truckNotice(env: Env): Promise<void> {
 // ---------- 饭点提醒 ----------
 
 const MEAL_LAST_KEY = "meal_notice_last";
-
-/** 北京时间（UTC+8）的日期 `YYYY-MM-DD` 与当日分钟数（0..1439） */
-function beijingDayMinutes(now: number): { day: string; minutes: number } {
-  const d = new Date(now + 8 * 3600_000);
-  return {
-    day: d.toISOString().slice(0, 10),
-    minutes: d.getUTCHours() * 60 + d.getUTCMinutes()
-  };
-}
 
 /**
  * 饭点提醒：北京时间到 `mealNoticeTimes` 里的点（含 `mealNoticeGraceMinutes` 宽限）全服广播一次。

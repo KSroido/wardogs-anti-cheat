@@ -200,6 +200,23 @@ export const CONFIG = {
    */
   mealNoticeGraceMinutes: 5,
 
+  // ---------- 夜间模式（北京时间到点自动关/开检测开关） ----------
+
+  /**
+   * 夜间模式总开关（编译期）。打开后：每天北京时间 `nightModeOffTime` 关掉下面那批开关、
+   * `nightModeOnTime` 再恢复。**只在到点那一刻（+宽限）执行，不追溯**：错过就跳过这一天。
+   */
+  nightModeEnabled: true,
+  /** 关闭时刻（北京时间 `HH:MM`）：Steam 风险四项 + NW「High Ping Kick」两项一起关 */
+  nightModeOffTime: "01:00",
+  /** 恢复时刻（北京时间 `HH:MM`）：把上面那批开关重新打开 */
+  nightModeOnTime: "10:00",
+  /**
+   * 到点后的宽限分钟数（容忍 cron 抖动，和饭点提醒同款）。**这不是「追溯」**：
+   * 只在到点后的这几分钟内执行，过了就当这天没发生（不会几小时后补上）。
+   */
+  nightModeGraceMinutes: 2,
+
   // ---------- 禁止武器硬规则 ----------
 
   /**
