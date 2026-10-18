@@ -211,6 +211,12 @@
 | `reservedAutoMaxSlots` | `25` | 预留位数量的**上限**（**兜底值**；实际取 `settings.reserved_auto_max`）。新值高于它 → **整体不动** | — |
 | `reservedAutoTargetPlayers` | `90` | 期望调整到 Y 人（**兜底值**；实际取 D1 `settings.reserved_auto_target`，面板可改） | — |
 | `reservedAutoServerCapFallback` | `100` | 读不到 NW `maxPlayers` 时的服务器上限兜底 | — |
+| `nightModeEnabled` | `true` | **夜间模式**编译期总开关：北京到点自动关/开一批检测开关 | — |
+| `nightModeOffTime` | `"01:00"` | 关闭时刻（**北京时间** `HH:MM`）：Steam 风险四项 + NW「High Ping Kick」两项 | — |
+| `nightModeOnTime` | `"10:00"` | 恢复时刻（**北京时间** `HH:MM`） | — |
+| `nightModeGraceMinutes` | `2` | 到点后的宽限分钟数（容忍 cron 抖动）。**不是追溯**：过了就当这天没发生 | — |
+| `tickAutoEnabled` | `true` | **对局计分间隔（Tick）自动切换**编译期总开关（运行时另有 flag `tick_auto`，**默认开**） | `tick_auto='0'` 关闭 |
+| `tickDefault` | `[{0,30},{10,24},{19,20}]` | 时段表**兜底值**（每小时段 = 起始小时 + 秒数）；实际取 D1 `settings.tick_h1/tick_s1…`，面板 6 个数字可改；秒数夹到 NW 允许的 18~30 | — |
 
 > **每天只发一次**（北京时间，`flags.reserved_grant_day` 记当天）：当天发过之后，即使再次跨越阈值也不再发。
 > 发卡对象是「当前在线且今天没拿过的人」里**前 `reservedGrantPlayerLimit`（20）人**。

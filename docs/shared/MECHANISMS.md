@@ -406,8 +406,44 @@ R 越大普通玩家可用位置越少、R 越小普通玩家越容易挤进来�
 > 要改的字段会把 `serverName` 之类清掉 —— 见 `rcon.ts` 的 `setGameSettings()` 注释。
 >
 > ⚠️ 这是**负反馈调节**：R 调大→人数掉→下次 A<Y 时再把 R 调小。R 一旦要越出 `[下限, 上限]`
-> （默认 12~35）就**整体不动** —— 所以人数长期 ≥ Y 时它会停在**上限 35**、长期 < Y 时停在下限 12（不会无限涨/跌）；
+> （默认 12~25）就**整体不动** —— 所以人数长期 ≥ Y 时它会往上限爬、长期 < Y 时停在下限 12（不会无限涨/跌）；
 > X 设太小会来回抖，建议 ≥ 5 分钟。
+
+## 对局计分间隔（Tick）自动切换（`tick.ts`）
+
+按**北京时间**自动改 NW 的 `scorePeriod`（两次计分之间隔多少秒，NW 面板里叫
+"Seconds between score points"，**允许 18~30**）。默认时段表：
+
+| 北京时间 | 秒数 |
+| --- | --- |
+| 00:00–10:00 | 30 |
+| 10:00–19:00 | 24 |
+| 19:00–24:00 | 20 |
+
+- 时段表 = **3 段 × 2 个数字**（起始小时 + 该段秒数）= 面板「对局计分间隔」板块的 **6 个输入框**，
+  存 D1 `settings` 的 `tick_h1/tick_s1` …（留空/非法 → `config.ts` 的 `tickDefault` 兜底）；
+  每段从起始小时生效到下一段的起始小时，最后一段绕到次日 0 点；秒数会被**夹到 18~30**；
+- **只在「当前时段该有的值」和上次设过的值（flag `tick_last`）不一样时才碰 NW** → 正常一天只读写三次；
+  跨时段那一分钟漏跑也没事，下一分钟 `tick_last != want` 仍成立，会把**当前时段**该有的值补上；
+- ⚠️ 反过来：**同一时段内手动**改 NW 的 `scorePeriod` 不会被抢回，要到下一个时段才覆盖；
+- 运行时开关 D1 `flags.tick_auto`（**默认开**，`'0'` = 关）；
+- ⚠️ 踩过的坑（2026-10-19）：读设置里存的数字时，**空串不能当 0** —— 否则会被夹到下限（18），
+  把 `scorePeriod` 设成 18。判断要写成 `raw === "" ? NaN : Number(raw)`。
+
+## 夜间模式（`night-mode.ts`）
+
+北京 **01:00** 自动**关**、**10:00** 自动**开**这两批：
+
+| 开关 | 关/开方式 |
+| --- | --- |
+| `region_country` / `region_level` / `region_privacy` / `region_noprofile`（Steam 风险四项） | D1 flags，`'0'` 关 / `'1'` 开 |
+| NW「Automation → High Ping Kick」的 `workspaceEnabled` + `enabled` | `PUT /api/WardogsServer/{id}/high-ping-kick`（读全量 → 改两个布尔 → 写回） |
+
+- **只在到点那一刻（+宽限 `nightModeGraceMinutes`，默认 2 分钟）执行，不追溯**：错过就跳过这一天；
+- 每个方向每天最多一次：flag `night_mode_off` / `night_mode_on` 存 `YYYY-MM-DD HH:MM`（北京），
+  `claimOrInit` 原子抢锁；失败条件回滚 → 宽限窗口内下一分钟重试；
+- `region_vac`（VAC/游戏封禁）**不在**这批里，单独在面板控制；
+- 时间点/宽限在 `config.ts`（`nightModeOffTime` / `nightModeOnTime` / `nightModeGraceMinutes`）。
 
 ## 错误日志
 
