@@ -33,7 +33,7 @@
 | 3.56 | **白名单回溯解封**：`steamWhitelist` 里被封过的自动解封 | `region.ts` `steamWhitelistUnban` | — | `actions`（`regionban` → `reverted`） |
 | 3.57 | **对局赚钱统计**：每分钟把在线玩家的**本局入账**（NW `/players` 的 `cash`）写三份 —— 逐人每局 MAX（`match_cash`）、按阵营分钟曲线（`match_cash_series`）、**逐人分钟快照**（`cash_snapshots`，支撑「时间段赚钱统计」）→ `/cash`（**中途退出不丢**）。换局信号是 hook 的 `flags.match_epoch`（match_state 驱动），不再看记分板。<br>另：**hook 在 `match_state` 换局时会补采一次**（钱不在 feed 里，只能轮询；`PostMatch` 最理想但**不保证送达**，所以 `PreMatch` 也补一次、记在旧局上；见 `src/shared/cash.ts`） | `cash.ts` / `shared/cash.ts` | — | 三张表 + `flags.cash_minute` / `cash_seen_epoch` / `cash_post_sample` |
 | 3.6 | **暖服奖励**（**发卡与抽奖各自一把开关**：`reserved_grant` / `reserved_draw`）：人数从冷爬到暖跨越 [20,30) → 当天首次给前 20 人发免排卡（**节假日/周末 1 日、工作日含调休 2 日**）+ 只对拿卡者公告 + 每天抽奖一次 | `reserved.ts` | — | `flags.reserved_grant_day` / `reserved_prev_count` / `reserved_daily_grants` / `reserved_draw_day` |
-| 3.7 | **卡车规则播报**：每 `truckNoticeIntervalMinutes`(15) 分钟全服广播一次 | `notice.ts` | — | `flags.truck_notice_at`（**原子抢锁**） |
+| 3.7 | **卡车规则播报**：每 `truckNoticeIntervalMinutes`(12) 分钟全服广播一次（文案优先取 D1 `settings.truckNotice`，面板「文案」区可改） | `notice.ts` | — | `flags.truck_notice_at`（**原子抢锁**） |
 | 3.75 | **饭点提醒**：北京时间 11:30 / 17:30 各广播一次（每天每点一次，含宽限补发） | `notice.ts` `mealNotice` | — | `flags.meal_notice_last`（**原子抢锁**） |
 | 3.8 | **管理员下线提醒**：监测 `adminLeaveWatch` 名单的 `player_left` 事件 → 全服播报（**当前默认关闭** `adminLeaveEnabled:false`；关着也照常推进游标防堆积） | `leave.ts` | — | `flags.feed_cursor_player_left`（逐条抢锁）/ `leave_last_sent` |
 | 3.9 | **换边守卫**：调独立 `wardogs-anticheat-switch`（service binding `env.SWITCH`）→ 检测玩家自己换边并换回 + 私聊（**每局换队额度按 `flags.match_epoch` 分桶**，Season 2 同图多局共用 matchId） | `jobs.ts` → `switch/index.ts` | — | `flags.switch_cursor` / `switch_heartbeat` / `switch_last_revert` / `switch_match_used` |

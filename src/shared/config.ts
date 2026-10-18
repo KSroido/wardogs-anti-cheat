@@ -128,7 +128,12 @@ export const CONFIG = {
    * 暖服提示（warmupTipMessage）**不受这份豁免影响**（它本来就排除 VIP，见 join.ts）。
    */
   joinMessageExempt: ["76561198322901040"],
-  /** 进服私聊内容：按数组顺序分条发送，条与条之间间隔 joinMessageGapSeconds 秒；空数组=不发送 */
+  /**
+   * 进服私聊内容：按数组顺序分条发送，条与条之间间隔 joinMessageGapSeconds 秒；空数组=不发送。
+   *
+   * ⚠️ **平时改这个去面板**（`/dashboard` → 名单 → 「进服私聊须知」，存 D1 `settings.joinMessages`，
+   * 一行一条、改完约 1 分钟生效）。这里的值只是**面板留空时的兜底**。
+   */
   joinMessages: [
     "DONT atk ppl OOCZ && If you're OOCZ DONT atk ppl in CZ",
     "欢迎来到WDCN, 本服禁反载具地雷(可阔剑), 圈外禁止任何攻击行为, 圈内禁止攻击圈外人员(飞机除外), 任何位置的fob均属于圈内 举报需要完整截图伤害信息和地图位置否则不受理 Q群597583175",
@@ -168,7 +173,12 @@ export const CONFIG = {
 
   /** 定时播报总开关（编译期默认）；运行时可用 D1 flag `truck_notice=0` 强制关闭 */
   truckNoticeEnabled: true,
-  /** 播报文案（每 truckNoticeIntervalMinutes 分钟全服广播一次） */
+  /**
+   * 卡车规则播报文案（每 truckNoticeIntervalMinutes 分钟全服广播一次）。
+   *
+   * ⚠️ **平时改这个去面板**（`/dashboard` → 文案 → 「卡车规则播报文案」，存 D1 `settings.truckNotice`）。
+   * 这里的值只是**面板留空时的兜底**。
+   */
   truckNotice:
     "本服禁反载具地雷(可阔剑), 圈外禁止任何攻击行为, 圈内禁止攻击圈外人员(飞机除外), 不设置圈边 按照游戏的圈一刀切 无其他规则 欢迎加群举报违规行为(需要全屏详细截图/录屏证据)597583175 ",
   /** 播报间隔（分钟） */

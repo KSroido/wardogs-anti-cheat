@@ -60,9 +60,18 @@ function parseSent(raw: string | null): Record<string, number> {
   }
 }
 
+/**
+ * 进服私聊的须知文案：**优先 D1 `settings.joinMessages`**（面板「名单」区，每行一条、可随时改），
+ * 面板留空时回退 `config.ts` 的 `joinMessages` 默认值。
+ */
+function joinMessages(): string[] {
+  const fromDb = db.getList("joinMessages");
+  return (fromDb.length ? fromDb : CONFIG.joinMessages).map((p) => p.trim()).filter(Boolean);
+}
+
 /** 进服私聊：第一条立即发，其余每条间隔 gapSeconds 秒（用 ctx.waitUntil 放后台，不阻塞 cron） */
 async function sendJoinMessage(env: Env, steamId: string, ctx?: ExecutionContext) {
-  const parts = CONFIG.joinMessages.map((p) => p.trim()).filter(Boolean);
+  const parts = joinMessages();
   if (parts.length === 0) return { ok: false, status: 0, data: { error: "empty message" } };
 
   const first = await whisper(env, steamId, parts[0]);
@@ -183,7 +192,7 @@ async function consumeType(
  * 暖服期玩家进服时额外给一条**每人每天一次**的暖服提示悄悄话。
  */
 export async function joinPoll(env: Env, ctx?: ExecutionContext, onlineCount = 0): Promise<void> {
-  const rulesOn = CONFIG.joinMessageEnabled && CONFIG.joinMessages.some((p) => p.trim());
+  const rulesOn = CONFIG.joinMessageEnabled && joinMessages().length > 0;
   const tipText = CONFIG.warmupTipMessage.trim();
   // 暖服提示：开关开、文案非空、当前有人且处于暖服期（人数 <= 上限）
   const tipOn =

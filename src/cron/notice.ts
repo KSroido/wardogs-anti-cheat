@@ -25,7 +25,9 @@ export async function truckNotice(env: Env): Promise<void> {
   if (!CONFIG.truckNoticeEnabled) return;
   if ((await db.getFlag(env.DB, "truck_notice")) === "0") return;
 
-  const msg = CONFIG.truckNotice.trim();
+  // 文案**优先 D1 `settings.truckNotice`**（面板「文本」区可随时改），留空则回退 config.ts 的默认值
+  const configured = (await db.getSetting(env.DB, "truckNotice")) ?? "";
+  const msg = (configured.trim() || CONFIG.truckNotice).trim();
   if (!msg) return;
 
   const intervalMs = Math.max(1, CONFIG.truckNoticeIntervalMinutes) * 60_000;

@@ -69,6 +69,9 @@
 （hook 落 `feed_events` 表），`join.ts` 不再轮询 `/server-log` —— 上面那个 team+switch 双发
 的根因随事件源一起消失了。触发点从「加载完选队」提前到「真·进服」。
 
+> 📝 **文案存在 D1**：那几条须知优先取 `settings.joinMessages`（`/dashboard` → 名单 → 「进服私聊须知」，
+> 一行一条、**按换行切**）；面板留空才回退 `config.joinMessages`。改完约 1 分钟生效。
+
 **进服须知豁免（`joinMessageExempt` + 自动并入）**：服主（硬编码）/ 赞助商（vipList + welcomeList）/
 **有效预留位**（`flags.reserved_valid`）**不发那 7 条须知**；VIP/赞助商的欢迎广播照发。
 
@@ -87,7 +90,8 @@
 
 ## 定时播报抢锁
 
-**背景**：卡车规则播报每 `truckNoticeIntervalMinutes`（15）分钟一次，间隔判定存在 D1 flag `truck_notice_at`；
+**背景**：卡车规则播报每 `truckNoticeIntervalMinutes`（12）分钟一次，间隔判定存在 D1 flag `truck_notice_at`；
+文案优先取 `settings.truckNotice`（`/dashboard` → 文案，留空回退 `config.truckNotice`）。
 饭点提醒（`mealNotice`）同理，用 flag `meal_notice_last`（`YYYY-MM-DD HH:MM`）保证**每天每个饭点只播一次**。
 
 **原来的写法（有 bug）**：

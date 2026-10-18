@@ -1,23 +1,44 @@
-// 后台面板（/dashboard）：白名单增删改查 + 功能开关，全部存 D1（settings 表 / flags 表）。
+// 后台面板（/dashboard）：白名单增删改查 + 功能开关 + 文案，全部存 D1（settings 表 / flags 表）。
 //
 // 路由（由 index.ts 分发，都需 ADMIN_TOKEN）：
 //   GET  /dashboard               → HTML 页面
-//   GET  /dashboard/api           → { lists, switches }
-//   POST /dashboard/api/lists/<key>   body { values: string[] }
-//   POST /dashboard/api/switches/<key> body { value: "0"|"1" }
+//   GET  /dashboard/api           → { lists, switches, texts, reservedValid }
+//   POST /dashboard/api/lists/<key>    body { values: string[] }   名单（一行一条）
+//   POST /dashboard/api/switches/<key> body { value: "0"|"1" }     开关
+//   POST /dashboard/api/texts/<key>    body { value: string }      文本（原样保存，可含换行）
 
+import { CONFIG } from "../shared/config";
 import * as db from "../shared/db";
 import type { Env } from "../shared/types";
 import { json } from "../shared/util";
 
-export const LIST_META: { key: db.SettingKey; label: string; hint: string }[] = [
+export const LIST_META: { key: db.SettingKey; label: string; hint: string; perLine?: boolean }[] = [
   { key: "whitelist", label: "业力白名单（Kinja）", hint: "初始业力 150 + 自动平衡跳过；规则照常判定" },
   { key: "vacWhitelist", label: "VAC 白名单", hint: "只豁免 VAC 检查（VAC + 游戏封禁 合计 ≥3 的踢出）" },
   { key: "steamWhitelist", label: "Steam 风险白名单", hint: "豁免全部 Steam 风险检查（区域/等级/私密/无资料页/VAC）+ 自动回溯解封" },
   { key: "vipList", label: "VIP", hint: "不发进服私聊规则，只发全服欢迎广播" },
   { key: "welcomeList", label: "赞助商（欢迎广播）", hint: "进服/新局时全服欢迎" },
   { key: "adminLeaveWatch", label: "管理下线监测名单", hint: "这些人的 leave 事件会全服播报" },
-  { key: "steamBlockedCodes", label: "区域黑名单", hint: "这些国家会被封禁（如 TH KH IN MM PH ID RU）" }
+  { key: "steamBlockedCodes", label: "区域黑名单", hint: "这些国家会被封禁（如 TH KH IN MM PH ID RU）" },
+  {
+    key: "joinMessages",
+    label: "进服私聊须知（每行一条，按顺序发）",
+    hint: "玩家进服时逐条私聊（间隔 joinMessageGapSeconds 秒）；**留空 = 用 config.ts 的默认文案**。改完约 1 分钟生效",
+    perLine: true
+  }
+];
+
+/**
+ * 「文本」类设置：**单段文字**（`settings` 表里存原始字符串，不是 JSON 数组），留空 = 回退 config 默认值。
+ * 与名单的区别：名单一行一条、会去重；文本原样保存（可含换行）。
+ */
+export const TEXT_META: { key: string; label: string; hint: string; fallback: string }[] = [
+  {
+    key: "truckNotice",
+    label: "卡车规则播报文案",
+    hint: "每 truckNoticeIntervalMinutes 分钟全服广播一次；留空 = 用 config.ts 里的 truckNotice",
+    fallback: CONFIG.truckNotice
+  }
 ];
 
 export const SWITCH_FLAGS: { key: string; label: string; defaultOff?: boolean }[] = [
@@ -82,6 +103,7 @@ function flash(t){const m=document.getElementById("msg");m.textContent=t;m.class
 function esc(s){return String(s).replace(/[&<>]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;"}[c];});}
 async function api(path, opts){const r=await fetch("/dashboard/api"+path+qs, Object.assign({headers:{"content-type":"application/json"}}, opts||{})); return await r.json();}
 const LIST_META = ${JSON.stringify(LIST_META)};
+const TEXT_META = ${JSON.stringify(TEXT_META)};
 const SWITCH_FLAGS = ${JSON.stringify(SWITCH_FLAGS)};
 function renderSwitches(sw){
   document.getElementById("switches").innerHTML = SWITCH_FLAGS.map(function(s){
@@ -100,11 +122,36 @@ function renderLists(lists){
 function saveList(el){
   var key=el.getAttribute("data-key");
   var raw=document.getElementById("tx-"+key).value;
-  var values=raw.split(/[\\s,，;；]+/).map(function(s){return s.trim();}).filter(Boolean);
+  // 「没空格的整句」类名单（如进服须知）用**换行**切，别再按空格/逗号切 —— 否则一句话会被拆成几十条；
+  // 其余名单（steamId / 地区码）继续按空白/逗号/分号切，方便一行贴一堆。
+  var meta=LIST_META.filter(function(m){return m.key===key;})[0]||{};
+  var values=(meta.perLine ? raw.split(/\\r?\\n/) : raw.split(/[\\s,，;；]+/))
+    .map(function(s){return s.trim();}).filter(Boolean);
   api("/lists/"+key, {method:"POST", body:JSON.stringify({values:values})}).then(function(r){
     if(r&&r.ok){flash("已保存 "+key+"（"+values.length+" 项）");var c=document.getElementById("cnt-"+key);if(c)c.textContent=values.length;}
     else flash("保存失败："+JSON.stringify(r));
   });
+}
+function renderTexts(texts){
+  document.getElementById("texts").innerHTML = TEXT_META.map(function(m){
+    return '<div class="listblock"><h2>'+esc(m.label)+'</h2><p class="hint">'+esc(m.hint)+'</p>' +
+      '<textarea id="tx-'+m.key+'">'+esc(texts&&texts[m.key]!==undefined&&texts[m.key]!==null?texts[m.key]:m.fallback)+'</textarea>' +
+      '<div class="row"><button data-key="'+m.key+'" onclick="saveText(this)">保存</button>' +
+      '<button data-key="'+m.key+'" onclick="resetText(this)">恢复默认</button></div></div>';
+  }).join("");
+}
+function saveText(el){
+  var key=el.getAttribute("data-key");
+  var value=document.getElementById("tx-"+key).value;
+  api("/texts/"+key, {method:"POST", body:JSON.stringify({value:value})}).then(function(r){
+    if(r&&r.ok)flash("已保存 "+key+(value.trim()?"":"（已清空 = 回退默认）")); else flash("保存失败："+JSON.stringify(r));
+  });
+}
+function resetText(el){
+  var key=el.getAttribute("data-key");
+  var meta=TEXT_META.filter(function(m){return m.key===key;})[0]||{fallback:""};
+  document.getElementById("tx-"+key).value=meta.fallback||"";
+  saveText(el);
 }
 function toggleSwitch(el){
   var key=el.getAttribute("data-key");
@@ -114,7 +161,7 @@ function toggleSwitch(el){
 }
 api("", {method:"GET"}).then(function(st){
   if(!st||!st.lists){document.getElementById("switches").textContent="加载失败（检查 token）";document.getElementById("lists").textContent="";document.getElementById("reserved").textContent="";document.getElementById("tx-${BANNED_WEAPONS_KEY}").textContent="";return;}
-  renderSwitches(st.switches); renderLists(st.lists); renderReserved(st.reservedValid||[]); renderBannedWeapons(st.lists["${BANNED_WEAPONS_KEY}"]||[]);
+  renderSwitches(st.switches); renderLists(st.lists); renderTexts(st.texts||{}); renderReserved(st.reservedValid||[]); renderBannedWeapons(st.lists["${BANNED_WEAPONS_KEY}"]||[]);
 });
 function renderBannedWeapons(vals){
   var el=document.getElementById("tx-${BANNED_WEAPONS_KEY}");
@@ -134,6 +181,7 @@ function renderReserved(ids){
 <p class="sub"><a class="top" href="/friends${token ? "?token=" + encodeURIComponent(token) : ""}">→ 部队好友排查</a>　·　<a class="top" href="/cash${token ? "?token=" + encodeURIComponent(token) : ""}">→ 对局赚钱榜</a>　·　改动写入 D1，约 1 分钟内对在跑的功能生效</p>
 <section><h2>功能开关</h2><div id="switches">加载中…</div></section>
 <section><h2>白名单 / 名单</h2><p class="hint">🎁 <b>赞助商</b>（VIP / 赞助商两个名单）和<b>当前有有效预留位</b>的人<b>默认豁免所有检测</b>（业力 / VAC / Steam 风险 / 换边），不用往下面重复加。</p><div id="lists">加载中…</div></section>
+<section><h2>文案（可随时改，留空 = 用代码里的默认值）</h2><div id="texts">加载中…</div></section>
 <section><h2>有效预留位（只读）</h2><div id="reserved">加载中…</div></section>
 <section><h2>禁止武器名单（命中即封禁）</h2>
 <p class="hint">填 <code>cause</code> 关键字（子串匹配、忽略大小写），一行一个或空格分隔。命中即封禁使用者（<b>不受满人限制</b>）。留空 = 回退到代码里的默认名单。<br>
@@ -162,11 +210,17 @@ export async function dashboardApi(env: Env, request: Request): Promise<Response
       const v = await db.getFlag(env.DB, s.key);
       switches[s.key] = v === null ? !s.defaultOff : v !== "0";
     }
-    return json({ lists, switches, reservedValid: db.getReservedValid() });
+    // 文本类：D1 里没有就回显 config 默认值（面板上直接看到当前生效文案，改完保存即覆盖）
+    const texts: Record<string, string> = {};
+    for (const t of TEXT_META) {
+      const v = await db.getSetting(env.DB, t.key);
+      texts[t.key] = v && v.trim() ? v : t.fallback;
+    }
+    return json({ lists, switches, texts, reservedValid: db.getReservedValid() });
   }
 
   if (request.method === "POST") {
-    const m = path.match(/^\/dashboard\/api\/(lists|switches)\/([A-Za-z_]+)$/);
+    const m = path.match(/^\/dashboard\/api\/(lists|switches|texts)\/([A-Za-z_]+)$/);
     if (!m) return json({ error: "bad path" }, 400);
     const [, kind, key] = m;
     const body = (await request.json().catch(() => null)) as { values?: unknown; value?: unknown } | null;
@@ -179,6 +233,13 @@ export async function dashboardApi(env: Env, request: Request): Promise<Response
         : [];
       await db.setSetting(env.DB, key, JSON.stringify(values));
       return json({ ok: true, key, count: values.length });
+    }
+    if (kind === "texts") {
+      // 文本原样保存（可含换行）；空串 = 回退 config 默认值（不删行，`truckNotice` 等读的时候判空）
+      const text = String(body.value ?? "");
+      if (!TEXT_META.some((t) => t.key === key)) return json({ error: "unknown text key" }, 400);
+      await db.setSetting(env.DB, key, text);
+      return json({ ok: true, key, length: text.length });
     }
     const value = body.value === "0" ? "0" : "1";
     await db.setFlag(env.DB, key, value);

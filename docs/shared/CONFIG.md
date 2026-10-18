@@ -67,7 +67,7 @@
 | `joinMessageEnabled` | `true` | 进服私聊总开关 |
 | `joinEventKinds` | `["player_joined"]` | Season 2 起消费 **feed 的实时 `player_joined` 事件**（`feed_events` 表），不再轮询 NW `/server-log` 的 team 事件。触发点从「加载完选队(Picked)」提前到「真·进服」 |
 | `joinMessageExempt` | `["76561198322901040"]`（服主） | **不发进服须知**的名单（发之前先查）。赞助商（vipList/welcomeList）与**有效预留位**自动并入豁免，不用在这里重复加。VIP/赞助商的**欢迎广播照发**，只是不发那 7 条须知 |
-| `joinMessages` | 7 条 | 每个玩家进服时**分条私聊**的内容；每条发一条 whisper，按数组顺序、中间间隔 `joinMessageGapSeconds` 秒 |
+| `joinMessages` | 7 条（**兜底**） | 每个玩家进服时**分条私聊**的内容；每条发一条 whisper，按数组顺序、中间间隔 `joinMessageGapSeconds` 秒。⚠️ **平时改这个去面板**（`/dashboard` → 名单 → 「进服私聊须知」，存 D1 `settings.joinMessages`，一行一条）；面板留空才用这里的值 |
 | `joinMessageGapSeconds` | `15` | 分条间隔秒数（用 `ctx.waitUntil` 后台延迟发送，不阻塞 cron）；`0`=连发 |
 | `joinMessageCooldownMinutes` | `0` | 同一玩家两次私聊的最小间隔；`0`=不限制（每次进服都发）。>0 可防重连刷屏 |
 | `joinEventRepeatGuardMinutes` | `3` | **几秒内重复进服**去重窗口（退出马上重进、换边重连等）。`0`=不限制 |
@@ -111,7 +111,7 @@
 | 配置项 | 当前值 | 含义 | 运行时开关 |
 | --- | --- | --- | --- |
 | `truckNoticeEnabled` | `true` | 播报总开关 | `truck_notice='0'` |
-| `truckNotice` | 卡车规则长文案（128 字，单条广播发完） | 播报内容 | — |
+| `truckNotice` | 卡车规则长文案（128 字，单条广播发完） | 播报内容（**兜底**）。⚠️ 平时改去面板（`/dashboard` → 文案 → 「卡车规则播报文案」，存 D1 `settings.truckNotice`） | — |
 | `truckNoticeIntervalMinutes` | `15` | 距上次**成功**播报的最小间隔（分钟） | — |
 
 ### 6.2 饭点提醒
