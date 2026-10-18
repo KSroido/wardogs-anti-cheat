@@ -93,12 +93,19 @@ export async function cashFinalSample(env: Env, matchId: string, epoch: number):
       await db.logError(env.DB, "cash", `post-match sample: /players unavailable (status=${players.status})`);
       return;
     }
+    const list = extractPlayerList(players.data);
+    // 全场都是 0 = 这一局的钱已经被清过了（换局后 1~2 分钟才归零，补采可能正好落在那一分钟）：
+    // 没什么可补的，而且写下去只会在旧局曲线尾巴上加一个 0 点。跳过（不写标记 → 下次事件还会试）
+    if (list.length > 0 && list.every((p) => !p.cash)) {
+      console.log("[cash] post-match sample skipped: all cash are 0 (already wiped)");
+      return;
+    }
     const at = nowIso();
     // 地图只用于展示：取 flags.current_map（hook 换局时写进去的），省一次 /status 请求
     const map = (await db.getFlag(env.DB, "current_map")) || "";
-    await writeCashSample(env, matchId, epoch, extractPlayerList(players.data), map, at);
+    await writeCashSample(env, matchId, epoch, list, map, at);
     await db.setFlag(env.DB, POST_SAMPLE_FLAG, `${key}@${at}`);
-    console.log(`[cash] post-match sample: match=${matchId} epoch=${epoch} at=${at}`);
+    console.log(`[cash] final sample: match=${matchId} epoch=${epoch} players=${list.length} at=${at}`);
   } catch (e) {
     console.log("[cash] post-match sample failed:", e);
     try {

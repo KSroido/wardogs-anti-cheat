@@ -162,7 +162,7 @@ export async function ingest(request: Request, env: Env, ctx: ExecutionContext):
       const matchId = pick<string>(ev, "matchId", "MatchId", "");
       if (!matchId) continue;
       if (state === "MatchState.PreMatch") {
-        await maybeResetMatch(env, matchId, "pre");
+        await onPreMatch(env, ctx, matchId);
       } else if (state.startsWith("MatchState.Playing")) {
         await maybeResetMatch(env, matchId, "playing");
       } else if (state === "MatchState.PostMatch" || state.startsWith("MatchState.PostMatch.")) {
@@ -223,10 +223,25 @@ async function roundKey(env: Env): Promise<{ match: string; epoch: string }> {
 }
 
 /**
+ * 新一局开始（`match_state PreMatch`）：先给**上一局**补一次赚钱采样，再走换局重置。
+ *
+ * 为什么在这里补：`PostMatch` 并不可靠（实测 2026-10-17 18:04 之后 11 小时没收到一条，
+ * 而 PreMatch 每局必到 —— 它才是 epoch 的驱动信号）。PreMatch 到达时**旧局的钱通常还没被清**
+ * （实测是换局后 1~2 分钟才归零），所以这一采正好抓到上一局的最终值；而且它记在**旧的**
+ * (matchId, epoch) 上，不会污染新局。
+ */
+async function onPreMatch(env: Env, ctx: ExecutionContext, matchId: string): Promise<void> {
+  const before = await roundKey(env); // 旧局（epoch 还没 +1）
+  await maybeResetMatch(env, matchId, "pre");
+  if (!before.match) return; // 从没见过上一局（冷启动）→ 没什么可补的
+  ctx.waitUntil(cashFinalSample(env, before.match, Number(before.epoch) || 0));
+}
+
+/**
  * 本局结束（`match_state PostMatch`）：推进 phase，**顺手让赚钱统计补采一次**。
  *
- * 为什么要补采：钱**不在 feed 里**（feed 只有 killed 事件，没有金额字段），只能靠轮询 `/players`；
- * cron 每分钟一次，玩家在「最后一次采样」之后赚的钱会漏。局末补采把「刚结束那一局的最终值」抓下来。
+ * 这是最理想的补采时机（钱还没清、且明确是「本局结束」）；但 feed 不保证推 PostMatch，
+ * 所以 `PreMatch` 那条路径也补一次（两处共用 `flags.cash_post_sample` 去重，同一局只采一次）。
  *
  * ⚠️ 只有当这一局还是**同一局**（`current_match` / `match_epoch` 都没变）时才补采：
  * 若新一局的 PreMatch 先到（epoch 已 +1），补采会把上一局的余额记进新局 —— 正是那个

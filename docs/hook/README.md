@@ -19,9 +19,11 @@
 5. 禁止武器硬规则（`cause` 命中禁止武器名单：`atmine`/`sr_04`/`mmgl`）→ 立即**踢出**使用者。名单存 D1 `settings.bannedWeapons`（面板可改）。
 6. VAC / Steam 区域 / 等级 / 可见性查询（`src/shared/steam.ts`）。
 7. `matchId` / `match_state` 变化时重置全服业力 + 欢迎在线赞助商。
-8. `match_state PostMatch`（本局结束）时**顺手给赚钱统计补采一次** `/players`（每局只多 1 次 NW 请求；
-   钱不在 feed 里、cron 每分钟才采一次，补采把「刚结束那一局的最终值」抓下来。见
-   [../shared/MECHANISMS.md](../shared/MECHANISMS.md#对局赚钱统计cash) 与 `src/shared/cash.ts`）。
+8. `match_state` 换局时**顺手给赚钱统计补采一次** `/players`（每局只多 1 次 NW 请求；钱不在 feed 里、
+   cron 每分钟才采一次，补采把「刚结束那一局的最终值」抓下来）：
+   `PostMatch` 是最理想的时机，但它**不保证送达**（实测出现过 11 小时没有一条），
+   所以 `PreMatch` 也补一次（记在**旧局**的 epoch 上，不会污染新局）。见
+   [../shared/MECHANISMS.md](../shared/MECHANISMS.md#对局赚钱统计cash) 与 `src/shared/cash.ts`。
 9. 提供 GET 后台查询接口。
 
 ## 路由（`https://wardogs.ksroido.art/…`）

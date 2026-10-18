@@ -223,10 +223,13 @@ else {
   `samples` 不再增长 = 已离场（`/cash` 页面标「提前退出」，**成绩照算**）。
 - **局末补采（hook 侧，2026-10-18 加）**：钱**不在 feed 里**（实测 38,993 条原始转发，
   `cash`/`money`/`loot` 全是玩家名字，没有金额字段），只能轮询。cron 每分钟一次，
-  玩家在「最后一次采样」之后赚的钱会漏 → hook 收到 `match_state PostMatch` 时**立刻补采一次**
-  `/players`（每局只多 1 次 NW 请求），把刚结束那一局的最终值抓下来。
-  去重标记 `flags.cash_post_sample`（`<matchId>:<epoch>@<at>`，NW 重发同一 POST 不会重复采）；
-  **只有这一局还没被新局顶掉时才补**（`current_match`/`match_epoch` 都没变），否则会把上一局的余额记进新局。
+  玩家在「最后一次采样」之后赚的钱会漏 → hook 在**换局信号**上补采一次 `/players`（每局只多 1 次 NW 请求），
+  把刚结束那一局的最终值抓下来：
+  - `match_state PostMatch`（最理想：钱还没清）—— 但实测它**不保证送达**（出现过 11 小时没有一条）；
+  - `match_state PreMatch` —— 每局必到（它是 `match_epoch` 的驱动信号），此时旧局的钱通常还没清；
+    采样记在**旧局**的 `(matchId, epoch)` 上，不会污染新局。
+  - 两处共用 `flags.cash_post_sample` 去重（`<matchId>:<epoch>@<at>`，NW 重发同一 POST 不会重复采）；
+    全场都是 0（钱已被清）就跳过不写，免得在旧局曲线尾巴上加 0 点。
 - 换局后的**第一份 cron 样本**会被跳过（flag `cash_seen_epoch`）：实测换局那一分钟 `/players` 里
   还是上一局的钱、下一分钟才清零，记进新局会让榜单虚高、时段统计出负数。
 - 运行时开关 `cash_track`（D1 flag，**默认开**，`'0'` 关闭）。表结构见 `migrations/0008_match_cash.sql`。

@@ -105,7 +105,7 @@ npx wrangler d1 execute wardogs-anticheat --remote --command="SELECT key, value,
 | `cash_track` | 人 | `'0'` = 关闭「对局赚钱统计」采样（**默认开**；关掉后 `/cash` 不再更新，历史保留） | ✅ **开关** |
 | `cash_minute` | cron | 已采样的整分钟（`YYYY-MM-DDTHH:MM`）→ 同一分钟两轮 cron 交叠/重跑时只采第一次 | ❌ 自动维护 |
 | `cash_seen_epoch` | cron | 上一轮采样时的 `match_epoch`：变了说明换局，**跳过换局后的第一份样本**（那份还是上一局的余额） | ❌ 自动维护 |
-| `cash_post_sample` | hook | 局末补采去重标记 `<matchId>:<epoch>@<at>`（`match_state PostMatch` 时补采一次，见 `src/shared/cash.ts`） | ❌ 自动维护 |
+| `cash_post_sample` | hook | 局末补采去重标记 `<matchId>:<epoch>@<at>`（`match_state` 的 `PostMatch` / `PreMatch` 各补一次、同一局只采一次，见 `src/shared/cash.ts`） | ❌ 自动维护 |
 | `announce_kickban` | 人 | `'0'` = 关掉**我们自己的**踢出/封禁全服公告（**默认开**）。NW 那边开了自带的踢出/封禁公告时设成 `'0'`，避免同一件事播两遍；`reason` 仍照写（NW 公告展示的就是它） | ✅ **开关** |
 | `reserved_grant` | 人 | `'0'` = 关闭**暖服免排卡赠送**（只管发卡；抽奖由 `reserved_draw` 独立控制） | ✅ **开关** |
 | `reserved_draw` | 人 | `'0'` = 关闭**暖服每日抽奖**（只管抽奖；发卡由 `reserved_grant` 独立控制） | ✅ **开关** |
