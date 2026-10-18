@@ -1,15 +1,19 @@
 // 夜间模式：北京时间到点，自动关 / 开一批检测开关
 //
-//   北京 01:00（`nightModeOffTime`）→ **关掉**：
+//   到点**关**（默认北京 00:30，面板可改）：
 //     - Steam 风险四项（D1 flags，见 cron/region.ts：非 "0" 即开）
 //       `region_country` / `region_level` / `region_privacy` / `region_noprofile`
 //     - Nightwatch「Automation → High Ping Kick」的两个开关（`workspaceEnabled` + `enabled`）
-//   北京 10:00（`nightModeOnTime`）→ **把上面这些重新打开**
+//   到点**开**（默认北京 10:00，面板可改）→ 把上面这些重新打开
 //
 // ⚠️ **只在到点那一刻（+宽限）执行，不追溯**：不做「错过了就补一次」——
 // 过了宽限窗口就当这天没发生。（宽限只是容忍 cron 抖动，和饭点提醒同款。）
 // 每个方向每天最多执行一次：flag `night_mode_off` / `night_mode_on` 存 `YYYY-MM-DD HH:MM`（北京）。
 // 执行失败**条件回滚** flag → 宽限窗口内下一分钟自动重试。
+//
+// 可调项（都存 D1 `settings`，面板「夜间模式时间」板块可改，留空/非法用 config.ts 兜底）：
+//   `night_mode_off_time`（HH:MM）/ `night_mode_on_time`（HH:MM）/ `night_mode_grace`（分钟）
+// 运行时开关：D1 flag `night_mode`（**默认开**，`'0'` 才关；面板「功能开关」里有）。
 //
 // 注意：`region_vac`（VAC/游戏封禁）**不在**这批里，要单独在面板控制。
 
@@ -24,6 +28,8 @@ const REGION_KEYS = ["region_country", "region_level", "region_privacy", "region
 
 const OFF_LAST_KEY = "night_mode_off";
 const ON_LAST_KEY = "night_mode_on";
+/** 运行时开关（D1 flag）：默认开，`'0'` 才关 */
+const SWITCH_KEY = "night_mode";
 
 /** NW high-ping-kick 可写的键；`effectiveEnabled` 是只读派生字段，**别写回去** */
 const HPK_BOOL_KEYS = ["workspaceEnabled", "enabled"] as const;
@@ -39,17 +45,36 @@ function parseHHMM(s: string): number | null {
   return hh * 60 + mm;
 }
 
+/** 读面板上的时刻设置（`HH:MM`）；留空/非法 → 用 config 兜底 */
+async function timeSetting(env: Env, key: string, fallback: string): Promise<string> {
+  const raw = ((await db.getSetting(env.DB, key)) ?? "").trim();
+  return parseHHMM(raw) === null ? fallback : raw;
+}
+
+/** 读面板上的分钟数；留空/非法 → 兜底；再夹到 [min, max] */
+async function numSetting(env: Env, key: string, fallback: number, min: number, max: number): Promise<number> {
+  const raw = ((await db.getSetting(env.DB, key)) ?? "").trim();
+  const n = raw === "" ? NaN : Number(raw); // ⚠️ 空串不能当 0
+  const v = Number.isFinite(n) ? n : fallback;
+  return Math.min(max, Math.max(min, Math.floor(v)));
+}
+
 /** 当前是否正好命中某个时间点；命中返回 { key, slot, want }，否则 null */
-function dueSlot(day: string, minutes: number): { key: string; slot: string; want: boolean } | null {
-  const grace = Math.max(1, Math.floor(CONFIG.nightModeGraceMinutes));
+function dueSlot(
+  day: string,
+  minutes: number,
+  offTime: string,
+  onTime: string,
+  graceMinutes: number
+): { key: string; slot: string; want: boolean } | null {
   const points = [
-    { key: OFF_LAST_KEY, time: CONFIG.nightModeOffTime, want: false },
-    { key: ON_LAST_KEY, time: CONFIG.nightModeOnTime, want: true }
+    { key: OFF_LAST_KEY, time: offTime, want: false },
+    { key: ON_LAST_KEY, time: onTime, want: true }
   ];
   for (const p of points) {
     const target = parseHHMM(p.time);
     if (target === null) continue;
-    if (minutes >= target && minutes < target + grace) {
+    if (minutes >= target && minutes < target + graceMinutes) {
       return { key: p.key, slot: `${day} ${String(p.time).trim()}`, want: p.want };
     }
   }
@@ -58,10 +83,15 @@ function dueSlot(day: string, minutes: number): { key: string; slot: string; wan
 
 /** 每分钟由 cron 调用；99% 的分钟在这里就 return 了（不碰 NW） */
 export async function nightMode(env: Env): Promise<void> {
-  if (!CONFIG.nightModeEnabled) return;
+  if (!CONFIG.nightModeEnabled) return; // 编译期总开关
+  if ((await db.getFlag(env.DB, SWITCH_KEY)) === "0") return; // 运行时开关（面板，默认开）
+
+  const offTime = await timeSetting(env, "night_mode_off_time", CONFIG.nightModeOffTime);
+  const onTime = await timeSetting(env, "night_mode_on_time", CONFIG.nightModeOnTime);
+  const graceMinutes = await numSetting(env, "night_mode_grace", CONFIG.nightModeGraceMinutes, 1, 60);
 
   const { day, minutes } = beijingDayMinutes(Date.now());
-  const due = dueSlot(day, minutes);
+  const due = dueSlot(day, minutes, offTime, onTime, graceMinutes);
   if (!due) return;
 
   // 每个方向每天一次：先在 D1 上原子抢锁（cron 会重叠，见 notice.ts 的说明）

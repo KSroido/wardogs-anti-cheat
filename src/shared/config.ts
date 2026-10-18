@@ -208,7 +208,7 @@ export const CONFIG = {
    */
   nightModeEnabled: true,
   /** 关闭时刻（北京时间 `HH:MM`）：Steam 风险四项 + NW「High Ping Kick」两项一起关 */
-  nightModeOffTime: "01:00",
+  nightModeOffTime: "00:30",
   /** 恢复时刻（北京时间 `HH:MM`）：把上面那批开关重新打开 */
   nightModeOnTime: "10:00",
   /**

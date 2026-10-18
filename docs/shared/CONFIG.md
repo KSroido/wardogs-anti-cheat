@@ -212,7 +212,7 @@
 | `reservedAutoTargetPlayers` | `90` | 期望调整到 Y 人（**兜底值**；实际取 D1 `settings.reserved_auto_target`，面板可改） | — |
 | `reservedAutoServerCapFallback` | `100` | 读不到 NW `maxPlayers` 时的服务器上限兜底 | — |
 | `nightModeEnabled` | `true` | **夜间模式**编译期总开关：北京到点自动关/开一批检测开关 | — |
-| `nightModeOffTime` | `"01:00"` | 关闭时刻（**北京时间** `HH:MM`）：Steam 风险四项 + NW「High Ping Kick」两项 | — |
+| `nightModeOffTime` | `"00:30"` | 关闭时刻（**北京时间** `HH:MM`）：Steam 风险四项 + NW「High Ping Kick」两项 | — |
 | `nightModeOnTime` | `"10:00"` | 恢复时刻（**北京时间** `HH:MM`） | — |
 | `nightModeGraceMinutes` | `2` | 到点后的宽限分钟数（容忍 cron 抖动）。**不是追溯**：过了就当这天没发生 | — |
 | `tickAutoEnabled` | `true` | **对局计分间隔（Tick）自动切换**编译期总开关（运行时另有 flag `tick_auto`，**默认开**） | `tick_auto='0'` 关闭 |

@@ -68,6 +68,16 @@ export const TICK_KEYS = TICK_META.flatMap((m) => [
   { key: m.secKey, fallback: String(m.defSec) }
 ]);
 
+/**
+ * 「夜间模式」的可调项：2 个时刻（`HH:MM`，北京时间）+ 到点后的宽限分钟，面板可改。
+ * 到点会关/开：Steam 风险四项 + NW「High Ping Kick」两项（开关是「功能开关」里的 `night_mode`）。
+ */
+export const NIGHT_META: { key: string; label: string; suffix: string; fallback: string; numeric?: boolean }[] = [
+  { key: "night_mode_off_time", label: "关闭时刻", suffix: "（北京时间 HH:MM）", fallback: CONFIG.nightModeOffTime },
+  { key: "night_mode_on_time", label: "打开时刻", suffix: "（北京时间 HH:MM）", fallback: CONFIG.nightModeOnTime },
+  { key: "night_mode_grace", label: "到点后的宽限", suffix: "分钟（容忍 cron 抖动，不是追溯）", fallback: String(CONFIG.nightModeGraceMinutes), numeric: true }
+];
+
 export const SWITCH_FLAGS: { key: string; label: string; defaultOff?: boolean }[] = [
   { key: "region_country", label: "Steam 风险：区域黑名单（真封禁）" },
   { key: "region_level", label: "Steam 风险：等级过低（真封禁）" },
@@ -80,6 +90,7 @@ export const SWITCH_FLAGS: { key: string; label: string; defaultOff?: boolean }[
   { key: "reserved_draw", label: "暖服抽奖（每天一次，随机 1 人）" },
   { key: "reserved_auto", label: "预留位数量自动调整（把「空着的预留位」调到目标值：空太多就 −1、快用满就 +1，每轮只动 1 个）", defaultOff: true },
   { key: "tick_auto", label: "对局计分间隔（Tick）自动切换（按「对局计分间隔」板块的时段表改 NW 的 scorePeriod）" },
+  { key: "night_mode", label: "夜间模式（按「夜间模式时间」板块，到点自动关/开 Steam 风险四项 + NW 高延迟踢人）" },
   { key: "warmup_tip", label: "暖服提示悄悄话" },
   { key: "truck_notice", label: "卡车规则定时播报" },
   { key: "meal_notice", label: "饭点提醒" },
@@ -144,6 +155,7 @@ const LIST_META = ${JSON.stringify(LIST_META)};
 const TEXT_META = ${JSON.stringify(TEXT_META)};
 const NUM_META = ${JSON.stringify(NUM_META)};
 const TICK_META = ${JSON.stringify(TICK_META)};
+const NIGHT_META = ${JSON.stringify(NIGHT_META)};
 const SWITCH_FLAGS = ${JSON.stringify(SWITCH_FLAGS)};
 function renderSwitches(sw){
   document.getElementById("switches").innerHTML = SWITCH_FLAGS.map(function(s){
@@ -231,6 +243,24 @@ function saveTick(){
     flash(bad.length?("部分保存失败："+JSON.stringify(bad[0])):"已保存对局计分间隔时段表");
   });
 }
+// 夜间模式：关闭时刻 / 打开时刻（北京时间 HH:MM）+ 到点后的宽限分钟
+function renderNight(nums){
+  document.getElementById("nights").innerHTML = NIGHT_META.map(function(m){
+    var v=(nums&&nums[m.key]!==undefined&&nums[m.key]!==null)?nums[m.key]:m.fallback;
+    return '<label class="numitem">'+esc(m.label)+
+      '<input class="num" id="ng-'+m.key+'" value="'+esc(v)+'" style="width:'+(m.numeric?56:62)+'px"'+(m.numeric?' inputmode="numeric"':'')+'>'+
+      (m.suffix?'<span class="numsuffix">'+esc(m.suffix)+'</span>':'')+'</label>';
+  }).join("") + '<button onclick="saveNight()">保存</button>';
+}
+function saveNight(){
+  Promise.all(NIGHT_META.map(function(m){
+    var el=document.getElementById("ng-"+m.key);
+    return api("/texts/"+m.key, {method:"POST", body:JSON.stringify({value:(el?el.value:"").trim()})});
+  })).then(function(rs){
+    var bad=rs.filter(function(r){return !r||!r.ok;});
+    flash(bad.length?("部分保存失败："+JSON.stringify(bad[0])):"已保存夜间模式时间");
+  });
+}
 function toggleSwitch(el){
   var key=el.getAttribute("data-key");
   api("/switches/"+key, {method:"POST", body:JSON.stringify({value:el.checked?"1":"0"})}).then(function(r){
@@ -239,7 +269,7 @@ function toggleSwitch(el){
 }
 api("", {method:"GET"}).then(function(st){
   if(!st||!st.lists){document.getElementById("switches").textContent="加载失败（检查 token）";document.getElementById("lists").textContent="";document.getElementById("reserved").textContent="";document.getElementById("tx-${BANNED_WEAPONS_KEY}").textContent="";return;}
-  renderSwitches(st.switches); renderLists(st.lists); renderTexts(st.texts||{}); renderNums(st.nums||{}); renderTick(st.nums||{}); renderReserved(st.reservedValid||[]); renderBannedWeapons(st.lists["${BANNED_WEAPONS_KEY}"]||[]); renderAutoLast(st.reservedAutoLast); renderRalog(st.reservedAutoLog||[]);
+  renderSwitches(st.switches); renderLists(st.lists); renderTexts(st.texts||{}); renderNums(st.nums||{}); renderTick(st.nums||{}); renderNight(st.nums||{}); renderReserved(st.reservedValid||[]); renderBannedWeapons(st.lists["${BANNED_WEAPONS_KEY}"]||[]); renderAutoLast(st.reservedAutoLast); renderRalog(st.reservedAutoLog||[]);
 });
 // 快照里的 at 存的是 UTC ISO 串（\`...Z\`）；面板一律显示**北京时间（UTC+8）**。
 // 存储不动（UTC 是唯一无歧义的），只在渲染时换算。
@@ -322,6 +352,10 @@ function renderReserved(ids){
 <p class="hint">按北京时间自动改 NW 的 <code>scorePeriod</code>（两次计分之间隔多少秒，NW 允许 18~30）。每段从「起点小时」生效到下一段的起点小时（最后一段绕到次日 0 点）。开关在下面「功能开关」里。</p>
 <div class="nums" id="ticks">加载中…</div>
 </section>
+<section><h2>夜间模式时间</h2>
+<p class="hint">到点自动 <b>关</b>／<b>开</b>：Steam 风险四项（区域黑名单 / 等级过低 / 账号私密 / 未创建资料页）+ NW「High Ping Kick」的两个开关。<b>只在到点那一刻（+宽限）执行，不追溯</b>（错过就跳过这天，第二天照常）。开关在下面「功能开关」里。</p>
+<div class="nums" id="nights">加载中…</div>
+</section>
 <section><h2>有效预留位（只读）</h2><div id="reserved">加载中…</div></section>
 <section><h2>禁止武器名单（命中即封禁）</h2>
 <p class="hint">填 <code>cause</code> 关键字（子串匹配、忽略大小写），一行一个或空格分隔。命中即封禁使用者（<b>不受满人限制</b>）。留空 = 回退到代码里的默认名单。<br>
@@ -356,9 +390,9 @@ export async function dashboardApi(env: Env, request: Request): Promise<Response
       const v = await db.getSetting(env.DB, t.key);
       texts[t.key] = v && v.trim() ? v : t.fallback;
     }
-    // 数字类（预留位自动调整的参数 + 对局计分间隔的时段表）：同样读 settings，没有就回显默认值
+    // 数字/时刻类（预留位自动调整 + 对局计分间隔 + 夜间模式时间）：同样读 settings，没有就回显默认值
     const nums: Record<string, string> = {};
-    for (const n of [...NUM_META, ...TICK_KEYS]) {
+    for (const n of [...NUM_META, ...TICK_KEYS, ...NIGHT_META]) {
       const v = await db.getSetting(env.DB, n.key);
       nums[n.key] = v && v.trim() ? v : n.fallback;
     }
@@ -394,7 +428,12 @@ export async function dashboardApi(env: Env, request: Request): Promise<Response
     if (kind === "texts") {
       // 文本/数字都存这里（原样保存，可含换行）；空串 = 回退 config 默认值
       const text = String(body.value ?? "");
-      const known = [...TEXT_META.map((t) => t.key), ...NUM_META.map((n) => n.key), ...TICK_KEYS.map((k) => k.key)];
+      const known = [
+        ...TEXT_META.map((t) => t.key),
+        ...NUM_META.map((n) => n.key),
+        ...TICK_KEYS.map((k) => k.key),
+        ...NIGHT_META.map((n) => n.key)
+      ];
       if (!known.includes(key)) return json({ error: "unknown text key" }, 400);
       await db.setSetting(env.DB, key, text);
       return json({ ok: true, key, length: text.length });
