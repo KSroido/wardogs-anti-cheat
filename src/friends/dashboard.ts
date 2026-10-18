@@ -201,22 +201,32 @@ api("", {method:"GET"}).then(function(st){
   if(!st||!st.lists){document.getElementById("switches").textContent="加载失败（检查 token）";document.getElementById("lists").textContent="";document.getElementById("reserved").textContent="";document.getElementById("tx-${BANNED_WEAPONS_KEY}").textContent="";return;}
   renderSwitches(st.switches); renderLists(st.lists); renderTexts(st.texts||{}); renderNums(st.nums||{}); renderReserved(st.reservedValid||[]); renderBannedWeapons(st.lists["${BANNED_WEAPONS_KEY}"]||[]); renderAutoLast(st.reservedAutoLast);
 });
+// 快照里的 at 存的是 UTC ISO 串（\`...Z\`）；面板一律显示**北京时间（UTC+8）**。
+// 存储不动（UTC 是唯一无歧义的），只在渲染时换算。
+function bj(s){
+  if(!s) return "";
+  var t=Date.parse(s);
+  if(!isFinite(t)) return String(s);
+  var d=new Date(t+8*3600*1000);
+  function p(n){return (n<10?"0":"")+n;}
+  return d.getUTCFullYear()+"-"+p(d.getUTCMonth()+1)+"-"+p(d.getUTCDate())+" "+p(d.getUTCHours())+":"+p(d.getUTCMinutes())+":"+p(d.getUTCSeconds());
+}
 function renderAutoLast(raw){
   var el=document.getElementById("auto-last");
   if(!el) return;
   var o=null; try{ o=raw?JSON.parse(raw):null; }catch(e){ o=null; }
   if(!o){ el.innerHTML='<p class="hint">还没有调整记录（开关打开后，第一次到达检测间隔才会有）。</p>'; return; }
   if(o.blocked){
-    el.innerHTML='<p class="hint">上次<b>没调</b>（'+esc(o.blocked)+'）：<b>'+esc(o.at||"")+'</b>　在线 <b>'+o.online+'</b> 人　'+
+    el.innerHTML='<p class="hint">上次<b>没调</b>（'+esc(o.blocked)+'）：<b>'+esc(bj(o.at))+'</b>（北京时间）　在线 <b>'+o.online+'</b> 人　'+
       '本来想把预留位上限 <b>'+o.from+'</b> → <b>'+o.to+'</b></p>';
     return;
   }
   if(o.corrected){
-    el.innerHTML='<p class="hint">上次<b>把超界的值拉回区间</b>（'+esc(o.corrected)+'）：<b>'+esc(o.at||"")+'</b>　在线 <b>'+o.online+'</b> 人　'+
+    el.innerHTML='<p class="hint">上次<b>把超界的值拉回区间</b>（'+esc(o.corrected)+'）：<b>'+esc(bj(o.at))+'</b>（北京时间）　在线 <b>'+o.online+'</b> 人　'+
       '预留位上限 <b>'+o.from+'</b> → <b>'+o.to+'</b></p>';
     return;
   }
-  el.innerHTML='<p class="hint">上次调整：<b>'+esc(o.at||"")+'</b>　在线 <b>'+o.online+'</b> 人　预留位上限 <b>'+o.from+'</b> → <b>'+o.to+'</b>'+
+  el.innerHTML='<p class="hint">上次调整：<b>'+esc(bj(o.at))+'</b>（北京时间）　在线 <b>'+o.online+'</b> 人　预留位上限 <b>'+o.from+'</b> → <b>'+o.to+'</b>'+
     '（'+((o.delta>0)?"+":"")+o.delta+'，目标 '+o.target+'，服务器上限 '+o.maxPlayers+'）</p>';
 }
 function renderBannedWeapons(vals){

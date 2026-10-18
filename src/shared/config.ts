@@ -49,7 +49,8 @@ export const CONFIG = {
   killsMinKd: 3.5,
 
   // 重度疑似作弊：击杀 > severeMinKills 且 K/D >= severeMinKd 且爆头率 >= severeMinHeadshotPercent → 扣 severeAmount
-  severeMinKills: 10,
+  // （2026-10-18：severeMinKills 从 10 提到 15 → 要 **16 个头**才触发，别在第一条命就动手）
+  severeMinKills: 15,
   severeMinKd: 10,
   severeMinHeadshotPercent: 70,
   severeAmount: 100,
