@@ -184,6 +184,9 @@ hook 收到后落 D1 `feed_events` 表（UNIQUE(type, event_id) 防重发），c
 > 注意两点：① 游戏 `GET /v1/status` 的 `map` **已经是地图名**（实测 `Zestafona`）/ `alternator` 里也是它，
 > 只有 `/v1/rotation` 的 `entries[].map` 才是世界名；② `experiences` 前缀**不是**地图名（`Detroit`/`Madrid`
 > 是内部代号，曾因此把「本轮地图」显示成 `Detroit`）。
+>
+> ⚠️ 历史提示：提交 `277307f` 的**提交信息**写成「NorthAmerica=Detroit、Europe=Madrid」（写错了，
+> 那是内部代号），该提交**实际的代码**是上表的 `Zestafona` / `Ozeti`。已推送的历史不改写，**以本表为准**。
 
 ## 5. 击杀分类（载具 vs 步兵）
 
