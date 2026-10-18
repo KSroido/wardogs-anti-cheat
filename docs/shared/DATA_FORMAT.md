@@ -171,9 +171,18 @@ hook 收到后落 D1 `feed_events` 表（UNIQUE(type, event_id) 防重发），c
 | `cause` 前缀 | `killClass` | `kill_class` | 见 §5 |
 | `distance`（厘米） | `distanceM`（米） | `distance_m` | **Season 2 落库**（迁移 0009）；1cm = 0.01m |
 
-> **地图展示**：库里 / 原始数据里的 `mapName` 是**世界名**（`Kavkazi` / `Europe` / `North America` / `Russia`），
-> 群友看的是**游戏内地图名**（`Bakurani` / `Ozeti` / `Zestafona` / `Saburtulo`）。
-> 展示层（`/cash` 页面、QQ 机器人 `/对局情况`）用 `shared/util.ts` 的 `mapDisplayName()` 翻译，**落库仍存世界名**。
+> **地图展示**：库里 / 原始数据里的 `mapName` 是**世界名**（`Kavkazi` / `NorthAmerica` / `Europe` / `Russia`，
+> 即服务器 `RotationEntries` 的 `Map=`），群友看的是**游戏内地图名**（`Bakurani` / `Detroit` / `Madrid` / `Saburtulo`）：
+>
+> | `Map=`（世界名） | `Experiences=` | 地图名 |
+> | --- | --- | --- |
+> | `Kavkazi` | `Bakurani_KOTH_02` | `Bakurani` |
+> | `NorthAmerica` | `Detroit_KOTH_01` | `Detroit` |
+> | `Europe` | `Madrid_KOTH_01` | `Madrid` |
+>
+> 展示层（`/cash` 页面、QQ 机器人 `/查对局`）用 `shared/util.ts` 的 `mapDisplayName()` 翻译，**落库仍存世界名**。
+> 注意游戏 `GET /v1/status` 的 `map` **已经是地图名**（实测 `Bakurani`），只有 `/v1/rotation` 的
+> `entries[].map` 才是世界名；两处都可从 `experiences` 前缀直接取地图名。
 
 ## 5. 击杀分类（载具 vs 步兵）
 
@@ -311,7 +320,7 @@ npx wrangler d1 execute wardogs-anticheat --remote --command="DELETE FROM feed_e
   让 hook 的「局末补采」晚一步撞上清零时不会把好值覆盖成 0）；约 100 行/分钟/服。
 - 用途：选一段时间 `[from, to]` → 对时段内**每一局**累加**每分钟的正增量**，再**跨局加和**
   → 每个人在这段时间赚了多少（局内单调 ⇒ 等于「时段末 − 时段初」；换局清零/掉钱不会被算成负收入）。
-- 采样来源有两处：cron 每分钟一次（`flags.cash_minute` 去重）+ hook 在 `match_state PostMatch` 时
-  **补采一次**（`flags.cash_post_sample` 每局去重，见 `src/shared/cash.ts`）。
+- 采样来源有两处：cron 每分钟一次（`flags.cash_minute` 去重）+ hook 在 `match_state` 换局时
+  **补采一次**（`PostMatch` / `PreMatch` 都会试，`flags.cash_post_sample` 每局去重，见 `src/shared/cash.ts`）。
 - 保留 `config.cashSnapshotRetentionDays`（30 天），cron 每天 00:00 那轮清理更早的行。
 - ⚠️ **从 2026-10-16 起才有数据**。

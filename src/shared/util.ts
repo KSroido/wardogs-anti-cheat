@@ -95,22 +95,33 @@ export function extractMapName(data: unknown): string {
 }
 
 /**
- * 地图：Nightwatch / RCON / 游戏配置文件给的是**世界名**（如 `Europe`），
- * 群友看的是**游戏内地图名**（如 `Ozeti`）。键一律小写。
+ * 地图：落库/原始数据里存的是**世界名**（如 `Kavkazi` / `NorthAmerica` / `Europe`，
+ * 即服务器 game.ini 里 `RotationEntries` 的 `Map=`），群友看的是**游戏内地图名**。
+ *
+ * 权威对应（本服 `RotationEntries`，与游戏 `GET /v1/rotation` 的实际返回一致）：
+ *   Map=Kavkazi       Experiences=Bakurani_KOTH_02 → **Bakurani**
+ *   Map=NorthAmerica  Experiences=Detroit_KOTH_01  → **Detroit**
+ *   Map=Europe        Experiences=Madrid_KOTH_01   → **Madrid**
+ *
  * **只用于展示**——落库仍存世界名（历史数据也能靠这里翻译，不必回填）。
  */
 export const MAP_NAMES: Record<string, string> = {
   kavkazi: "Bakurani",
-  europe: "Ozeti",
-  "north america": "Zestafona",
-  russia: "Saburtulo"
+  northamerica: "Detroit",
+  europe: "Madrid",
+  russia: "Saburtulo" // 本服轮换里没有 Russia（未验证）；认不出的世界名原样返回
 };
+
+/** 世界名归一化：小写 + 去掉空格/下划线/横线（`North America` 与 `NorthAmerica` 都命中） */
+function worldKey(raw: string): string {
+  return raw.trim().toLowerCase().replace(/[\s_-]+/g, "");
+}
 
 /** 世界名 → 游戏内地图名；空值给「—」，认不出的世界名原样返回 */
 export function mapDisplayName(raw: unknown): string {
   const name = String(raw ?? "").trim();
   if (!name) return "—";
-  return MAP_NAMES[name.toLowerCase()] ?? name;
+  return MAP_NAMES[worldKey(name)] ?? name;
 }
 
 /**
