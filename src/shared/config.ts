@@ -217,6 +217,21 @@ export const CONFIG = {
    */
   nightModeGraceMinutes: 2,
 
+  // ---------- 对局计分间隔（Tick）自动切换 ----------
+
+  /** 总开关（编译期）；运行时可用 D1 flag `tick_auto=0` 关闭（面板「功能开关」里有） */
+  tickAutoEnabled: true,
+  /**
+   * 按**北京时间**自动切换 NW 的 `scorePeriod`（对局中两次计分之间隔多少秒；NW 允许 18~30）。
+   * 每段从 `hour` 点起生效，直到**下一段**的 `hour`（最后一段绕到次日 0 点）。
+   * 面板「对局计分间隔」板块可以改成别的小时/秒数（存 D1 settings），这里是兜底默认值。
+   */
+  tickDefault: [
+    { hour: 0, seconds: 30 },
+    { hour: 10, seconds: 24 },
+    { hour: 19, seconds: 20 }
+  ],
+
   // ---------- 禁止武器硬规则 ----------
 
   /**

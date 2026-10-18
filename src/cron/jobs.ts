@@ -20,6 +20,7 @@ import { mealNotice, truckNotice } from "./notice";
 import { regionCheck, steamWhitelistUnban } from "./region";
 import { dailyReservedSlots, refreshReservedValid } from "./reserved";
 import { autoReservedSlots } from "./reserved-auto";
+import { tickAuto } from "./tick";
 
 export async function runMinuteJob(env: Env, ctx?: ExecutionContext): Promise<void> {
   // 0a) 刷新「有效预留位」（cron 拉 NW → 写 flags.reserved_valid）；本轮判定豁免要用
@@ -81,6 +82,10 @@ export async function runMinuteJob(env: Env, ctx?: ExecutionContext): Promise<vo
   // 3.76) 夜间模式：北京 01:00 关掉「Steam 风险」四项 + NW「High Ping Kick」两项，10:00 再打开。
   //       只在到点那一刻（+宽限）执行，**不追溯**；不依赖 list，照常。
   await nightMode(env);
+
+  // 3.78) 对局计分间隔（Tick）按北京时间自动切换（NW `scorePeriod`）——不依赖 list，照常。
+  //       只有「当前时段该有的秒数」和上次设过的不一样时才碰 NW（正常一天三次左右）。
+  await tickAuto(env);
 
   // 3.77) 预留位数量自动调整（`maxReservedSlots`，把人数往期望值 Y 上带）——依赖 list 拿在线人数。
   //       运行时开关 `reserved_auto`（**默认关**）；每 X 分钟才真查一次 NW 设置，其余分钟零请求。

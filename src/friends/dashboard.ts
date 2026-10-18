@@ -52,6 +52,20 @@ export const NUM_META: { key: string; label: string; suffix: string; fallback: s
   { key: "reserved_auto_max", label: "预留位上限", suffix: "（不会调到更高）", fallback: String(CONFIG.reservedAutoMaxSlots) }
 ];
 
+/**
+ * 「对局计分间隔（Tick）」的时段表：每段 = **2 个数字**（起始小时 + 该段秒数），默认 3 段共 **6 个**，面板可改。
+ * 每段从起始小时生效到下一段的起始小时（最后一段绕到次日 0 点）；秒数会被夹到 NW 允许的 18~30。
+ */
+export const TICK_META: { hourKey: string; secKey: string; defHour: number; defSec: number }[] = CONFIG.tickDefault.map(
+  (t, i) => ({ hourKey: `tick_h${i + 1}`, secKey: `tick_s${i + 1}`, defHour: t.hour, defSec: t.seconds })
+);
+
+/** 给 API 回显 / 保存校验用的扁平清单（6 个 key） */
+export const TICK_KEYS = TICK_META.flatMap((m) => [
+  { key: m.hourKey, fallback: String(m.defHour) },
+  { key: m.secKey, fallback: String(m.defSec) }
+]);
+
 export const SWITCH_FLAGS: { key: string; label: string; defaultOff?: boolean }[] = [
   { key: "region_country", label: "Steam 风险：区域黑名单（真封禁）" },
   { key: "region_level", label: "Steam 风险：等级过低（真封禁）" },
@@ -63,6 +77,7 @@ export const SWITCH_FLAGS: { key: string; label: string; defaultOff?: boolean }[
   { key: "reserved_grant", label: "暖服免排卡赠送（每天一次，给最早到的 20 人）" },
   { key: "reserved_draw", label: "暖服抽奖（每天一次，随机 1 人）" },
   { key: "reserved_auto", label: "预留位数量自动调整（在线 A < 期望 Y 就 −1、A ≥ Y 就 +1，每轮只动 1 个）", defaultOff: true },
+  { key: "tick_auto", label: "对局计分间隔（Tick）自动切换（按「对局计分间隔」板块的时段表改 NW 的 scorePeriod）" },
   { key: "warmup_tip", label: "暖服提示悄悄话" },
   { key: "truck_notice", label: "卡车规则定时播报" },
   { key: "meal_notice", label: "饭点提醒" },
@@ -123,6 +138,7 @@ async function api(path, opts){const r=await fetch("/dashboard/api"+path+qs, Obj
 const LIST_META = ${JSON.stringify(LIST_META)};
 const TEXT_META = ${JSON.stringify(TEXT_META)};
 const NUM_META = ${JSON.stringify(NUM_META)};
+const TICK_META = ${JSON.stringify(TICK_META)};
 const SWITCH_FLAGS = ${JSON.stringify(SWITCH_FLAGS)};
 function renderSwitches(sw){
   document.getElementById("switches").innerHTML = SWITCH_FLAGS.map(function(s){
@@ -191,6 +207,25 @@ function saveNums(){
     flash(bad.length?("部分保存失败："+JSON.stringify(bad[0])):"已保存预留位自动调整参数");
   });
 }
+// 对局计分间隔（Tick）时段表：每段「从 X 点起，Y 秒」，6 个数字一次全部保存
+function renderTick(nums){
+  document.getElementById("ticks").innerHTML = TICK_META.map(function(m){
+    var h=(nums&&nums[m.hourKey]!==undefined&&nums[m.hourKey]!==null)?nums[m.hourKey]:m.defHour;
+    var s=(nums&&nums[m.secKey]!==undefined&&nums[m.secKey]!==null)?nums[m.secKey]:m.defSec;
+    return '<label class="numitem">从 <input class="num" id="tk-'+m.hourKey+'" value="'+esc(h)+'" inputmode="numeric"> 点起，'+
+      '<input class="num" id="tk-'+m.secKey+'" value="'+esc(s)+'" inputmode="numeric"> 秒</label>';
+  }).join("") + '<button onclick="saveTick()">保存</button>';
+}
+function saveTick(){
+  var keys=[]; TICK_META.forEach(function(m){keys.push(m.hourKey);keys.push(m.secKey);});
+  Promise.all(keys.map(function(k){
+    var el=document.getElementById("tk-"+k);
+    return api("/texts/"+k, {method:"POST", body:JSON.stringify({value:(el?el.value:"").trim()})});
+  })).then(function(rs){
+    var bad=rs.filter(function(r){return !r||!r.ok;});
+    flash(bad.length?("部分保存失败："+JSON.stringify(bad[0])):"已保存对局计分间隔时段表");
+  });
+}
 function toggleSwitch(el){
   var key=el.getAttribute("data-key");
   api("/switches/"+key, {method:"POST", body:JSON.stringify({value:el.checked?"1":"0"})}).then(function(r){
@@ -199,7 +234,7 @@ function toggleSwitch(el){
 }
 api("", {method:"GET"}).then(function(st){
   if(!st||!st.lists){document.getElementById("switches").textContent="加载失败（检查 token）";document.getElementById("lists").textContent="";document.getElementById("reserved").textContent="";document.getElementById("tx-${BANNED_WEAPONS_KEY}").textContent="";return;}
-  renderSwitches(st.switches); renderLists(st.lists); renderTexts(st.texts||{}); renderNums(st.nums||{}); renderReserved(st.reservedValid||[]); renderBannedWeapons(st.lists["${BANNED_WEAPONS_KEY}"]||[]); renderAutoLast(st.reservedAutoLast);
+  renderSwitches(st.switches); renderLists(st.lists); renderTexts(st.texts||{}); renderNums(st.nums||{}); renderTick(st.nums||{}); renderReserved(st.reservedValid||[]); renderBannedWeapons(st.lists["${BANNED_WEAPONS_KEY}"]||[]); renderAutoLast(st.reservedAutoLast);
 });
 // 快照里的 at 存的是 UTC ISO 串（\`...Z\`）；面板一律显示**北京时间（UTC+8）**。
 // 存储不动（UTC 是唯一无歧义的），只在渲染时换算。
@@ -262,6 +297,10 @@ function renderReserved(ids){
 <div class="nums" id="nums">加载中…</div>
 <div class="row"><div id="auto-last" style="flex:1"></div><button onclick="refreshAutoLast()">刷新</button></div>
 </section>
+<section><h2>对局计分间隔（Tick）自动切换</h2>
+<p class="hint">按北京时间自动改 NW 的 <code>scorePeriod</code>（两次计分之间隔多少秒，NW 允许 18~30）。每段从「起点小时」生效到下一段的起点小时（最后一段绕到次日 0 点）。开关在下面「功能开关」里。</p>
+<div class="nums" id="ticks">加载中…</div>
+</section>
 <section><h2>有效预留位（只读）</h2><div id="reserved">加载中…</div></section>
 <section><h2>禁止武器名单（命中即封禁）</h2>
 <p class="hint">填 <code>cause</code> 关键字（子串匹配、忽略大小写），一行一个或空格分隔。命中即封禁使用者（<b>不受满人限制</b>）。留空 = 回退到代码里的默认名单。<br>
@@ -296,9 +335,9 @@ export async function dashboardApi(env: Env, request: Request): Promise<Response
       const v = await db.getSetting(env.DB, t.key);
       texts[t.key] = v && v.trim() ? v : t.fallback;
     }
-    // 数字类（预留位自动调整的参数）：同样读 settings，没有就回显默认值
+    // 数字类（预留位自动调整的参数 + 对局计分间隔的时段表）：同样读 settings，没有就回显默认值
     const nums: Record<string, string> = {};
-    for (const n of NUM_META) {
+    for (const n of [...NUM_META, ...TICK_KEYS]) {
       const v = await db.getSetting(env.DB, n.key);
       nums[n.key] = v && v.trim() ? v : n.fallback;
     }
@@ -325,7 +364,7 @@ export async function dashboardApi(env: Env, request: Request): Promise<Response
     if (kind === "texts") {
       // 文本/数字都存这里（原样保存，可含换行）；空串 = 回退 config 默认值
       const text = String(body.value ?? "");
-      const known = [...TEXT_META.map((t) => t.key), ...NUM_META.map((n) => n.key)];
+      const known = [...TEXT_META.map((t) => t.key), ...NUM_META.map((n) => n.key), ...TICK_KEYS.map((k) => k.key)];
       if (!known.includes(key)) return json({ error: "unknown text key" }, 400);
       await db.setSetting(env.DB, key, text);
       return json({ ok: true, key, length: text.length });
