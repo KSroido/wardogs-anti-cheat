@@ -24,8 +24,9 @@
 //   ⚠️ Season 2 实测同图多局共用 matchId —— 换局信号是 hook 的 match_epoch（match_state 驱动）。
 
 import { CONFIG } from "../shared/config";
+import { writeCashSample } from "../shared/cash";
 import * as db from "../shared/db";
-import type { Env, MatchCashSample, MatchCashSeriesPoint } from "../shared/types";
+import type { Env } from "../shared/types";
 import { nowIso, type PlayerInfo } from "../shared/util";
 
 /** 开关（D1 flag）：`"0"` 关闭（默认开） */
@@ -72,48 +73,11 @@ async function cashPollInner(env: Env, list: PlayerInfo[], matchId: string, map:
   if (minute === (await db.getFlag(env.DB, CASH_MINUTE_FLAG))) return; // 这一分钟已经采过了
   await db.setFlag(env.DB, CASH_MINUTE_FLAG, minute);
 
-  const rows: MatchCashSample[] = [];
-  for (const p of list) {
-    if (!p.steamId) continue;
-    rows.push({
-      matchId,
-      steamId: p.steamId,
-      name: p.name,
-      faction: p.faction,
-      map,
-      cash: p.cash,
-      at
-    });
-  }
-  if (rows.length) await db.upsertMatchCash(env.DB, matchId, epoch, rows);
-
-  // 同一份数据再按阵营汇总一次，存成时间序列 → `/cash` 那张「CASH THIS MATCH」图
-  // （三队各自的总额 + 三队合计；算法和 NW 面板自己一样：按当前在场的人求和）。
-  // 没有阵营名的（空串）不计入 —— NW 的 Total 也是「三个队相加」，不是「全服相加」。
-  const byFaction = new Map<string, MatchCashSeriesPoint>();
-  for (const p of list) {
-    const f = (p.faction || "").trim();
-    if (!f) continue;
-    const cur = byFaction.get(f) ?? { faction: f, cash: 0, players: 0 };
-    cur.cash += p.cash;
-    cur.players += 1;
-    byFaction.set(f, cur);
-  }
-  if (byFaction.size) await db.insertCashSeries(env.DB, matchId, epoch, at, [...byFaction.values()]);
-
-  // 逐人每分钟快照 → `/cash` 的「时间段赚钱统计」（时段末 cash − 时段初 cash）。
-  // `match_cash` 只留了每局最大值，算不出「时段初的值」，所以必须单独存这份。
-  await db.insertCashSnapshots(
-    env.DB,
-    matchId,
-    epoch,
-    minute,
-    rows.map((r) => ({ steamId: r.steamId, name: r.name, faction: r.faction, cash: r.cash })),
-    at
-  );
+  // 三张表的写入是共享逻辑（hook 的「局末补采」也走同一个函数，见 src/shared/cash.ts）
+  await writeCashSample(env, matchId, epoch, list, map, at);
 
   // 整点顺带清理过期快照（一天一次就够，多删无害；D1 免费额度友好）
-  if (at.slice(11, 16) === "00:00") {
+  if (minute.endsWith("T00:00")) {
     await db.pruneCashSnapshots(env.DB, CONFIG.cashSnapshotRetentionDays);
   }
 }

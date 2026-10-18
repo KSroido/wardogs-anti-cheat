@@ -1,6 +1,7 @@
 ﻿// 事件处理编排：接收转发 → 归一化 → 落库 → 聚合 → 判定扣业力 → 可能踢出
 
 import { CONFIG } from "../shared/config";
+import { cashFinalSample } from "../shared/cash";
 import * as db from "../shared/db";
 import { banAlreadyBanned, banPlayer, broadcast, kickPlayer } from "../shared/rcon";
 import { evaluateRules } from "./rules";
@@ -165,7 +166,7 @@ export async function ingest(request: Request, env: Env, ctx: ExecutionContext):
       } else if (state.startsWith("MatchState.Playing")) {
         await maybeResetMatch(env, matchId, "playing");
       } else if (state === "MatchState.PostMatch" || state.startsWith("MatchState.PostMatch.")) {
-        await maybeResetMatch(env, matchId, "post");
+        await onPostMatch(env, ctx, matchId);
       }
       continue;
     }
@@ -213,6 +214,32 @@ function parsePhase(raw: string | null): [string, string, string] {
  * （两个并发请求看到同样的旧值，UPDATE 都会命中）。phase 里放了唯一戳，
  * CAS 到唯一戳只有一个请求能成功 —— 这是真正的互斥点。
  */
+/** 「本局」的当前标识（`current_match` + `match_epoch`），用于判断换局前后是否还是同一局 */
+async function roundKey(env: Env): Promise<{ match: string; epoch: string }> {
+  return {
+    match: (await db.getFlag(env.DB, "current_match")) || "",
+    epoch: (await db.getFlag(env.DB, "match_epoch")) || "0"
+  };
+}
+
+/**
+ * 本局结束（`match_state PostMatch`）：推进 phase，**顺手让赚钱统计补采一次**。
+ *
+ * 为什么要补采：钱**不在 feed 里**（feed 只有 killed 事件，没有金额字段），只能靠轮询 `/players`；
+ * cron 每分钟一次，玩家在「最后一次采样」之后赚的钱会漏。局末补采把「刚结束那一局的最终值」抓下来。
+ *
+ * ⚠️ 只有当这一局还是**同一局**（`current_match` / `match_epoch` 都没变）时才补采：
+ * 若新一局的 PreMatch 先到（epoch 已 +1），补采会把上一局的余额记进新局 —— 正是那个
+ * 「榜单虚高 / 时段统计出负数」的 bug。补采本身是每局一次、失败不影响转发（见 `cashFinalSample`）。
+ */
+async function onPostMatch(env: Env, ctx: ExecutionContext, matchId: string): Promise<void> {
+  const before = await roundKey(env);
+  await maybeResetMatch(env, matchId, "post");
+  const after = await roundKey(env);
+  if (after.match !== matchId || after.epoch !== before.epoch) return;
+  ctx.waitUntil(cashFinalSample(env, after.match, Number(after.epoch) || 0));
+}
+
 async function maybeResetMatch(env: Env, newMatchId: string, boundary: "pre" | "playing" | "post" | "kill"): Promise<void> {
   if (!newMatchId) return;
   const KEY = "current_match";

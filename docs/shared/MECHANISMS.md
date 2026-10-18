@@ -215,21 +215,28 @@ else {
 
 - 取 Nightwatch `/api/servers/{id}/players` 里每个人的 `cash` 字段 —— 它是**本局赚到的钱**（局内入账），
   **不是**玩家存款/余额，也不是总资产；局内单调递增、**换局归零**。
-- 所以「这一局谁赚了多少」= 该局内此人 `cash` 的**最大值**。写库时按 `(match_id, steam_id)` 做
-  `cash = MAX(match_cash.cash, excluded.cash)`：**幂等**，乱序/重复采样都不会算错；
-  换局瞬间新局的低值样本即便被误算进上一局，也改不了上一局的 max（不会虚高）。
-- `match_id` 用 `flags.current_match`（hook 收到击杀转发时写入的 NW `matchId`），所以能和 `kills.match_id` 对上，
-  并按 `matchId` 筛任意一局 → 活动评奖不受时间窗口限制。
+- 所以「这一局谁赚了多少」= 该局内此人 `cash` 的**最大值**。写库时按 `(match_id, epoch, steam_id)` 做
+  `cash = MAX(旧值, 新值)`：**幂等**，乱序/重复采样都不会算错。
+- `match_id` 用 `flags.current_match`（hook 收到 `match_state` 时写入的 NW `matchId`），所以能和
+  `kills.match_id` 对上，并按 `matchId` 筛任意一局 → 活动评奖不受时间窗口限制。
 - **中途退出的人不会丢**：增量 upsert，人走了他最后一份样本仍在库里，照常参与排名；
   `samples` 不再增长 = 已离场（`/cash` 页面标「提前退出」，**成绩照算**）。
-- 换局自检：`factionScores` 之和从 >0 变 0 = 记分板清空 = 新一局；若此时 `flags.current_match` 没变，
-  说明 hook 没收到新局的击杀转发，写一条 `worker_errors`（`source='cash'`）提醒，**不阻塞采样**。
+- **局末补采（hook 侧，2026-10-18 加）**：钱**不在 feed 里**（实测 38,993 条原始转发，
+  `cash`/`money`/`loot` 全是玩家名字，没有金额字段），只能轮询。cron 每分钟一次，
+  玩家在「最后一次采样」之后赚的钱会漏 → hook 收到 `match_state PostMatch` 时**立刻补采一次**
+  `/players`（每局只多 1 次 NW 请求），把刚结束那一局的最终值抓下来。
+  去重标记 `flags.cash_post_sample`（`<matchId>:<epoch>@<at>`，NW 重发同一 POST 不会重复采）；
+  **只有这一局还没被新局顶掉时才补**（`current_match`/`match_epoch` 都没变），否则会把上一局的余额记进新局。
+- 换局后的**第一份 cron 样本**会被跳过（flag `cash_seen_epoch`）：实测换局那一分钟 `/players` 里
+  还是上一局的钱、下一分钟才清零，记进新局会让榜单虚高、时段统计出负数。
 - 运行时开关 `cash_track`（D1 flag，**默认开**，`'0'` 关闭）。表结构见 `migrations/0008_match_cash.sql`。
 - **同时存一份阵营时间序列**（`match_cash_series`，每分钟每阵营一条）：把这一刻**当前在场**的玩家按阵营
   求和 → `/cash` 每局那张「CASH THIS MATCH」图（Total = 三队之和，和 NW 面板口径一致）。
   曲线会随进出服波动（人走了总额会掉），这是 NW 同款算法，不是 bug。
-- **失败不影响主流程**：整轮采样包在 `try` 里，D1 写失败也只记一条 `worker_errors`（`source='cash'`），
-  不会打断同一分钟的暖服发卡 / 卡车播报 / 饭点提醒（统计不是关键路径）。
+- 快照与曲线的同一分钟重复写**取较大值**（`MAX`）：钱在局内单调，所以较大值更接近真值 ——
+  也让「局末补采」晚一步撞上清零时不会把好值覆盖成 0。
+- **失败不影响主流程**：整轮采样（以及 hook 的补采）都包在 `try` 里，D1 写失败也只记一条
+  `worker_errors`（`source='cash'`），不会打断同一分钟的暖服发卡 / 卡车播报 / 饭点提醒（统计不是关键路径）。
 
 > ⚠️ **是指标不是钱包**：玩家在局内买卖/花掉的钱不影响这个数（只看入账），所以它是「赚钱能力」的度量，
 > 不是「结算后带出来的余额」。

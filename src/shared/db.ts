@@ -885,7 +885,8 @@ export async function insertCashSeries(
     .prepare(
       `INSERT INTO match_cash_series (match_id, epoch, minute, faction, cash, players)
        VALUES ${values}
-       ON CONFLICT(match_id, epoch, minute, faction) DO UPDATE SET cash = excluded.cash, players = excluded.players`
+       ON CONFLICT(match_id, epoch, minute, faction)
+       DO UPDATE SET cash = MAX(match_cash_series.cash, excluded.cash), players = excluded.players`
     )
     .bind(...params)
     .run();
@@ -921,11 +922,14 @@ export async function listCashSeries(d1: D1Database, matchIds: string[], limit =
 }
 
 /**
- * 批量写逐人现金快照（每分钟一次；同一 `(match_id, epoch, minute, steam_id)` 覆盖，幂等）。
+ * 批量写逐人现金快照（每分钟一次；同一 `(match_id, epoch, minute, steam_id)` 合并，幂等）。
  *
  * 每行 8 个绑定参数，按 `CASH_SNAP_ROWS_PER_STMT`（12 行 = 96 参数）分块后 `batch` 提交。
  * ⚠️ `minute` 统一补成 `YYYY-MM-DDTHH:MM:00.000Z`（和 `match_cash_series.minute` 同格式）：
  * 只截到分钟（16 字符）的话，字符串比较会漏掉窗口起始那一分钟（'…T10:05' < '…T10:05:00.000Z'）。
+ * ⚠️ 同一分钟重复写**取较大值**（`MAX`）：钱在局内单调递增，所以「较大值」才是更接近真值的那个 ——
+ * 这样 cron 的每分钟采样与 hook 的「局末补采」（`src/shared/cash.ts`）撞在同一分钟时，
+ * 就算补采晚了一步撞上「换局已清零」，也不会把好值覆盖成 0。
  */
 const CASH_SNAP_ROWS_PER_STMT = 12;
 
@@ -952,7 +956,8 @@ export async function insertCashSnapshots(
           `INSERT INTO cash_snapshots (match_id, epoch, minute, steam_id, name, faction, cash, updated_at)
            VALUES ${values}
            ON CONFLICT(match_id, epoch, minute, steam_id)
-           DO UPDATE SET name = excluded.name, faction = excluded.faction, cash = excluded.cash, updated_at = excluded.updated_at`
+           DO UPDATE SET name = excluded.name, faction = excluded.faction,
+                         cash = MAX(cash_snapshots.cash, excluded.cash), updated_at = excluded.updated_at`
         )
         .bind(...params)
     );
