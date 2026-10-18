@@ -172,17 +172,18 @@ hook 收到后落 D1 `feed_events` 表（UNIQUE(type, event_id) 防重发），c
 | `distance`（厘米） | `distanceM`（米） | `distance_m` | **Season 2 落库**（迁移 0009）；1cm = 0.01m |
 
 > **地图展示**：库里 / 原始数据里的 `mapName` 是**世界名**（`Kavkazi` / `NorthAmerica` / `Europe` / `Russia`，
-> 即服务器 `RotationEntries` 的 `Map=`），群友看的是**游戏内地图名**（`Bakurani` / `Detroit` / `Madrid` / `Saburtulo`）：
+> 即服务器 `RotationEntries` 的 `Map=`），群友看的是**游戏内地图名**：
 >
-> | `Map=`（世界名） | `Experiences=` | 地图名 |
+> | `Map=`（世界名） | `Experiences=`（**内部代号，勿展示**） | 地图名 |
 > | --- | --- | --- |
 > | `Kavkazi` | `Bakurani_KOTH_02` | `Bakurani` |
-> | `NorthAmerica` | `Detroit_KOTH_01` | `Detroit` |
-> | `Europe` | `Madrid_KOTH_01` | `Madrid` |
+> | `NorthAmerica` | `Detroit_KOTH_01` | `Zestafona` |
+> | `Europe` | `Madrid_KOTH_01` | `Ozeti` |
 >
 > 展示层（`/cash` 页面、QQ 机器人 `/查对局`）用 `shared/util.ts` 的 `mapDisplayName()` 翻译，**落库仍存世界名**。
-> 注意游戏 `GET /v1/status` 的 `map` **已经是地图名**（实测 `Bakurani`），只有 `/v1/rotation` 的
-> `entries[].map` 才是世界名；两处都可从 `experiences` 前缀直接取地图名。
+> 注意两点：① 游戏 `GET /v1/status` 的 `map` **已经是地图名**（实测 `Zestafona`）/ `alternator` 里也是它，
+> 只有 `/v1/rotation` 的 `entries[].map` 才是世界名；② `experiences` 前缀**不是**地图名（`Detroit`/`Madrid`
+> 是内部代号，曾因此把「本轮地图」显示成 `Detroit`）。
 
 ## 5. 击杀分类（载具 vs 步兵）
 

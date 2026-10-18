@@ -98,17 +98,20 @@ export function extractMapName(data: unknown): string {
  * 地图：落库/原始数据里存的是**世界名**（如 `Kavkazi` / `NorthAmerica` / `Europe`，
  * 即服务器 game.ini 里 `RotationEntries` 的 `Map=`），群友看的是**游戏内地图名**。
  *
- * 权威对应（本服 `RotationEntries`，与游戏 `GET /v1/rotation` 的实际返回一致）：
- *   Map=Kavkazi       Experiences=Bakurani_KOTH_02 → **Bakurani**
- *   Map=NorthAmerica  Experiences=Detroit_KOTH_01  → **Detroit**
- *   Map=Europe        Experiences=Madrid_KOTH_01   → **Madrid**
+ * ⚠️ `RotationEntries` 的 `Experiences`（`Bakurani_KOTH_02` / `Detroit_KOTH_01` / `Madrid_KOTH_01`）
+ * 是**内部代号**，`Detroit` / `Madrid` 这类**不要展示**（游戏 `GET /v1/status` 的 `map` 给的才是地图名）。
+ *
+ * 对应（世界名 → 地图名）：
+ *   `Kavkazi`      → **Bakurani**
+ *   `NorthAmerica` → **Zestafona**
+ *   `Europe`       → **Ozeti**
  *
  * **只用于展示**——落库仍存世界名（历史数据也能靠这里翻译，不必回填）。
  */
 export const MAP_NAMES: Record<string, string> = {
   kavkazi: "Bakurani",
-  northamerica: "Detroit",
-  europe: "Madrid",
+  northamerica: "Zestafona",
+  europe: "Ozeti",
   russia: "Saburtulo" // 本服轮换里没有 Russia（未验证）；认不出的世界名原样返回
 };
 
