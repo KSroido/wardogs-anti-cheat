@@ -9,9 +9,10 @@
 //   2) `A + R > C` 时：
 //        - `A <  Y` → **减少** R，减 `Y - A`（放开容量，让人进得来）
 //        - `A >= Y` → **增加** R，加 `A - Y`（收紧容量，压一压人数）
+//   3) 算出来的新值如果**超出 [下限, 上限]**（默认 12 ~ 35）→ **整体不动**（不是夹到边界！）
 //
-// X / Y 都存 D1 `settings`（面板「文案」区可改，见 dashboard 的 TEXT_META），留空用 `config.ts` 默认值。
-// 运行时开关：D1 flag `reserved_auto`（**默认关**，只有显式 `'1'` 才开）—— 会自动改服务器配置，谨慎开。
+// X / Y / 下限 / 上限 都存 D1 `settings`（面板「文案」区可改，见 dashboard 的 TEXT_META），
+// 留空用 `config.ts` 默认值。运行时开关：D1 flag `reserved_auto`（**默认关**，只有显式 `'1'` 才开）。
 //
 // ⚠️ 写设置必须「**读全量 → 改一个字段 → PUT 回去**」（NW 面板自己的写法）：
 // 只 PUT 要改的字段会把 serverName 之类清掉（见 rcon.ts 的 `setGameSettings` 注释）。
@@ -28,9 +29,9 @@ const AUTO_FLAG = "reserved_auto";
 const LAST_AT_KEY = "reserved_auto_at";
 /** 上次结果快照（JSON，面板上展示「上次调整」用） */
 const LAST_RESULT_KEY = "reserved_auto_last";
-/** `maxReservedSlots` 的合法范围（NW 面板里就是 0~128） */
-const MIN_SLOTS = 0;
-const MAX_SLOTS = 128;
+/** `maxReservedSlots` 在 NW 侧允许的绝对范围（面板里就是 0~128） */
+const NW_MIN_SLOTS = 0;
+const NW_MAX_SLOTS = 128;
 
 /** 读面板上的数字设置（存 `settings` 的纯文本），非法/留空 → 用 config 兜底；再夹到 [min,max] */
 async function numSetting(env: Env, key: string, fallback: number, min: number, max: number): Promise<number> {
@@ -56,6 +57,15 @@ export async function autoReservedSlots(env: Env, online: number): Promise<void>
     1440
   );
   const target = await numSetting(env, "reserved_auto_target", CONFIG.reservedAutoTargetPlayers, 1, 1000);
+  // 预留位数量的上下限（面板可配）：算出来越界就**整体不动**，不是夹到边界
+  const minSlots = Math.min(
+    NW_MAX_SLOTS,
+    Math.max(NW_MIN_SLOTS, await numSetting(env, "reserved_auto_min", CONFIG.reservedAutoMinSlots, NW_MIN_SLOTS, NW_MAX_SLOTS))
+  );
+  const maxSlots = Math.max(
+    minSlots,
+    Math.min(NW_MAX_SLOTS, await numSetting(env, "reserved_auto_max", CONFIG.reservedAutoMaxSlots, NW_MIN_SLOTS, NW_MAX_SLOTS))
+  );
 
   const lastAtRaw = await db.getFlag(env.DB, LAST_AT_KEY);
   const lastAt = Number(lastAtRaw || "0");
@@ -74,21 +84,29 @@ export async function autoReservedSlots(env: Env, online: number): Promise<void>
     return;
   }
 
-  // 1) 不挤（在线 + 预留位上限 还没到服务器上限）→ 不动，但照样记时间戳，免得每分钟重复查设置
-  if (online + current <= maxPlayers) {
-    await db.setFlag(env.DB, LAST_AT_KEY, String(Date.now()));
-    return;
-  }
+  // 本轮不动的两种“正常”情况：不挤 / 差值算出来是 0
+  const quiet = async (reason: string) => {
+    await db.setFlag(env.DB, LAST_AT_KEY, String(Date.now())); // 记时间戳，免得每分钟重复查设置
+    console.log(`[reserved-auto] skip (${reason}): online=${online} reserved=${current} cap=${maxPlayers}`);
+  };
+
+  // 1) 不挤（在线 + 预留位上限 还没到服务器上限）→ 不动
+  if (online + current <= maxPlayers) return await quiet("not crowded");
 
   // 2) A < Y 减少 (Y - A)；A >= Y 增加 (A - Y)
   const delta = online < target ? -(target - online) : online - target;
-  if (delta === 0) {
+  if (delta === 0) return await quiet("delta=0");
+
+  // 3) 越界就整体不动（不夹到边界），并把原因写到面板上
+  const next = current + delta;
+  if (next < minSlots || next > maxSlots) {
     await db.setFlag(env.DB, LAST_AT_KEY, String(Date.now()));
-    return;
-  }
-  const next = Math.min(MAX_SLOTS, Math.max(MIN_SLOTS, current + delta));
-  if (next === current) {
-    await db.setFlag(env.DB, LAST_AT_KEY, String(Date.now())); // 已经顶到 0/128 了，没得调
+    await db.setFlag(
+      env.DB,
+      LAST_RESULT_KEY,
+      JSON.stringify({ at: nowIso(), online, maxPlayers, from: current, to: next, target, delta, blocked: `超出 [${minSlots}, ${maxSlots}]` })
+    );
+    console.log(`[reserved-auto] blocked: ${current} -> ${next} 超出 [${minSlots}, ${maxSlots}]（不动）`);
     return;
   }
 
@@ -107,6 +125,6 @@ export async function autoReservedSlots(env: Env, online: number): Promise<void>
   );
   console.log(
     `[reserved-auto] online=${online} reserved ${current} -> ${next} ` +
-      `(delta=${delta > 0 ? "+" : ""}${delta}, target=${target}, cap=${maxPlayers})`
+      `(delta=${delta > 0 ? "+" : ""}${delta}, target=${target}, cap=${maxPlayers}, range=[${minSlots}, ${maxSlots}])`
   );
 }

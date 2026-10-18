@@ -38,22 +38,18 @@ export const TEXT_META: { key: string; label: string; hint: string; fallback: st
     label: "卡车规则播报文案",
     hint: "每 truckNoticeIntervalMinutes 分钟全服广播一次；留空 = 用 config.ts 里的 truckNotice",
     fallback: CONFIG.truckNotice
-  },
-  {
-    key: "reserved_auto_minutes",
-    label: "预留位自动调整：每 X 分钟检测一次",
-    hint: "只填数字（分钟）。默认 " + CONFIG.reservedAutoIntervalMinutes + "；留空 = 用默认值",
-    fallback: String(CONFIG.reservedAutoIntervalMinutes)
-  },
-  {
-    key: "reserved_auto_target",
-    label: "预留位自动调整：期望调整到 Y 人",
-    hint:
-      "只填数字（人）。默认 " +
-      CONFIG.reservedAutoTargetPlayers +
-      "；留空 = 用默认值。规则：在线 A + 预留位 R ≤ 服务器上限就不动；否则 A<Y 时 R 减 (Y−A)、A≥Y 时 R 加 (A−Y)",
-    fallback: String(CONFIG.reservedAutoTargetPlayers)
   }
+];
+
+/**
+ * 「数字」类设置：存 D1 `settings`（纯文本数字），面板渲染成**一行小输入框**（不是大 textarea）。
+ * 这些是「预留位数量自动调整」的参数，页面上收在一个板块里。
+ */
+export const NUM_META: { key: string; label: string; suffix: string; fallback: string }[] = [
+  { key: "reserved_auto_minutes", label: "每", suffix: "分钟检测一次", fallback: String(CONFIG.reservedAutoIntervalMinutes) },
+  { key: "reserved_auto_target", label: "期望调整到", suffix: "人", fallback: String(CONFIG.reservedAutoTargetPlayers) },
+  { key: "reserved_auto_min", label: "预留位下限", suffix: "（不会调到更低）", fallback: String(CONFIG.reservedAutoMinSlots) },
+  { key: "reserved_auto_max", label: "预留位上限", suffix: "（不会调到更高）", fallback: String(CONFIG.reservedAutoMaxSlots) }
 ];
 
 export const SWITCH_FLAGS: { key: string; label: string; defaultOff?: boolean }[] = [
@@ -91,6 +87,12 @@ const STYLE = [
   "textarea{display:block;width:100%;box-sizing:border-box;min-height:120px;padding:10px 12px;border-radius:8px;border:1px solid #2a2f3a;background:#0b0e14;color:#e6e8eb;font:13px/1.7 ui-monospace,Menlo,Consolas,monospace;resize:vertical}",
   "textarea:focus{outline:none;border-color:#3b82f6}",
   ".row{display:flex;gap:8px;margin-top:10px;align-items:center}",
+  /* 数字参数：一个板块里一行小输入框（不要大 textarea） */
+  ".nums{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center}",
+  ".numitem{color:#c3cbd6;font-size:13px;display:inline-flex;align-items:center;gap:6px}",
+  ".num{width:72px;padding:5px 8px;border-radius:6px;border:1px solid #2a2f3a;background:#0b0e14;color:#e6e8eb;font:13px ui-monospace,Menlo,Consolas,monospace;text-align:right}",
+  ".num:focus{outline:none;border-color:#3b82f6}",
+  ".numsuffix{color:#6b7280;font-size:12px}",
   "button{padding:8px 16px;border-radius:8px;border:0;background:#3b82f6;color:#fff;font-size:13px;cursor:pointer}",
   "button:hover{background:#2563eb}",
   ".sw{display:flex;align-items:center;gap:14px;padding:11px 0;border-bottom:1px solid #1f242e}",
@@ -120,6 +122,7 @@ function esc(s){return String(s).replace(/[&<>]/g,function(c){return {"&":"&amp;
 async function api(path, opts){const r=await fetch("/dashboard/api"+path+qs, Object.assign({headers:{"content-type":"application/json"}}, opts||{})); return await r.json();}
 const LIST_META = ${JSON.stringify(LIST_META)};
 const TEXT_META = ${JSON.stringify(TEXT_META)};
+const NUM_META = ${JSON.stringify(NUM_META)};
 const SWITCH_FLAGS = ${JSON.stringify(SWITCH_FLAGS)};
 function renderSwitches(sw){
   document.getElementById("switches").innerHTML = SWITCH_FLAGS.map(function(s){
@@ -169,6 +172,25 @@ function resetText(el){
   document.getElementById("tx-"+key).value=meta.fallback||"";
   saveText(el);
 }
+// 数字参数：一行小输入框（同一个板块里的 4 个，一次全部保存）
+function renderNums(nums){
+  document.getElementById("nums").innerHTML = NUM_META.map(function(m){
+    var v=(nums&&nums[m.key]!==undefined&&nums[m.key]!==null)?nums[m.key]:m.fallback;
+    return '<label class="numitem">'+esc(m.label)+
+      '<input class="num" id="nm-'+m.key+'" value="'+esc(v)+'" inputmode="numeric">'+
+      (m.suffix?'<span class="numsuffix">'+esc(m.suffix)+'</span>':'')+'</label>';
+  }).join("") + '<button onclick="saveNums()">保存</button>';
+}
+function saveNums(){
+  var keys=NUM_META.map(function(m){return m.key;});
+  Promise.all(keys.map(function(k){
+    var el=document.getElementById("nm-"+k);
+    return api("/texts/"+k, {method:"POST", body:JSON.stringify({value:(el?el.value:"").trim()})});
+  })).then(function(rs){
+    var bad=rs.filter(function(r){return !r||!r.ok;});
+    flash(bad.length?("部分保存失败："+JSON.stringify(bad[0])):"已保存预留位自动调整参数");
+  });
+}
 function toggleSwitch(el){
   var key=el.getAttribute("data-key");
   api("/switches/"+key, {method:"POST", body:JSON.stringify({value:el.checked?"1":"0"})}).then(function(r){
@@ -177,13 +199,18 @@ function toggleSwitch(el){
 }
 api("", {method:"GET"}).then(function(st){
   if(!st||!st.lists){document.getElementById("switches").textContent="加载失败（检查 token）";document.getElementById("lists").textContent="";document.getElementById("reserved").textContent="";document.getElementById("tx-${BANNED_WEAPONS_KEY}").textContent="";return;}
-  renderSwitches(st.switches); renderLists(st.lists); renderTexts(st.texts||{}); renderReserved(st.reservedValid||[]); renderBannedWeapons(st.lists["${BANNED_WEAPONS_KEY}"]||[]); renderAutoLast(st.reservedAutoLast);
+  renderSwitches(st.switches); renderLists(st.lists); renderTexts(st.texts||{}); renderNums(st.nums||{}); renderReserved(st.reservedValid||[]); renderBannedWeapons(st.lists["${BANNED_WEAPONS_KEY}"]||[]); renderAutoLast(st.reservedAutoLast);
 });
 function renderAutoLast(raw){
   var el=document.getElementById("auto-last");
   if(!el) return;
   var o=null; try{ o=raw?JSON.parse(raw):null; }catch(e){ o=null; }
   if(!o){ el.innerHTML='<p class="hint">还没有调整记录（开关打开后，第一次到达检测间隔才会有）。</p>'; return; }
+  if(o.blocked){
+    el.innerHTML='<p class="hint">上次<b>没调</b>（'+esc(o.blocked)+'）：<b>'+esc(o.at||"")+'</b>　在线 <b>'+o.online+'</b> 人　'+
+      '本来想把预留位上限 <b>'+o.from+'</b> → <b>'+o.to+'</b></p>';
+    return;
+  }
   el.innerHTML='<p class="hint">上次调整：<b>'+esc(o.at||"")+'</b>　在线 <b>'+o.online+'</b> 人　预留位上限 <b>'+o.from+'</b> → <b>'+o.to+'</b>'+
     '（'+((o.delta>0)?"+":"")+o.delta+'，目标 '+o.target+'，服务器上限 '+o.maxPlayers+'）</p>';
 }
@@ -206,7 +233,11 @@ function renderReserved(ids){
 <section><h2>功能开关</h2><div id="switches">加载中…</div></section>
 <section><h2>白名单 / 名单</h2><p class="hint">🎁 <b>赞助商</b>（VIP / 赞助商两个名单）和<b>当前有有效预留位</b>的人<b>默认豁免所有检测</b>（业力 / VAC / Steam 风险 / 换边），不用往下面重复加。</p><div id="lists">加载中…</div></section>
 <section><h2>文案（可随时改，留空 = 用代码里的默认值）</h2><div id="texts">加载中…</div></section>
-<section><h2>预留位数量自动调整（上次结果，只读）</h2><div id="auto-last">加载中…</div></section>
+<section><h2>预留位数量自动调整</h2>
+<p class="hint">每 X 分钟看一次「在线 A + 预留位上限 R」：<code>A + R ≤ 服务器上限</code>就不动；否则 <code>A &lt; Y</code> 把 R 减 <code>(Y−A)</code>、<code>A ≥ Y</code> 把 R 加 <code>(A−Y)</code>；算出来**超出下限/上限就整体不动**（不夹到边界）。开关在下面「功能开关」里。</p>
+<div class="nums" id="nums">加载中…</div>
+<div id="auto-last">加载中…</div>
+</section>
 <section><h2>有效预留位（只读）</h2><div id="reserved">加载中…</div></section>
 <section><h2>禁止武器名单（命中即封禁）</h2>
 <p class="hint">填 <code>cause</code> 关键字（子串匹配、忽略大小写），一行一个或空格分隔。命中即封禁使用者（<b>不受满人限制</b>）。留空 = 回退到代码里的默认名单。<br>
@@ -241,9 +272,15 @@ export async function dashboardApi(env: Env, request: Request): Promise<Response
       const v = await db.getSetting(env.DB, t.key);
       texts[t.key] = v && v.trim() ? v : t.fallback;
     }
+    // 数字类（预留位自动调整的参数）：同样读 settings，没有就回显默认值
+    const nums: Record<string, string> = {};
+    for (const n of NUM_META) {
+      const v = await db.getSetting(env.DB, n.key);
+      nums[n.key] = v && v.trim() ? v : n.fallback;
+    }
     // 预留位自动调整的「上次结果」快照（只读展示）
     const autoLast = await db.getFlag(env.DB, "reserved_auto_last");
-    return json({ lists, switches, texts, reservedValid: db.getReservedValid(), reservedAutoLast: autoLast ?? "" });
+    return json({ lists, switches, texts, nums, reservedValid: db.getReservedValid(), reservedAutoLast: autoLast ?? "" });
   }
 
   if (request.method === "POST") {
@@ -262,9 +299,10 @@ export async function dashboardApi(env: Env, request: Request): Promise<Response
       return json({ ok: true, key, count: values.length });
     }
     if (kind === "texts") {
-      // 文本原样保存（可含换行）；空串 = 回退 config 默认值（不删行，`truckNotice` 等读的时候判空）
+      // 文本/数字都存这里（原样保存，可含换行）；空串 = 回退 config 默认值
       const text = String(body.value ?? "");
-      if (!TEXT_META.some((t) => t.key === key)) return json({ error: "unknown text key" }, 400);
+      const known = [...TEXT_META.map((t) => t.key), ...NUM_META.map((n) => n.key)];
+      if (!known.includes(key)) return json({ error: "unknown text key" }, 400);
       await db.setSetting(env.DB, key, text);
       return json({ ok: true, key, length: text.length });
     }

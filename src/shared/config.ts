@@ -366,6 +366,10 @@ export const CONFIG = {
   reservedAutoIntervalMinutes: 10,
   /** 面板留空时的「期望调整到 Y 人」默认值 */
   reservedAutoTargetPlayers: 90,
+  /** 面板留空时预留位数量的**下限**（不会调到比它更低） */
+  reservedAutoMinSlots: 12,
+  /** 面板留空时预留位数量的**上限**（不会调到比它更高） */
+  reservedAutoMaxSlots: 35,
   /** 读不到 `maxPlayers` 时的服务器上限兜底（正常情况以 NW 设置里的值为准） */
   reservedAutoServerCapFallback: 100,
 
