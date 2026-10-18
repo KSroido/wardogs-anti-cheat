@@ -68,10 +68,15 @@
 - 名单 key：`whitelist` / `vacWhitelist` / `steamWhitelist` / `vipList` / `welcomeList` / `adminLeaveWatch` / `steamBlockedCodes` / `bannedWeapons`（禁止武器名单，渲染在页面**最下面的输入框**）/ `joinMessages`（**进服私聊须知**，一行一条、**按换行切**不按空格切）。
 - **文案 key**（页面的「文案」区，单段文字、原样保存，留空 = 回退 config 默认值）：`truckNotice`（卡车规则播报文案）。
 - **数字 key**（页面的「预留位数量自动调整」板块，一行小输入框，只填数字、留空 = 默认值）：
-  `reserved_auto_minutes`（每 X 分钟）、`reserved_auto_target`（期望 Y 人）、`reserved_auto_min`（R 下限）、`reserved_auto_max`（R 上限）。
-  接口：`POST /dashboard/api/texts/<key>` body `{ value: string }`（文本与数字共用这一个接口）；
-  GET `/dashboard/api` 返回 `{ lists, switches, texts, nums, reservedValid, reservedAutoLast }`。
-- 开关 key：`region_country` / `region_level` / `region_privacy` / `region_noprofile` / `region_vac`（VAC 检查，默认关）/ `cash_track`（对局赚钱统计，默认开）/ `auto_balance` / `reserved_grant`（暖服免排卡赠送）/ `reserved_draw`（暖服每日抽奖）/ `warmup_tip` / `truck_notice` / `meal_notice` / `admin_leave` / `switch_guard` / `weapon_ban`（禁止武器规则总开关）/ `announce_kickban`（我们自己的踢出/封禁全服公告，默认开；关掉＝改用 NW 自带公告）。
+  `reserved_auto_minutes`（每 X 分钟）、`reserved_auto_target`（期望 Y 人）、`reserved_auto_min`（R 下限）、`reserved_auto_max`（R 上限）、
+  `reserved_auto_wtarget`（**目标空闲预留位 W\***）、`reserved_auto_wextra`（**人太多时额外多留**）。
+- **对局计分间隔 key**（「对局计分间隔（Tick）自动切换」板块，3 段 = 6 个数字）：`tick_h1`/`tick_s1` … `tick_h3`/`tick_s3`（起始小时 + 秒数；秒数夹到 NW 允许的 18~30）。
+- **夜间模式 key**（「夜间模式时间」板块）：`night_mode_off_time` / `night_mode_on_time`（**北京时间 `HH:MM`**）、`night_mode_grace`（到点后的宽限分钟）。
+  接口：`POST /dashboard/api/texts/<key>` body `{ value: string }`（文本与数字/时刻共用这一个接口）；
+  GET `/dashboard/api` 返回 `{ lists, switches, texts, nums, reservedValid, reservedAutoLast, reservedAutoLog, reservedAutoLogPage, reservedAutoLogTotal, reservedAutoLogPerPage, reservedAutoStats }`。
+  - 观测历史分页：`GET /dashboard/api?ralogPage=N`（每页 10 条）；
+  - 分布热力图天数：`GET /dashboard/api?statsDays=N`（1~90，默认 7）。
+- 开关 key：`region_country` / `region_level` / `region_privacy` / `region_noprofile` / `region_vac`（VAC 检查，默认关）/ `cash_track`（对局赚钱统计，默认开）/ `auto_balance` / `reserved_grant`（暖服免排卡赠送）/ `reserved_draw`（暖服每日抽奖）/ `reserved_auto`（预留位自动调整，**默认关**）/ `tick_auto`（对局计分间隔自动切换，默认开）/ `night_mode`（夜间模式，默认开）/ `warmup_tip` / `truck_notice` / `meal_notice` / `admin_leave` / `switch_guard` / `weapon_ban`（禁止武器规则总开关）/ `announce_kickban`（我们自己的踢出/封禁全服公告，默认开；关掉＝改用 NW 自带公告）。
 - `bannedWeapons`：`cause` 关键字列表（一行一个/空格分隔）。命中即踢出使用者；**留空 = 回退到 `config.ts` 的 `mineBanKeywords` 默认值**。已知 tag：`atmine`=地雷、`sr_04`=AMR 50、`mmgl`=MGL-40。
 - **改动约 1 分钟内生效**（各 Worker 每次请求/每轮 cron 开头读一次 D1）。
 - `/dashboard` **强制要求 ADMIN_TOKEN**（能改生产行为）；没配 → 一律 401。
