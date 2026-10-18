@@ -208,7 +208,7 @@
 | `reservedAutoEnabled` | `true` | **预留位数量自动调整**的编译期总开关（运行时另有 flag `reserved_auto`，**默认关**） | `reserved_auto='1'` 打开 |
 | `reservedAutoIntervalMinutes` | `10` | 每 X 分钟检测一次（**兜底值**；实际取 D1 `settings.reserved_auto_minutes`，面板可改） | — |
 | `reservedAutoMinSlots` | `12` | 预留位数量的**下限**（**兜底值**；实际取 `settings.reserved_auto_min`）。新值低于它 → **整体不动** | — |
-| `reservedAutoMaxSlots` | `35` | 预留位数量的**上限**（**兜底值**；实际取 `settings.reserved_auto_max`）。新值高于它 → **整体不动** | — |
+| `reservedAutoMaxSlots` | `25` | 预留位数量的**上限**（**兜底值**；实际取 `settings.reserved_auto_max`）。新值高于它 → **整体不动** | — |
 | `reservedAutoTargetPlayers` | `90` | 期望调整到 Y 人（**兜底值**；实际取 D1 `settings.reserved_auto_target`，面板可改） | — |
 | `reservedAutoServerCapFallback` | `100` | 读不到 NW `maxPlayers` 时的服务器上限兜底 | — |
 
