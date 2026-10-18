@@ -130,6 +130,7 @@ export const CONFIG = {
   joinMessageExempt: ["76561198322901040"],
   /** 进服私聊内容：按数组顺序分条发送，条与条之间间隔 joinMessageGapSeconds 秒；空数组=不发送 */
   joinMessages: [
+    "DONT atk ppl OOCZ && If you're OOCZ DONT atk ppl in CZ",
     "欢迎来到WDCN, 本服禁反载具地雷(可阔剑), 圈外禁止任何攻击行为, 圈内禁止攻击圈外人员(飞机除外), 任何位置的fob均属于圈内 举报需要完整截图伤害信息和地图位置否则不受理 Q群597583175",
     "满人如需换边请加群用机器人换边",
     "本服务器反作弊较为严格,漏封很少,公屏禁止鉴挂和任何吵架/ky/造谣行为,违者双方均封7日",
