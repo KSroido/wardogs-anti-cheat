@@ -92,6 +92,7 @@ export const SWITCH_FLAGS: { key: string; label: string; defaultOff?: boolean }[
   { key: "tick_auto", label: "对局计分间隔（Tick）自动切换（按「对局计分间隔」板块的时段表改 NW 的 scorePeriod）" },
   { key: "night_mode", label: "夜间模式（按「夜间模式时间」板块，到点自动关/开 Steam 风险四项 + NW 高延迟踢人）" },
   { key: "warmup_tip", label: "暖服提示悄悄话" },
+  { key: "qq_warm", label: "暖服挂机积分（Q群机器人：人数 ≤20 每分钟 +1 分，9:00–23:00 生效）", defaultOff: true },
   { key: "truck_notice", label: "卡车规则定时播报" },
   { key: "meal_notice", label: "饭点提醒" },
   { key: "admin_leave", label: "管理员下线提醒" },
