@@ -529,7 +529,8 @@ export async function dashboardApi(env: Env, request: Request): Promise<Response
   }
 
   if (request.method === "POST") {
-    const m = path.match(/^\/dashboard\/api\/(lists|switches|texts)\/([A-Za-z_]+)$/);
+    // ⚠️ key 里**允许数字**（`tick_h1` / `tick_s2` 这类）—— 只写 `[A-Za-z_]` 会把它们判成 bad path（2026-10-20 踩过）
+    const m = path.match(/^\/dashboard\/api\/(lists|switches|texts)\/([A-Za-z0-9_]+)$/);
     if (!m) return json({ error: "bad path" }, 400);
     const [, kind, key] = m;
     const body = (await request.json().catch(() => null)) as { values?: unknown; value?: unknown } | null;
