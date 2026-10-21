@@ -18,6 +18,7 @@ import { leavePoll } from "./leave";
 import { nightMode } from "./night-mode";
 import { mealNotice, truckNotice } from "./notice";
 import { regionCheck, steamWhitelistUnban } from "./region";
+import { bansharePoll } from "../shared/banshare";
 import { dailyReservedSlots, refreshReservedValid } from "./reserved";
 import { autoReservedSlots } from "./reserved-auto";
 import { tickAuto } from "./tick";
@@ -58,6 +59,9 @@ export async function runMinuteJob(env: Env, ctx?: ExecutionContext): Promise<vo
 
   // 3.55) Steam 账户区域限制——依赖 list，拿不到就跳过（下一轮重试）
   if (list) await regionCheck(env, list);
+
+  // 3.56) 联合 Ban：在线玩家对照联邦库（命中 cheat 类 → 踢出）。依赖 list，同样跳过
+  if (list) await bansharePoll(env, list);
 
   // 3.56) 白名单回溯解封（steamWhitelist 里被封过的自动解封）——不依赖 list，照常
   await steamWhitelistUnban(env);

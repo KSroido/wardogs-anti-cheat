@@ -293,6 +293,24 @@ export const CONFIG = {
   /** `region_vac`（Steam 封禁记录合计 >= steamBanMinBans）命中时的**踢出**理由 */
   vacKickReason: "检测到steam封禁记录（VAC/游戏封禁）为了局内其他玩家体验已自动踢出",
 
+  // ---------- 联合 Ban（wardogs-ban-share）----------
+
+  /** 总开关：在线玩家对照联邦库（运行时可被 D1 flag `banshare_enforce='0'` 关掉） */
+  banshareEnabled: true,
+  /** 联邦库 API base；身份是 Worker secret `BAN_SHARE_KEY`（wdb_…），这里不放密钥 */
+  banshareBase: "https://wardogs.ksroido.art/api/ban-share/v1",
+  /**
+   * 默认只对这几类 reason 动手（D1 `settings.banshare_reasons` 可覆盖，逗号分隔，例：`cheat,racism`）。
+   * 其它 reason 当情报，不处置 —— 联盟名单是提示，不是判决。
+   */
+  banshareDefaultReasons: ["cheat"],
+  /** 踢出理由模板，`{reason}` 换成联邦库里的 reason key（如 `cheat`） */
+  banshareKickReasonTemplate: "来自社区服联合反作弊数据: {reason}",
+  /** 同一玩家在多少分钟内不重复踢（防止重进→再踢的刷屏） */
+  banshareKickCooldownMinutes: 30,
+  /** 单次批量查询的 steamId 上限（API 限制 50） */
+  banshareBatchSize: 50,
+
   // ---------- 好友排查（GET /friends）----------
 
   /**

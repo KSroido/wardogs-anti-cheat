@@ -15,6 +15,7 @@
 import { CONFIG } from "../shared/config";
 import * as db from "../shared/db";
 import { banAlreadyBanned, banPlayer, broadcast, kickPlayer, unban } from "../shared/rcon";
+import { submitBan } from "../shared/banshare";
 import { getSteamBans, getSteamProfiles } from "../shared/steam";
 import type { SteamBanInfo, SteamProfile } from "../shared/steam";
 import type { Env } from "../shared/types";
@@ -178,7 +179,19 @@ export async function regionCheck(env: Env, list: PlayerInfo[]): Promise<void> {
           // 封禁后复位状态（业力/本局进度），避免被手动解封后重进被自动再次处理
           await db.resetPlayerAfterBan(env.DB, p.steamId);
           // 本来就在封禁列表里（alreadyBanned）= 不是本次新封，不重复公告；否则每 regionAnnounceEvery 个发一次
-          if (!banAlreadyBanned(r)) await maybeAnnounce(env, p.name);
+          if (!banAlreadyBanned(r)) {
+            await maybeAnnounce(env, p.name);
+            // 同步上报联合库：本服自己判定的 Steam 风险永久封 → reason=steamrisk。
+            // 上报失败只记日志，绝不影响封禁本身（NW 那边已经生效了）。
+            const sub = await submitBan(env, {
+              steamId: p.steamId,
+              reason: "steamrisk",
+              playerName: p.name,
+              note: "自动判定：Steam 账户风险（区域/等级/私密/无资料）",
+              externalCaseId: `ac-region-${p.steamId}`
+            });
+            if (!sub.ok) await db.logError(env.DB, "banshare", `regionban submit ${p.steamId}: ${sub.note}`);
+          }
         } else {
           await db.deleteAction(env.DB, p.steamId, "regionban");
           await db.logError(env.DB, "region", `regionban ${p.steamId} failed: ${r.status}`);

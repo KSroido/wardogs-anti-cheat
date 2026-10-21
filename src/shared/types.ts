@@ -14,6 +14,10 @@ export interface Env {
   NIGHTWATCH_PASSWORD?: string;
   /** 可选：封禁发生时 POST 一条通知到该 webhook（Discord/Telegram/Server酱等） */
   NOTIFY_WEBHOOK?: string;
+  /** 联合 Ban（wardogs-ban-share）API key，`wdb_…`；不配则跳过联邦库对照与上报 */
+  BAN_SHARE_KEY?: string;
+  /** 联合 Ban API base（默认 https://wardogs.ksroido.art/api/ban-share/v1） */
+  BAN_SHARE_URL?: string;
   /** Qonzer API key（查服务器/对局信息） */
   QONZER_API_KEY?: string;
   /**

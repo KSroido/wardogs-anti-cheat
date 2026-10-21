@@ -49,7 +49,9 @@ export type SettingKey =
   | "steamBlockedCodes"
   | "bannedWeapons"
   /** 进服私聊须知：**每行一条**，按顺序逐条私聊（面板可改；空 = 回退 config.joinMessages） */
-  | "joinMessages";
+  | "joinMessages"
+  /** 联合 Ban 本地白名单：这里的人不查联邦库、也不因联邦记录被踢 */
+  | "banshareWhitelist";
 
 export const SETTING_KEYS: SettingKey[] = [
   "whitelist",
@@ -60,7 +62,8 @@ export const SETTING_KEYS: SettingKey[] = [
   "adminLeaveWatch",
   "steamBlockedCodes",
   "bannedWeapons",
-  "joinMessages"
+  "joinMessages",
+  "banshareWhitelist"
 ];
 
 /** 解析 JSON 数组并**按值去重**（防止人为重复项影响判定/展示）；空值/非法 JSON → 空数组 */

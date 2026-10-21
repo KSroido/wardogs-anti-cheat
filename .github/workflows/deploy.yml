@@ -195,7 +195,7 @@ jobs:
           node-version: 20
           cache: npm
       - run: npm ci
-      - name: Sync NIGHTWATCH_USERNAME / NIGHTWATCH_PASSWORD / STEAM_API_KEY
+      - name: Sync NIGHTWATCH_USERNAME / NIGHTWATCH_PASSWORD / STEAM_API_KEY / BAN_SHARE_KEY
         run: |
           set +e
           fail=0
@@ -217,6 +217,7 @@ jobs:
           sync NIGHTWATCH_PASSWORD "$NW_PASS"
           sync STEAM_API_KEY      "$STEAM_KEY"
           sync RCON_PASSWORD      "$RCON_PASS"
+          sync BAN_SHARE_KEY      "$BS_KEY"
           exit $fail
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -225,6 +226,7 @@ jobs:
           NW_PASS: ${{ secrets.NIGHTWATCH_PASSWORD }}
           STEAM_KEY: ${{ secrets.STEAM_API_KEY }}
           RCON_PASS: ${{ secrets.RCON_PASSWORD }}
+          BS_KEY: ${{ secrets.BAN_SHARE_KEY }}
 
   # ---------- 4b. 同步 hook Worker 的密钥 ----------
   # 同上：secret 不跨 Worker 继承。hook 也要 NIGHTWATCH_*（封禁/公告/拉名单）、STEAM_API_KEY
