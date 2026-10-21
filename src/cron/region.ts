@@ -210,6 +210,16 @@ export async function regionCheck(env: Env, list: PlayerInfo[]): Promise<void> {
         if (r.ok || r.status === 404) {
           await db.markActionExecuted(env.DB, p.steamId, "vackick");
           await db.resetPlayerAfterBan(env.DB, p.steamId);
+          // VAC/游戏封禁合计 >= 阈值：本服只踢不封，但**要上报联合库**（reason=steamrisk），
+          // 让别人服进人前就能看到。external_case_id 固定，重复踢同一人不会写出多条。
+          const sub = await submitBan(env, {
+            steamId: p.steamId,
+            reason: "steamrisk",
+            playerName: p.name,
+            note: `自动判定：Steam 封禁记录合计 >= ${CONFIG.steamBanMinBans}（VAC ${bi ? bi.vacBanCount : "?"} / 游戏 ${bi ? bi.gameBanCount : "?"}），本服仅踢出`,
+            externalCaseId: `ac-vac-${p.steamId}`
+          });
+          if (!sub.ok) await db.logError(env.DB, "banshare", `vackick submit ${p.steamId}: ${sub.note}`);
         } else {
           await db.deleteAction(env.DB, p.steamId, "vackick");
           await db.logError(env.DB, "region", `vackick ${p.steamId} failed: ${r.status}`);
