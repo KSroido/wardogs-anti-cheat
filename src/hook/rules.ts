@@ -44,6 +44,30 @@ export const RULES: Rule[] = [
         : { hit: false, amount: 0, reason: "" }
   },
   {
+    id: "longshot_2x180",
+    label: "Long-range kills (2+ ≥180m)",
+    evaluate: (c) =>
+      c.long180Kills >= CONFIG.longShot2Count
+        ? {
+            hit: true,
+            amount: CONFIG.longShotAmount,
+            reason: `${c.long180Kills} kill(s) ≥${CONFIG.longShot2DistanceM}m (AK74M/M4/GALI)`
+          }
+        : { hit: false, amount: 0, reason: "" }
+  },
+  {
+    id: "longshot_3x150",
+    label: "Long-range kills (3+ ≥150m)",
+    evaluate: (c) =>
+      c.long150Kills >= CONFIG.longShot3Count
+        ? {
+            hit: true,
+            amount: CONFIG.longShotAmount,
+            reason: `${c.long150Kills} kill(s) ≥${CONFIG.longShot3DistanceM}m (AK74M/M4/GALI)`
+          }
+        : { hit: false, amount: 0, reason: "" }
+  },
+  {
     id: "kd_hs_severe",
     label: "Suspected cheat (severe)",
     evaluate: (c) =>

@@ -15,7 +15,7 @@ import { balancePoll } from "./balance";
 import { cashPoll } from "./cash";
 import { joinPoll } from "./join";
 import { leavePoll } from "./leave";
-import { nightMode } from "./night-mode";
+import { lowTrafficMode } from "./low-traffic";
 import { mealNotice, truckNotice } from "./notice";
 import { regionCheck, steamWhitelistUnban } from "./region";
 import { bansharePoll } from "../shared/banshare";
@@ -87,9 +87,10 @@ export async function runMinuteJob(env: Env, ctx?: ExecutionContext): Promise<vo
   // 3.75) 饭点提醒（北京时间 11:30 / 17:30）——不依赖 list，照常
   await mealNotice(env);
 
-  // 3.76) 夜间模式：北京 01:00 关掉「Steam 风险」四项 + NW「High Ping Kick」两项，10:00 再打开。
-  //       只在到点那一刻（+宽限）执行，**不追溯**；不依赖 list，照常。
-  await nightMode(env);
+  // 3.76) 低客流模式：**时间窗（北京 23:00→09:00）或在线人数 < 阈值（默认 65）** 任一命中 →
+  //       切低客流设置（开区域黑名单、关等级/私密/无资料/VAC + 关 NW 高延迟踢）；条件消失自动恢复。
+  //       状态对账（每秒对一次 → 只有真的变了才动手），不依赖「到点那一刻」。不依赖 list？要人数 → 传 list.length。
+  await lowTrafficMode(env, list ? list.length : null);
 
   // 3.78) 对局计分间隔（Tick）按北京时间自动切换（NW `scorePeriod`）——不依赖 list，照常。
   //       只有「当前时段该有的秒数」和上次设过的不一样时才碰 NW（正常一天三次左右）。

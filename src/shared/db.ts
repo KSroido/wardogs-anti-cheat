@@ -312,22 +312,30 @@ export async function addKill(
   steamId: string,
   headshot: boolean,
   tooFar: boolean,
-  at: string
+  at: string,
+  /** 本发是否计入「≥180 m」长距离计数（AK/M4/WEPN_029 才算） */
+  long180 = false,
+  /** 本发是否计入「≥150 m」长距离计数 */
+  long150 = false
 ): Promise<void> {
   const hs = headshot ? 1 : 0;
   const tf = tooFar ? 1 : 0;
+  const l180 = long180 ? 1 : 0;
+  const l150 = long150 ? 1 : 0;
   await d1
     .prepare(
-      `INSERT INTO player_stats (steam_id, kills, headshots, too_far_kills, last_kill_at)
-       VALUES (?, 1, ?, ?, ?)
+      `INSERT INTO player_stats (steam_id, kills, headshots, too_far_kills, long180_kills, long150_kills, last_kill_at)
+       VALUES (?, 1, ?, ?, ?, ?, ?)
        ON CONFLICT(steam_id) DO UPDATE SET
          kills = kills + 1,
          headshots = headshots + ?,
          too_far_kills = too_far_kills + ?,
+         long180_kills = long180_kills + ?,
+         long150_kills = long150_kills + ?,
          last_kill_at = ?,
          updated_at = ?`
     )
-    .bind(steamId, hs, tf, at, hs, tf, at, nowIso())
+    .bind(steamId, hs, tf, l180, l150, at, hs, tf, l180, l150, at, nowIso())
     .run();
   await refreshDerived(d1, steamId);
 }

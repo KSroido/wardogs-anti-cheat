@@ -70,14 +70,15 @@ export const TICK_KEYS = TICK_META.flatMap((m) => [
 ]);
 
 /**
- * 「夜间模式」的可调项：2 个时刻（`HH:MM`，北京时间）+ 到点后的宽限分钟，面板可改。
- * `night_mode_off_time` 是**进入夜间**的时刻（夜间设置：开区域黑名单、关等级/私密/无资料/VAC + 关高延迟踢），
- * `night_mode_on_time` 是**退出夜间**的时刻（恢复白天设置，上面这些反过来）。开关是「功能开关」里的 `night_mode`。
+ * 「低客流模式」的可调项：**时间窗 2 个时刻**（`HH:MM`，北京时间）+ **人数阈值** + 退出余量，面板可改。
+ * 时间窗命中 **或** 在线人数 < 阈值 → 切低客流设置（开区域黑名单、关等级/私密/无资料/VAC + 关高延迟踢）；
+ * 条件都消失就恢复。开关是「功能开关」里的 `night_mode`。
  */
 export const NIGHT_META: { key: string; label: string; suffix: string; fallback: string; numeric?: boolean }[] = [
-  { key: "night_mode_off_time", label: "夜间模式打开时刻", suffix: "（北京时间 HH:MM，到点进夜间设置）", fallback: CONFIG.nightModeOffTime },
-  { key: "night_mode_on_time", label: "夜间模式关闭时刻", suffix: "（北京时间 HH:MM，到点恢复白天设置）", fallback: CONFIG.nightModeOnTime },
-  { key: "night_mode_grace", label: "到点后的宽限", suffix: "分钟（容忍 cron 抖动，不是追溯）", fallback: String(CONFIG.nightModeGraceMinutes), numeric: true }
+  { key: "night_mode_off_time", label: "时间窗开始", suffix: "（北京时间 HH:MM）", fallback: CONFIG.lowTrafficStartTime },
+  { key: "night_mode_on_time", label: "时间窗结束", suffix: "（北京时间 HH:MM，可跨零点）", fallback: CONFIG.lowTrafficEndTime },
+  { key: "night_mode_threshold", label: "少于", suffix: "人即切低客流（任何时候，含夜里）", fallback: String(CONFIG.lowTrafficPlayerThreshold), numeric: true },
+  { key: "night_mode_exit_margin", label: "退出余量", suffix: "人（回到 阈值+余量 才恢复，防抖）", fallback: String(CONFIG.lowTrafficExitMargin), numeric: true }
 ];
 
 export const SWITCH_FLAGS: { key: string; label: string; defaultOff?: boolean }[] = [
@@ -92,7 +93,7 @@ export const SWITCH_FLAGS: { key: string; label: string; defaultOff?: boolean }[
   { key: "reserved_draw", label: "暖服抽奖（每天一次，随机 1 人）" },
   { key: "reserved_auto", label: "预留位数量自动调整（把「空着的预留位」调到目标值：空太多就 −1、快用满就 +1，每轮只动 1 个）", defaultOff: true },
   { key: "tick_auto", label: "对局计分间隔（Tick）自动切换（按「对局计分间隔」板块的时段表改 NW 的 scorePeriod）" },
-  { key: "night_mode", label: "夜间模式（到点自动切夜间设置：开区域黑名单、关等级/私密/无资料/VAC + 关 NW 高延迟踢人）" },
+  { key: "night_mode", label: "低客流模式（时间窗 或 在线人数 < 阈值 → 放宽 Steam 限制 + 关 NW 高延迟踢）" },
   { key: "warmup_tip", label: "暖服提示悄悄话" },
   { key: "qq_warm", label: "暖服挂机积分（Q群机器人：人数 ≤20 每分钟 +1 分，9:00–23:00 生效）", defaultOff: true },
   { key: "truck_notice", label: "卡车规则定时播报" },
@@ -459,8 +460,10 @@ function renderReserved(ids){
 <p class="hint">按北京时间自动改 NW 的 <code>scorePeriod</code>（两次计分之间隔多少秒，NW 允许 18~30）。每段从「起点小时」生效到下一段的起点小时（最后一段绕到次日 0 点）。开关在下面「功能开关」里。</p>
 <div class="nums" id="ticks">加载中…</div>
 </section>
-<section><h2>夜间模式时间</h2>
-<p class="hint">到「打开时刻」切到<b>夜间设置</b>：<b>开</b> Steam 风险「区域黑名单（真封禁）」，<b>关</b> 等级过低 / 账号私密 / 未创建资料页 / VAC+游戏封禁，并<b>关</b> NW「High Ping Kick」。到「关闭时刻」恢复<b>白天设置</b>（上面这些反过来）。<b>只在到点那一刻（+宽限）执行，不追溯</b>（错过就跳过这天，第二天照常）。开关在下面「功能开关」里。</p>
+<section><h2>低客流模式（时间 + 人数）</h2>
+<p class="hint">条件（<b>任一命中</b>）：① 时间窗 <code>[开始, 结束)</code>（北京时间，可跨零点）；② <b>任何时候</b>在线人数 &lt; 阈值。<br>
+命中后切<b>低客流设置</b>：<b>开</b> Steam 风险「区域黑名单（真封禁）」，<b>关</b> 等级过低 / 账号私密 / 未创建资料页 / VAC+游戏封禁，并<b>关</b> NW「High Ping Kick」；条件都消失自动恢复<b>正常设置</b>（反过来）。<br>
+<b>状态对账</b>：每分钟算一次该是哪套，和上一套不一样才动手（漏跑/失败下一分钟自动补）。开关在下面「功能开关」里。</p>
 <div class="nums" id="nights">加载中…</div>
 </section>
 <section><h2>有效预留位（只读）</h2><div id="reserved">加载中…</div></section>

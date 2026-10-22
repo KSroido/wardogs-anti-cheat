@@ -9,18 +9,20 @@
 - 规则本体：[`src/hook/rules.ts`](../../src/hook/rules.ts)
 - 阈值/扣分数值：[`src/shared/config.ts`](../../src/shared/config.ts)，字段说明见 [CONFIG.md](CONFIG.md#2-判定阈值--扣分)
 
-## 规则清单（当前 8 条）
+## 规则清单（当前 10 条）
 
 | # | 规则 id | 条件 | 扣分 |
 | --- | --- | --- | --- |
 | 1 | `frequent_rename` | `renameWindowMinutes`(30) 分钟窗口内同名 steamId 改名 ≥ `renameCountThreshold`(3) 次 | 100（且命中即**真封禁**） |
 | 2 | `too_far_kill` | 有过远击杀（`contextTags` 命中 `TooFar` / `LongShot`） | 50 |
-| 3 | `kd_hs_severe` | 击杀 > 10 且 K/D ≥ 10 且爆头率 ≥ 70%（**重度疑似作弊**） | 100 |
-| 4 | `kd_hs_suspect` | 击杀 ≥ 15 且 K/D ≥ 12 且爆头率 ≥ 60%（**轻度疑似作弊**） | 50 |
-| 5 | `kd_hs_extreme` | 击杀 ≥ 22 且 K/D ≥ 10 且爆头率 ≥ 20%（**刷杀组合**，专抓爆头率不夸张的高 K/D） | 100 |
-| 6 | `headshot_rate_high` | 爆头率 ≥ 60% **且**击杀 ≥ 15 | 100 |
-| 7 | `kd_high` | 击杀 ≥ 20 且 K/D > 7 **且**爆头率 ≥ 40% | 100 |
-| 8 | `kills_high` | 击杀 > 25 **且**爆头率 > 45% **且**K/D ≥ 3.5 | 100 |
+| 3 | `longshot_2x180` | **一局内** ≥2 次 距离 ≥180 m 的击杀（**只算 AK74M / M4 / WEPN_029**） | 50 |
+| 4 | `longshot_3x150` | **一局内** ≥3 次 距离 ≥150 m 的击杀（同上三把枪） | 50 |
+| 5 | `kd_hs_severe` | 击杀 > 10 且 K/D ≥ 10 且爆头率 ≥ 70%（**重度疑似作弊**） | 100 |
+| 6 | `kd_hs_suspect` | 击杀 ≥ 15 且 K/D ≥ 12 且爆头率 ≥ 60%（**轻度疑似作弊**） | 50 |
+| 7 | `kd_hs_extreme` | 击杀 ≥ 22 且 K/D ≥ 10 且爆头率 ≥ 20%（**刷杀组合**，专抓爆头率不夸张的高 K/D） | 100 |
+| 8 | `headshot_rate_high` | 爆头率 ≥ 60% **且**击杀 ≥ 15 | 100 |
+| 9 | `kd_high` | 击杀 ≥ 20 且 K/D > 7 **且**爆头率 ≥ 40% | 100 |
+| 10 | `kills_high` | 击杀 > 25 **且**爆头率 > 45% **且**K/D ≥ 3.5 | 100 |
 
 ### VAC 墙：600 天内的 Steam 封禁 → 直接封（2026-10-21 改造）
 

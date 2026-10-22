@@ -72,6 +72,9 @@ CREATE TABLE IF NOT EXISTS player_stats (
   headshot_percent  REAL    NOT NULL DEFAULT 0,
   kill_death_ratio  REAL    NOT NULL DEFAULT 0,
   too_far_kills     INTEGER NOT NULL DEFAULT 0,
+  -- 本局「超远距离击杀」次数（只算 AK74M / M4 / WEPN_029 三把枪，见 config.longShot*）
+  long180_kills     INTEGER NOT NULL DEFAULT 0,
+  long150_kills     INTEGER NOT NULL DEFAULT 0,
   last_kill_at      TEXT,
   updated_at        TEXT NOT NULL DEFAULT (datetime('now'))
 );

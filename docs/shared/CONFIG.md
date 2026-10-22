@@ -27,6 +27,11 @@
 | `renameAmount` | `100` | 频繁改名扣分 |
 | `vacWhitelist` | 存 D1 `settings` | **VAC 白名单**：只豁免 **VAC 检查**（`region_vac`，VAC+游戏封禁合计 ≥3 的踢出）。与 `whitelist` / `steamWhitelist` 相互独立（后台面板改）。**赞助商（vipList/welcomeList）自动并入** |
 | `tooFarKillAmount` | `50` | 过远击杀扣分 |
+| `dbDistanceScale` | `10` | `kills.distance_m` 是**真实米数 / 10**（hook 的 `toMeters()` 多除了 10）。新规则用 `distance_m × 该值` 换算；修好 `toMeters()` 后要改成 `1` |
+| `longShotWeapons` | `AK74M / M4 / WEPN_029` | 长距离击杀判据只看这三把枪 |
+| `longShotAmount` | `50` | 两条长距离规则各扣多少业力 |
+| `longShot2Count` / `longShot2DistanceM` | `2` / `180` | 一局内 ≥2 次 ≥180 m → 命中 `longshot_2x180`（1% 误报档，实测 ≥2 次 ≥156 m 占 1.05%） |
+| `longShot3Count` / `longShot3DistanceM` | `3` / `150` | 一局内 ≥3 次 ≥150 m → 命中 `longshot_3x150`（实测 ≥3 次 ≥138 m 占 1%） |
 | `tooFarTagKeywords` | `["toofar","longshot"]` | 「过远击杀」标签关键字（Nightwatch 在 `contextTags` 里打标，忽略大小写） |
 | `headshotPercentThreshold` | `60` | 爆头率阈值 %（≥） |
 | `headshotMinKills` | `15` | 爆头率规则的最少击杀数 |

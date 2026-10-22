@@ -275,7 +275,7 @@ npx wrangler d1 execute wardogs-anticheat --remote --command="DELETE FROM feed_e
 
 ### 7.4 player_stats（聚合统计）
 
-`steam_id(PK), kills, deaths, headshots, headshot_percent, kill_death_ratio, too_far_kills, last_kill_at, updated_at`
+`steam_id(PK), kills, deaths, headshots, headshot_percent, kill_death_ratio, too_far_kills, long180_kills, long150_kills, last_kill_at, updated_at`
 
 ### 7.5 name_changes（改名记录）
 

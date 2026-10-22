@@ -20,6 +20,29 @@ export const CONFIG = {
   tooFarTagKeywords: ["toofar", "longshot"],
   /** Season 2「过远击杀」按距离判定：步兵枪械 distance（米）≥ 该值即过远（`isTooFar`） */
   tooFarMinMeters: 300,
+  /**
+   * `kills.distance_m` 的**单位校正系数**：库里存的是 `真实米数 / 10`。
+   * 原因：hook 的 `toMeters()` 一直按 `raw / 1000` 换算，而 feed 的 `distance` 是**厘米**
+   * （同文件注释的例子：AK74M 5260 = 52.6 m → 应 `raw / 100`）。差 10 倍。
+   * 新规则一律用 `distance_m * dbDistanceScale` 得到真实米数；**若哪天修好 `toMeters()`，这里必须改成 1**。
+   */
+  dbDistanceScale: 10,
+  /** 长距离击杀判据只看这三把枪（AK74M / M4 / WEPN_029；WEPN_029 是游戏里的编号，疑似 GALI） */
+  longShotWeapons: ["Id.Item.AK74M", "Id.Item.M4", "Id.Item.WEPN_029"],
+  /** 长距离击杀命中扣多少业力（两条规则各扣一次） */
+  longShotAmount: 50,
+  /**
+   * 规则一：**一局内** ≥ `longShot2Count` 次 距离 ≥ `longShot2DistanceM` 米的击杀 → 扣 `longShotAmount`。
+   * 阈值取实测 1% 误报档（1339 个「玩家×局」样本：≥2 次 ≥156 m 占 1.05%），这里取整到 180 m 更保守。
+   */
+  longShot2Count: 2,
+  longShot2DistanceM: 180,
+  /**
+   * 规则二：**一局内** ≥ `longShot3Count` 次 距离 ≥ `longShot3DistanceM` 米的击杀 → 扣 `longShotAmount`。
+   * 实测：≥3 次 ≥138 m 占 1%；这里取 150 m。
+   */
+  longShot3Count: 3,
+  longShot3DistanceM: 150,
   /** 逐人现金快照（`cash_snapshots`）保留天数：cron 每天清理一次更早的行。100 人 × 1 行/分钟 ≈ 14 万行/天 */
   cashSnapshotRetentionDays: 30,
 
@@ -201,27 +224,26 @@ export const CONFIG = {
    */
   mealNoticeGraceMinutes: 5,
 
-  // ---------- 夜间模式（北京时间到点自动切换一批检测开关） ----------
+  // ---------- 低客流模式（时间窗 或 在线人数 触发，自动放宽 Steam/延迟限制） ----------
 
   /**
-   * 夜间模式总开关（编译期）。打开后：每天北京时间 `nightModeOffTime` 切到**夜间设置**
-   * （开区域黑名单、关等级/私密/无资料/VAC + 关 NW 高延迟踢），`nightModeOnTime` 切回**白天设置**。
-   * **只在到点那一刻（+宽限）执行，不追溯**：错过就跳过这一天。
+   * 低客流模式总开关（编译期）。命中条件（**或**）→ 切「低客流设置」：
+   * 开区域黑名单、关等级/私密/无资料/VAC + 关 NW 高延迟踢；条件消失自动恢复「正常设置」。
+   * 条件：① 时间窗 `[lowTrafficStartTime, lowTrafficEndTime)`（北京，可跨零点）
+   *       ② **任何时候**在线人数 < `lowTrafficPlayerThreshold`
    */
-  nightModeEnabled: true,
+  lowTrafficEnabled: true,
+  /** 低客流**人数阈值**（兜底值；实际取 D1 `settings.night_mode_threshold`，面板可改）。默认 65 */
+  lowTrafficPlayerThreshold: 65,
   /**
-   * **夜间模式打开时刻**（北京时间 `HH:MM`）= 进入夜间设置：
-   * 开 `region_country`；关 `region_level` / `region_privacy` / `region_noprofile` / `region_vac`；
-   * 关 NW「High Ping Kick」两项。
+   * 退出低客流的**防抖余量**（兜底值；实际取 `settings.night_mode_exit_margin`）。
+   * `0` = 严格「<65 进、≥65 出」；设 3 就是「<65 进，≥68 才出」，避免在阈值上下反复横跳。
    */
-  nightModeOffTime: "00:30",
-  /** **夜间模式关闭时刻**（北京时间 `HH:MM`）= 恢复白天设置（上面这些反过来） */
-  nightModeOnTime: "10:00",
-  /**
-   * 到点后的宽限分钟数（容忍 cron 抖动，和饭点提醒同款）。**这不是「追溯」**：
-   * 只在到点后的这几分钟内执行，过了就当这天没发生（不会几小时后补上）。
-   */
-  nightModeGraceMinutes: 2,
+  lowTrafficExitMargin: 0,
+  /** 低客流**时间窗开始**（北京时间 `HH:MM`，兜底值；实际取 `settings.night_mode_off_time`） */
+  lowTrafficStartTime: "23:00",
+  /** 低客流**时间窗结束**（北京时间 `HH:MM`，兜底值；实际取 `settings.night_mode_on_time`） */
+  lowTrafficEndTime: "09:00",
 
   // ---------- 对局计分间隔（Tick）自动切换 ----------
 

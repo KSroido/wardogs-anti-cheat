@@ -332,7 +332,12 @@ async function processKill(env: Env, ctx: ExecutionContext, k: KillEvent): Promi
 
   // 3) 更新聚合统计
   if (killerId) {
-    await db.addKill(env.DB, killerId, headshot, tooFar, at);
+    // 长距离击杀计数：只看 AK74M / M4 / WEPN_029，距离按 `dbDistanceScale` 换成真实米数
+    const realM = k.distanceM === null || k.distanceM === undefined ? null : k.distanceM * CONFIG.dbDistanceScale;
+    const isLongWeapon = CONFIG.longShotWeapons.includes(k.cause || "");
+    const long180 = !!isLongWeapon && realM !== null && realM >= CONFIG.longShot2DistanceM;
+    const long150 = !!isLongWeapon && realM !== null && realM >= CONFIG.longShot3DistanceM;
+    await db.addKill(env.DB, killerId, headshot, tooFar, at, long180, long150);
   }
   if (victimId && victimId !== killerId) {
     await db.addDeath(env.DB, victimId);
@@ -415,6 +420,8 @@ async function evaluatePlayer(env: Env, ctx: ExecutionContext, steamId: string):
     headshotPercent: stats?.headshot_percent ?? 0,
     killDeathRatio: stats?.kill_death_ratio ?? 0,
     tooFarKills: stats?.too_far_kills ?? 0,
+    long180Kills: stats?.long180_kills ?? 0,
+    long150Kills: stats?.long150_kills ?? 0,
     renameCount,
     vacBanned,
     vacBanCount,

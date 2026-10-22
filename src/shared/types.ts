@@ -88,6 +88,10 @@ export interface StatsRow {
   headshot_percent: number;
   kill_death_ratio: number;
   too_far_kills: number;
+  /** 本局「≥180 m 击杀」次数（只算 AK74M / M4 / WEPN_029） */
+  long180_kills: number;
+  /** 本局「≥150 m 击杀」次数（同上三把枪） */
+  long150_kills: number;
   last_kill_at: string | null;
   updated_at: string;
 }
@@ -129,6 +133,10 @@ export interface PlayerContext {
   headshotPercent: number; // 0-100
   killDeathRatio: number;
   tooFarKills: number; // 「过远击杀」次数
+  /** 本局 ≥180 m 击杀次数（只算 AK74M / M4 / WEPN_029） */
+  long180Kills: number;
+  /** 本局 ≥150 m 击杀次数（同上三把枪） */
+  long150Kills: number;
   renameCount: number; // 窗口内改名次数
   vacBanned: boolean;
   vacBanCount: number;
