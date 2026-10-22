@@ -31,7 +31,7 @@ CREATE TABLE IF NOT EXISTS kills (
   weapon          TEXT,
   cause           TEXT,
   kill_class      TEXT,
-  too_far         INTEGER DEFAULT 0,
+  too_far         INTEGER DEFAULT 0,  -- 遗留列（过远击杀规则已于 2026-10-23 删除，不再写入）
   headshot        INTEGER DEFAULT 0,
   hit_part        TEXT,
   suicide         INTEGER DEFAULT 0,
@@ -71,7 +71,7 @@ CREATE TABLE IF NOT EXISTS player_stats (
   headshots         INTEGER NOT NULL DEFAULT 0,
   headshot_percent  REAL    NOT NULL DEFAULT 0,
   kill_death_ratio  REAL    NOT NULL DEFAULT 0,
-  too_far_kills     INTEGER NOT NULL DEFAULT 0,
+  too_far_kills     INTEGER NOT NULL DEFAULT 0,  -- 遗留列（过远击杀规则已于 2026-10-23 删除，不再写入）
   -- 本局「超远距离击杀」次数（只算 AK74M / M4 / WEPN_029 三把枪，见 config.longShot*）
   long180_kills     INTEGER NOT NULL DEFAULT 0,
   long150_kills     INTEGER NOT NULL DEFAULT 0,

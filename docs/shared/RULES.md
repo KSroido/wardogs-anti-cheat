@@ -9,20 +9,19 @@
 - 规则本体：[`src/hook/rules.ts`](../../src/hook/rules.ts)
 - 阈值/扣分数值：[`src/shared/config.ts`](../../src/shared/config.ts)，字段说明见 [CONFIG.md](CONFIG.md#2-判定阈值--扣分)
 
-## 规则清单（当前 10 条）
+## 规则清单（当前 9 条）
 
 | # | 规则 id | 条件 | 扣分 |
 | --- | --- | --- | --- |
 | 1 | `frequent_rename` | `renameWindowMinutes`(30) 分钟窗口内同名 steamId 改名 ≥ `renameCountThreshold`(3) 次 | 100（且命中即**真封禁**） |
-| 2 | `too_far_kill` | 有过远击杀（`contextTags` 命中 `TooFar` / `LongShot`） | 50 |
-| 3 | `longshot_2x180` | **一局内** ≥2 次 距离 ≥180 m 的击杀（**只算 AK74M / M4 / WEPN_029**） | 50 |
-| 4 | `longshot_3x150` | **一局内** ≥3 次 距离 ≥150 m 的击杀（同上三把枪） | 50 |
-| 5 | `kd_hs_severe` | 击杀 > 10 且 K/D ≥ 10 且爆头率 ≥ 70%（**重度疑似作弊**） | 100 |
-| 6 | `kd_hs_suspect` | 击杀 ≥ 15 且 K/D ≥ 12 且爆头率 ≥ 60%（**轻度疑似作弊**） | 50 |
-| 7 | `kd_hs_extreme` | 击杀 ≥ 22 且 K/D ≥ 10 且爆头率 ≥ 20%（**刷杀组合**，专抓爆头率不夸张的高 K/D） | 100 |
-| 8 | `headshot_rate_high` | 爆头率 ≥ 60% **且**击杀 ≥ 15 | 100 |
-| 9 | `kd_high` | 击杀 ≥ 20 且 K/D > 7 **且**爆头率 ≥ 40% | 100 |
-| 10 | `kills_high` | 击杀 > 25 **且**爆头率 > 45% **且**K/D ≥ 3.5 | 100 |
+| 2 | `longshot_2x180` | **一局内** ≥2 次 距离 ≥180 m 的击杀（**只算 AK74M / M4 / WEPN_029**） | 50 |
+| 3 | `longshot_3x150` | **一局内** ≥3 次 距离 ≥150 m 的击杀（同上三把枪） | 50 |
+| 4 | `kd_hs_severe` | 击杀 > 10 且 K/D ≥ 10 且爆头率 ≥ 70%（**重度疑似作弊**） | 100 |
+| 5 | `kd_hs_suspect` | 击杀 ≥ 15 且 K/D ≥ 12 且爆头率 ≥ 60%（**轻度疑似作弊**） | 50 |
+| 6 | `kd_hs_extreme` | 击杀 ≥ 22 且 K/D ≥ 10 且爆头率 ≥ 20%（**刷杀组合**，专抓爆头率不夸张的高 K/D） | 100 |
+| 7 | `headshot_rate_high` | 爆头率 ≥ 60% **且**击杀 ≥ 15 | 100 |
+| 8 | `kd_high` | 击杀 ≥ 20 且 K/D > 7 **且**爆头率 ≥ 40% | 100 |
+| 9 | `kills_high` | 击杀 > 25 **且**爆头率 > 45% **且**K/D ≥ 3.5 | 100 |
 
 ### VAC 墙：600 天内的 Steam 封禁 → 直接封（2026-10-21 改造）
 
@@ -80,7 +79,7 @@ hits.map(h => h.banReason ?? `${h.label}: ${h.reason}`).join("; ")
 - **数组顺序 = 优先级**：`short-circuit` 模式下靠前的先触发；`all`（当前）模式下顺序无影响。
 - **阈值放 `config.ts`、逻辑放 `rules.ts`**：阈值方便运营调，逻辑保持干净。
 - `evaluate` 的入参 `ctx` 是 `PlayerContext`（[`src/shared/types.ts`](../../src/shared/types.ts)）：
-  `steamId / name / kills / deaths / headshots / headshotPercent / killDeathRatio / tooFarKills / renameCount / vacBanned / vacBanCount / gameBanCount`。
+  `steamId / name / kills / deaths / headshots / headshotPercent / killDeathRatio / long180Kills / long150Kills / renameCount / vacBanned / vacBanCount / gameBanCount`。
   需要新字段（如「弹药消耗」「载具击杀」）→ 先在 `db.ts` 聚合出来，加到 `PlayerContext`。
 - 加完必须跑 `npx tsc --noEmit`，然后 commit → push（CI 部署）。
 
@@ -89,7 +88,7 @@ hits.map(h => h.banReason ?? `${h.label}: ${h.reason}`).join("; ")
 - **每条规则每局只扣一次**。命中后规则 id 写进 `players.fired_rules`，本局内不再重复扣。
 - `fired_rules` 在**每局重置**（`maybeResetMatch`，`matchId` 变化时）时清空，同时 karma / 统计一起重置。
 - **累加**：多条规则同时命中时分数相加（`ruleSemantics: "all"`），所以 100 + 50 直接到 0 → 封禁。
-  ⚠️ 因此「轻度疑似(50)」+「过远击杀(50)」也能凑够 100 直接封。
+  ⚠️ 因此「轻度疑似(50)」+「长距离击杀(50)」也能凑够 100 直接封（`longshot_2x180` 与 `longshot_3x150` 同时命中同样是 50 + 50）。
 
 ## 已知副作用
 

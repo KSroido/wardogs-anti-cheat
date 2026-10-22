@@ -47,8 +47,6 @@ export interface KillEvent {
   cause?: string;
   /** 击杀分类：infantry / vehicle / buildable / other（由 cause 前缀判定） */
   killClass?: string;
-  /** 是否「过远击杀」（Season 2：按 distance 数值判定，见 config.tooFarMinMeters；旧版靠 contextTags） */
-  tooFar?: boolean;
   headshot?: boolean;
   hitPart?: string;
   suicide?: boolean;
@@ -87,7 +85,6 @@ export interface StatsRow {
   headshots: number;
   headshot_percent: number;
   kill_death_ratio: number;
-  too_far_kills: number;
   /** 本局「≥180 m 击杀」次数（只算 AK74M / M4 / WEPN_029） */
   long180_kills: number;
   /** 本局「≥150 m 击杀」次数（同上三把枪） */
@@ -132,7 +129,6 @@ export interface PlayerContext {
   headshots: number;
   headshotPercent: number; // 0-100
   killDeathRatio: number;
-  tooFarKills: number; // 「过远击杀」次数
   /** 本局 ≥180 m 击杀次数（只算 AK74M / M4 / WEPN_029） */
   long180Kills: number;
   /** 本局 ≥150 m 击杀次数（同上三把枪） */

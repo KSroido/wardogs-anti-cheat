@@ -26,13 +26,11 @@
 | `renameCountThreshold` | `3` | 窗口内改名 ≥ 该值 → 扣 `renameAmount` |
 | `renameAmount` | `100` | 频繁改名扣分 |
 | `vacWhitelist` | 存 D1 `settings` | **VAC 白名单**：只豁免 **VAC 检查**（`region_vac`，VAC+游戏封禁合计 ≥3 的踢出）。与 `whitelist` / `steamWhitelist` 相互独立（后台面板改）。**赞助商（vipList/welcomeList）自动并入** |
-| `tooFarKillAmount` | `50` | 过远击杀扣分 |
 | `dbDistanceScale` | `1` | `kills.distance_m` 已是**真实米数**（2026-10-23 修好 `toMeters()`：feed 的 `distance` 是厘米，÷100；历史行由 migration 0018 ×10 补齐）。规则里用它换算，将来再改单位要同步 |
-| `longShotWeapons` | `AK74M / M4 / WEPN_029` | 长距离击杀判据只看这三把枪 |
+| `longShotWeapons` | `AK74M / M4 / WEPN_029` | **长距离击杀规则只对这三把步枪生效**（其它武器、含狙击枪 SR_04 / SV98 / Mosin 一律不参与） |
 | `longShotAmount` | `50` | 两条长距离规则各扣多少业力 |
 | `longShot2Count` / `longShot2DistanceM` | `2` / `180` | 一局内 ≥2 次 ≥180 m → 命中 `longshot_2x180`（1% 误报档，实测 ≥2 次 ≥156 m 占 1.05%） |
 | `longShot3Count` / `longShot3DistanceM` | `3` / `150` | 一局内 ≥3 次 ≥150 m → 命中 `longshot_3x150`（实测 ≥3 次 ≥138 m 占 1%） |
-| `tooFarTagKeywords` | `["toofar","longshot"]` | 「过远击杀」标签关键字（Nightwatch 在 `contextTags` 里打标，忽略大小写） |
 | `headshotPercentThreshold` | `60` | 爆头率阈值 %（≥） |
 | `headshotMinKills` | `15` | 爆头率规则的最少击杀数 |
 | `headshotAmount` | `100` | 爆头率规则扣分（命中即扣满 100 → 直接封） |

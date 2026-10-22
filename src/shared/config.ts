@@ -16,22 +16,17 @@ export const CONFIG = {
   /** VAC 重查间隔（毫秒）：新玩家或超过该间隔才查 Steam */
   vacRecheckMs: 1000 * 60 * 60 * 24,
 
-  /** （已废弃）旧版「过远击杀」靠 contextTags 标签，Season 2 起按 distance 数值判定（tooFarMinMeters）。保留仅兼容 */
-  tooFarTagKeywords: ["toofar", "longshot"],
-  /**
-   * Season 2「过远击杀」按距离判定：步兵枪械 distance（米）≥ 该值即过远（`isTooFar`）。
-   * ⚠️ 2026-10-23 距离单位修好后（见 `dbDistanceScale`），这把枪的**狙击枪 300 m 是常态**
-   * （SR_04 中位 ~300 m），300 m 阈值会变成「打一枪扣 50 业力」→ 提到 600 m（实测步兵最大值 ~581 m，
-   * 等于保持「实际不触发」的旧行为）。想真正抓超远步枪击杀，用下面 `longShot*` 那两条规则。
-   */
-  tooFarMinMeters: 600,
   /**
    * `kills.distance_m` 的**单位校正系数**：2026-10-23 起 `toMeters()` 已按厘米 ÷100 修正
    * （前端核对：raw 29386.1 → 面板 294 m），库里存的就是**真实米数** → 这里 = 1。
    * 历史行已由 `migrations/0018_rescale_kill_distance.sql` ×10 补齐。
    */
   dbDistanceScale: 1,
-  /** 长距离击杀判据只看这三把枪（AK74M / M4 / WEPN_029；WEPN_029 是游戏里的编号，疑似 GALI） */
+  /**
+   * 长距离击杀规则**只管这三把步枪**（AK74M / M4 / WEPN_029，WEPN_029 疑似 GALI）。
+   * 其它武器一律不参与 —— **狙击枪（SR_04 / SV98 / Mosin / MK22 / SKS 等）明确排除**，
+   * 它们 300~900 m 击杀是正常玩法。2026-10-23 用户确认。
+   */
   longShotWeapons: ["Id.Item.AK74M", "Id.Item.M4", "Id.Item.WEPN_029"],
   /** 长距离击杀命中扣多少业力（两条规则各扣一次） */
   longShotAmount: 50,
@@ -58,8 +53,6 @@ export const CONFIG = {
   // 记录数 >= CONFIG.steamBanMinBans 且最近一次封禁在 CONFIG.steamBanRecencyDays 天内时**直接封禁**
   // （开关 D1 flag `region_vac`，默认关）。
   // 该检查的白名单存 D1 `settings.vacWhitelist`（只豁免这一条）。
-  // 过远击杀（TooFar / LongShot）扣分
-  tooFarKillAmount: 50,
   // 爆头率：> headshotPercentThreshold 且击杀 > headshotMinKills → 扣 headshotAmount
   // （**严格大于**：20 个人头也不触发，等于给第一条命留 5 个头缓冲 —— 2026-10-18 调）
   headshotPercentThreshold: 60,

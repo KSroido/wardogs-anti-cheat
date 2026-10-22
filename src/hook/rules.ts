@@ -32,18 +32,6 @@ export const RULES: Rule[] = [
         : { hit: false, amount: 0, reason: "" }
   },
   {
-    id: "too_far_kill",
-    label: "Too-far kill (TooFar/LongShot tag)",
-    evaluate: (c) =>
-      c.tooFarKills > 0
-        ? {
-            hit: true,
-            amount: CONFIG.tooFarKillAmount,
-            reason: `${c.tooFarKills} too-far kill(s) tagged TooFar/LongShot`
-          }
-        : { hit: false, amount: 0, reason: "" }
-  },
-  {
     id: "longshot_2x180",
     label: "Long-range kills (2+ ≥180m)",
     evaluate: (c) =>

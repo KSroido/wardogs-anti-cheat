@@ -70,16 +70,6 @@ function toMeters(raw: unknown): number | null {
   return Math.round(n) / 100;
 }
 
-/**
- * 「过远击杀」判定：Season 2 起按 distance 数值（步兵枪械，排除载具/建筑）。
- * 旧版只认 contextTags 的 TooFar/LongShot 标签，但新 feed 从不打这个标签（7 天 0 条），规则形同虚设。
- */
-function isTooFar(cause: string, distanceM: number | null): boolean {
-  if (distanceM === null || distanceM < CONFIG.tooFarMinMeters) return false;
-  const cls = classifyCause(cause);
-  return cls === "infantry";
-}
-
 function toKill(o: AnyObj): KillEvent {
   const tags = pick<unknown[]>(o, "contextTags", "ContextTags", []);
   const cause = pick<string>(o, "cause", "Cause", "");
@@ -104,7 +94,6 @@ function toKill(o: AnyObj): KillEvent {
     weapon: cause,
     cause,
     killClass: classifyCause(cause),
-    tooFar: isTooFar(cause, distanceM),
     headshot: hasAnyTag(tags, ["headshot"]),
     hitPart: "",
     suicide,
@@ -313,7 +302,6 @@ async function processKill(env: Env, ctx: ExecutionContext, k: KillEvent): Promi
   const killerId = k.killerSteamId || "";
   const victimId = k.victimSteamId || "";
   const headshot = !!k.headshot;
-  const tooFar = !!k.tooFar;
 
   // 1) 建玩家（只建不更名；改名检测由每分钟的玩家列表轮询负责）
   const participants = [
@@ -337,7 +325,7 @@ async function processKill(env: Env, ctx: ExecutionContext, k: KillEvent): Promi
     const isLongWeapon = CONFIG.longShotWeapons.includes(k.cause || "");
     const long180 = !!isLongWeapon && realM !== null && realM >= CONFIG.longShot2DistanceM;
     const long150 = !!isLongWeapon && realM !== null && realM >= CONFIG.longShot3DistanceM;
-    await db.addKill(env.DB, killerId, headshot, tooFar, at, long180, long150);
+    await db.addKill(env.DB, killerId, headshot, at, long180, long150);
   }
   if (victimId && victimId !== killerId) {
     await db.addDeath(env.DB, victimId);
@@ -419,7 +407,6 @@ async function evaluatePlayer(env: Env, ctx: ExecutionContext, steamId: string):
     headshots: stats?.headshots ?? 0,
     headshotPercent: stats?.headshot_percent ?? 0,
     killDeathRatio: stats?.kill_death_ratio ?? 0,
-    tooFarKills: stats?.too_far_kills ?? 0,
     long180Kills: stats?.long180_kills ?? 0,
     long150Kills: stats?.long150_kills ?? 0,
     renameCount,

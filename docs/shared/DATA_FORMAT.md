@@ -142,12 +142,12 @@ hook 收到后落 D1 `feed_events` 表（UNIQUE(type, event_id) 防重发），c
 | 标签 | 旧含义 | 现在怎么判 |
 | --- | --- | --- |
 | `Meta.PlayerKillFlag.Player.Suicide` | 自杀 | 按「有 victim 没有 killer」判定（`toKill()`） |
-| `Meta.Progression.Context.Player.KillContext.TooFar` / `LongShot` | 过远击杀 | **改按 `distance` 数值判定**：步兵类（`kill_class=infantry`）且 distance ≥ `CONFIG.tooFarMinMeters`（默认 600m）即过远（`isTooFar()`）。载具/建筑排除（坦克炮本来射程远）。<br>⚠️ `distance` 原始单位是**厘米**（UE 世界单位，前端核对：29386.1 → 294 m），`toMeters()` 已按 ÷100 落库；2026-10-23 之前按 ÷1000 存的行已由 migration 0018 ×10 补齐 |
+| `Meta.Progression.Context.Player.KillContext.TooFar` / `LongShot` | 过远击杀 | **已不再使用**（2026-10-23 删除「过远击杀」规则）。现在只按距离抓**三把步枪**的超远击杀：`longshot_2x180` / `longshot_3x150`，见 [RULES.md](RULES.md)。狙击枪等其它武器不参与判定 |
 
-> `distance` 单位是**厘米**（实测：AK74M 5260 = 52.6m、坦克炮 67445 = 674m），
-> 落库前换算成米存 `kills.distance_m`（迁移 0009）。
-> 新格式上线后可以拿真实分布校准 `tooFarMinMeters`：
-> `SELECT kill_class, MIN(distance_m), AVG(distance_m), MAX(distance_m) FROM kills WHERE at >= '2026-10-16' GROUP BY kill_class`
+> `distance` 单位是**厘米**（虚幻引擎世界单位；2026-10-23 前端核对：`29386.1` → 面板 **294 m**），
+> `toMeters()` 按 `÷100` 换算后存 `kills.distance_m`（米）。2026-10-23 之前按 ÷1000 存的历史行
+> 已由 migration 0018 ×10 补齐。看分布：
+> `SELECT kill_class, MIN(distance_m), AVG(distance_m), MAX(distance_m) FROM kills WHERE at >= '2026-10-23' GROUP BY kill_class`
 
 ## 4. 字段映射（raw → 内部 → D1）
 
@@ -167,7 +167,7 @@ hook 收到后落 D1 `feed_events` 表（UNIQUE(type, event_id) 防重发），c
 | `serverId`/`serverName`（外层） | `serverId`/`serverName` | `server_id`/`server_name` | 继承到每条事件 |
 | `contextTags` 含 Headshot | `headshot` | `headshot` | 0/1 |
 | （无 killer 字段） | `suicide` | `suicide` | 0/1；Season 2 自杀判定 |
-| ~~contextTags 含 TooFar/LongShot~~ → `distance` ≥ 300m 且步兵 | `tooFar` | `too_far` | 0/1；见 §3 |
+| ~~contextTags 含 TooFar/LongShot~~ | ~~`tooFar`~~ | `too_far`（遗留列，不再写入） | 过远击杀规则已删除（2026-10-23） |
 | `cause` 前缀 | `killClass` | `kill_class` | 见 §5 |
 | `distance`（厘米） | `distanceM`（米） | `distance_m` | **Season 2 落库**（迁移 0009）；1cm = 0.01m |
 
@@ -199,7 +199,7 @@ hook 收到后落 D1 `feed_events` 表（UNIQUE(type, event_id) 防重发），c
 | `id.buildable.*` | `buildable`（建筑） |
 | 其它 / 空 | `other` |
 
-用途：后续对载具击杀和步兵击杀**分开定规则**（例如「过远」判定主要看步兵枪械，载具炮本身射程远）。
+用途：后续对载具击杀和步兵击杀**分开定规则**（例如远距离判定只看步兵枪械，载具炮本身射程就远）。
 
 ## 6. 改动字段要动哪里
 
@@ -254,7 +254,7 @@ npx wrangler d1 execute wardogs-anticheat --remote --command="DELETE FROM feed_e
 
 ### 7.2 kills（归一化击杀）
 
-`id, at, match_id, match_seconds, server_id, server_name, map, killer, killer_steam_id, killer_faction, victim, victim_steam_id, victim_faction, weapon, cause, kill_class, too_far, headshot, hit_part, suicide, note, raw, distance_m`
+`id, at, match_id, match_seconds, server_id, server_name, map, killer, killer_steam_id, killer_faction, victim, victim_steam_id, victim_faction, weapon, cause, kill_class, too_far(遗留·不再写入), headshot, hit_part, suicide, note, raw, distance_m(米)`
 
 ### 7.2.1 feed_events（实时进出服事件，Season 2 新增）
 
@@ -275,7 +275,7 @@ npx wrangler d1 execute wardogs-anticheat --remote --command="DELETE FROM feed_e
 
 ### 7.4 player_stats（聚合统计）
 
-`steam_id(PK), kills, deaths, headshots, headshot_percent, kill_death_ratio, too_far_kills, long180_kills, long150_kills, last_kill_at, updated_at`
+`steam_id(PK), kills, deaths, headshots, headshot_percent, kill_death_ratio, too_far_kills(遗留·不再写入), long180_kills, long150_kills, last_kill_at, updated_at`
 
 ### 7.5 name_changes（改名记录）
 

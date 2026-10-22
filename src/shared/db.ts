@@ -176,10 +176,10 @@ export async function insertKill(d1: D1Database, k: KillEvent, at: string): Prom
   await d1
     .prepare(
       `INSERT INTO kills (
-         at, match_id, match_seconds, server_id, server_name, map,
-         killer, killer_steam_id, killer_faction, victim, victim_steam_id, victim_faction,
-         weapon, cause, kill_class, too_far, headshot, hit_part, suicide, note, raw, distance_m
-       ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+        at, match_id, match_seconds, server_id, server_name, map,
+        killer, killer_steam_id, killer_faction, victim, victim_steam_id, victim_faction,
+        weapon, cause, kill_class, headshot, hit_part, suicide, note, raw, distance_m
+      ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
     )
     .bind(
       at,
@@ -197,7 +197,6 @@ export async function insertKill(d1: D1Database, k: KillEvent, at: string): Prom
       k.weapon ?? "",
       k.cause ?? "",
       k.killClass ?? "other",
-      k.tooFar ? 1 : 0,
       k.headshot ? 1 : 0,
       k.hitPart ?? "",
       k.suicide ? 1 : 0,
@@ -311,7 +310,6 @@ export async function addKill(
   d1: D1Database,
   steamId: string,
   headshot: boolean,
-  tooFar: boolean,
   at: string,
   /** 本发是否计入「≥180 m」长距离计数（AK/M4/WEPN_029 才算） */
   long180 = false,
@@ -319,23 +317,21 @@ export async function addKill(
   long150 = false
 ): Promise<void> {
   const hs = headshot ? 1 : 0;
-  const tf = tooFar ? 1 : 0;
   const l180 = long180 ? 1 : 0;
   const l150 = long150 ? 1 : 0;
   await d1
     .prepare(
-      `INSERT INTO player_stats (steam_id, kills, headshots, too_far_kills, long180_kills, long150_kills, last_kill_at)
-       VALUES (?, 1, ?, ?, ?, ?, ?)
+      `INSERT INTO player_stats (steam_id, kills, headshots, long180_kills, long150_kills, last_kill_at)
+       VALUES (?, 1, ?, ?, ?, ?)
        ON CONFLICT(steam_id) DO UPDATE SET
          kills = kills + 1,
          headshots = headshots + ?,
-         too_far_kills = too_far_kills + ?,
          long180_kills = long180_kills + ?,
          long150_kills = long150_kills + ?,
          last_kill_at = ?,
          updated_at = ?`
     )
-    .bind(steamId, hs, tf, l180, l150, at, hs, tf, l180, l150, at, nowIso())
+    .bind(steamId, hs, l180, l150, at, hs, l180, l150, at, nowIso())
     .run();
   await refreshDerived(d1, steamId);
 }
@@ -655,7 +651,7 @@ export async function listPlayers(d1: D1Database, limit = 200): Promise<unknown[
       `SELECT p.steam_id, p.name, p.faction, p.karma, p.vac_banned, p.vac_ban_count, p.game_ban_count,
               p.region_allow,
               s.kills, s.deaths, s.headshots, s.headshot_percent, s.kill_death_ratio,
-              s.too_far_kills, p.updated_at
+              p.updated_at
        FROM players p LEFT JOIN player_stats s ON s.steam_id = p.steam_id
        ORDER BY p.karma ASC, s.kills DESC
        LIMIT ?`

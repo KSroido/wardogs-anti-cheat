@@ -80,7 +80,8 @@ docs/           全部文档 → docs/README.md
 | 规则 id | 条件 | 扣分 |
 | --- | --- | --- |
 | `frequent_rename` | 30 分钟窗口内改名 ≥ 3 次 | 100（且命中即**真封禁**） |
-| `too_far_kill` | 有过远击杀（`contextTags` 命中 `TooFar`/`LongShot`） | 50 |
+| `longshot_2x180` | 一局内 ≥2 次 ≥180 m 击杀（只算 AK74M / M4 / WEPN_029） | 50 |
+| `longshot_3x150` | 一局内 ≥3 次 ≥150 m 击杀（同上三把枪） | 50 |
 | `kd_hs_severe` | 击杀 > 10 且 K/D ≥ 10 且爆头率 ≥ 70% | 100 |
 | `kd_hs_suspect` | 击杀 ≥ 15 且 K/D ≥ 12 且爆头率 ≥ 60% | 50 |
 | `kd_hs_extreme` | 击杀 ≥ 22 且 K/D ≥ 10 且爆头率 ≥ 20% | 100 |
@@ -135,7 +136,7 @@ docs/           全部文档 → docs/README.md
 | `raw_events` | 原始转发捕获（完整 JSON，永不丢） |
 | `kills` | 归一化击杀记录 |
 | `players` | 玩家主表（业力 + VAC/游戏封禁数 + `region_allow`） |
-| `player_stats` | 聚合统计（击杀/死亡/爆头率/K-D/过远击杀数） |
+| `player_stats` | 聚合统计（击杀/死亡/爆头率/K-D/本局长距离击杀数） |
 | `name_changes` | 改名记录 |
 | `karma_events` | 业力扣分审计 |
 | `actions` | 踢出/封禁动作队列 |
