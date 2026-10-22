@@ -369,6 +369,18 @@ export const CONFIG = {
   /** 暖服奖励总开关（编译期）；运行时可用 D1 flag `reserved_grant='0'` 关闭 */
   reservedGrantEnabled: true,
   /**
+   * 预留位**每日全量快照**保留天数（`reserved_slot_snapshot`，一行 = 一天一人）。
+   * 每天 UTC 日界后第一次成功抓取 NW 时写一批，cron 每天清一次更早的 `snapshot_day`。
+   * 约 80 行/天 → 180 天 ≈ 1.4 万行。
+   */
+  reservedSnapshotRetentionDays: 180,
+  /**
+   * 每日快照**抓取失败后的重试间隔**（分钟）。失败只写 worker_errors + 记一个下次重试时刻，
+   * 不在每分钟重试（NW 抖一下就每小时打一次，别把熔断踩爆）；但**当天必须抓到**，
+   * 所以会一直按这个间隔重试到成功为止（跨过 UTC 日界也继续，抓到的那天算它的 `snapshot_day`）。
+   */
+  reservedSnapshotRetryMinutes: 60,
+  /**
    * 触发阈值下限（每分钟 cron 判断）：**上一轮**在线人数 < 该值 且 **这一轮**在线人数 >= 该值
    * —— 即「服务器从冷到暖满」跨越阈值的那一刻。
    * 上一轮人数存 D1 flag `reserved_prev_count`（每分钟更新）。

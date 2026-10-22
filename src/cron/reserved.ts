@@ -33,6 +33,7 @@ import { CONFIG } from "../shared/config";
 import * as db from "../shared/db";
 import { broadcast, reservedSlots, setReservedSlot } from "../shared/rcon";
 import type { Env } from "../shared/types";
+import { nowIso } from "../shared/util";
 import type { PlayerInfo } from "../shared/util";
 
 /** 今天已发过卡的人：{ "2026-10-05": ["765...", ...] }（只保留当天） */
@@ -49,6 +50,8 @@ const GRANT_FLAG = "reserved_grant";
 const DRAW_FLAG = "reserved_draw";
 /** `flags` 里存「当前有效预留位 steamId 列表」的 key（cron 每分钟刷新，供各 Worker 判定豁免用） */
 const RESERVED_VALID_KEY = "reserved_valid";
+/** `flags` 里存「每日快照」进度：`{ day, at, count, fails, nextRetryAt }` */
+const SNAPSHOT_STATE_KEY = "reserved_snapshot_state";
 
 const DAY_MS = 86_400_000;
 
@@ -95,9 +98,13 @@ function str(v: unknown): string {
 
 interface ReservedRow {
   expiresAtUtc: string | null;
+  /** NW 返回的玩家名（快照落库用；可能为空） */
+  name: string;
+  /** NW 里这条预留位的原因文本（如「暖服免排卡」/「赞助」；可能为空） */
+  reason: string;
 }
 
-/** 解析 GET /reserved-slots → Map<steamId, {expiresAtUtc}> */
+/** 解析 GET /reserved-slots → Map<steamId, {expiresAtUtc, name, reason}> */
 function parseReserved(data: unknown): Map<string, ReservedRow> {
   const out = new Map<string, ReservedRow>();
   if (data == null || typeof data !== "object") return out;
@@ -108,14 +115,18 @@ function parseReserved(data: unknown): Map<string, ReservedRow> {
     if (raw == null || typeof raw !== "object") continue;
     // 可能是对象，也可能直接是 steamid 字符串
     if (typeof raw === "string") {
-      out.set(raw.trim(), { expiresAtUtc: null });
+      out.set(raw.trim(), { expiresAtUtc: null, name: "", reason: "" });
       continue;
     }
     const it = raw as Record<string, unknown>;
     const steamId = str(it.steamId ?? it.SteamId ?? it.steamID ?? it.id);
     if (!steamId) continue;
     const exp = str(it.expiresAtUtc ?? it.ExpiresAtUtc);
-    out.set(steamId, { expiresAtUtc: exp || null });
+    out.set(steamId, {
+      expiresAtUtc: exp || null,
+      name: str(it.name ?? it.Name ?? it.playerName ?? it.PlayerName),
+      reason: str(it.reason ?? it.Reason)
+    });
   }
   return out;
 }
@@ -175,6 +186,76 @@ export async function refreshReservedValid(env: Env): Promise<void> {
     if (!row.expiresAtUtc || !Number.isFinite(exp) || exp > now) ids.push(id);
   }
   await db.setFlag(env.DB, RESERVED_VALID_KEY, JSON.stringify(ids));
+}
+
+/**
+ * 预留位**每日全量快照**：每个 UTC 日抓一次 NW `GET /reserved-slots`，把整份列表
+ * （steamId + name + reason + **expiresAtUtc**）写进 D1 `reserved_slot_snapshot`。
+ *
+ * 为什么要有：到期时间过去只在内存里用一下就丢（`refreshReservedValid` 只存 id 数组），
+ * 2026-10-22 有人误删 NW 的预留位数据时，只能救回名单、救不回「还剩几天」。这个表就是那份底账。
+ *
+ * 触发规则（cron 每分钟调用，绝大多数分钟是零请求）：
+ * - `flags.reserved_snapshot_state.day` === **今天（UTC）** → 今天已经存过，直接返回；
+ * - 上一次抓取失败会写 `nextRetryAt = now + reservedSnapshotRetryMinutes`（默认 60 分钟）→
+ *   在此之前不重试（NW 抖一下不必每分钟打）；
+ * - 没有 `nextRetryAt` 挡着就抓 —— 所以**跨过 UTC 日界一定会抓**；抓失败也只是推迟一小时，
+ *   一天内会一直补到成功为止（抓到的那天算它的 `snapshot_day`）。同一天重复抓按主键覆盖，幂等。
+ */
+export async function snapshotReservedSlots(env: Env): Promise<void> {
+  const now = Date.now();
+  const today = new Date(now).toISOString().slice(0, 10); // UTC 日期
+
+  interface SnapshotState {
+    day?: string;
+    at?: string;
+    count?: number;
+    fails?: number;
+    nextRetryAt?: number;
+  }
+  let state: SnapshotState = {};
+  try {
+    const raw = await db.getFlag(env.DB, SNAPSHOT_STATE_KEY);
+    if (raw) state = JSON.parse(raw) as SnapshotState;
+  } catch {
+    state = {};
+  }
+  if (state.day === today) return; // 今天已经存过
+  if (Number(state.nextRetryAt) > now) return; // 上次失败，还没到重试时刻
+
+  const r = await reservedSlots(env);
+  if (!r.ok) {
+    const fails = (Number(state.fails) || 0) + 1;
+    await db.logError(env.DB, "reserved", `snapshot list failed: ${r.status}（第 ${fails} 次，1 小时后重试）`);
+    await db.setFlag(
+      env.DB,
+      SNAPSHOT_STATE_KEY,
+      JSON.stringify({
+        ...state,
+        fails,
+        nextRetryAt: now + Math.max(1, CONFIG.reservedSnapshotRetryMinutes) * 60_000
+      })
+    );
+    return;
+  }
+
+  const fetchedAt = nowIso();
+  const rows: db.ReservedSlotSnapshotRow[] = [];
+  for (const [steamId, row] of parseReserved(r.data)) {
+    rows.push({ steamId, name: row.name, reason: row.reason, expiresAtUtc: row.expiresAtUtc });
+  }
+  const permanent = rows.filter((x) => !x.expiresAtUtc).length;
+  const written = await db.insertReservedSlotSnapshot(env.DB, today, fetchedAt, rows);
+  // 顺手做保留期清理（每天一次，跟着快照走）
+  await db.pruneReservedSlotSnapshot(env.DB, CONFIG.reservedSnapshotRetentionDays).catch(() => {});
+  await db.setFlag(
+    env.DB,
+    SNAPSHOT_STATE_KEY,
+    JSON.stringify({ day: today, at: fetchedAt, count: rows.length, fails: 0, nextRetryAt: 0 })
+  );
+  console.log(
+    `[reserved] snapshot day=${today} rows=${rows.length} permanent=${permanent} written=${written}`
+  );
 }
 
 /**

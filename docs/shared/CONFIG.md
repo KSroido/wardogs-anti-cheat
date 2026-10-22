@@ -207,6 +207,8 @@
 | `reservedGrantAnnounce` | `{name} 恭喜获得暖服免排{days}日卡` | 赠送成功的全服公告：**只对真正拿到卡的人各播一条**（`{name}`=玩家名，`{days}`=实际天数 1/2；**不解释**节假日规则） | — |
 | `reservedDrawAnnounce` | `恭喜{name}中奖暖服礼品：加速器周卡，加群领奖哦～（可换免排周卡）` | 抽奖公告，**每天只抽一次**（`flags.reserved_draw_day`） | — |
 | `reservedDrawExclude` | `["76561198322901040"]` | 抽奖排除（服主不参与） | — |
+| `reservedSnapshotRetentionDays` | `180` | **预留位每日快照**（`reserved_slot_snapshot`，含到期时间）保留天数 | — |
+| `reservedSnapshotRetryMinutes` | `60` | 每日快照抓取失败后的重试间隔（分钟）；当天会一直补到成功 | — |
 | `reservedAutoEnabled` | `true` | **预留位数量自动调整**的编译期总开关（运行时另有 flag `reserved_auto`，**默认关**） | `reserved_auto='1'` 打开 |
 | `reservedAutoIntervalMinutes` | `10` | 每 X 分钟检测一次（**兜底值**；实际取 D1 `settings.reserved_auto_minutes`，面板可改） | — |
 | `reservedAutoMinSlots` | `12` | 预留位数量的**下限**（**兜底值**；实际取 `settings.reserved_auto_min`）。新值低于它 → **整体不动** | — |

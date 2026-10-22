@@ -221,3 +221,16 @@ CREATE TABLE IF NOT EXISTS reserved_auto_log (
   reason   TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_reserved_auto_log_minute ON reserved_auto_log(minute);
+
+-- 15) 预留位「每日全量快照」（谁 + 到期时间 → 见 migrations/0016_reserved_slot_snapshot.sql）
+--     每天 UTC 日界后第一次成功抓取写一批；expires_at_utc 为 NULL = 永久预留。
+CREATE TABLE IF NOT EXISTS reserved_slot_snapshot (
+  snapshot_day  TEXT NOT NULL,
+  steam_id      TEXT NOT NULL,
+  name          TEXT,
+  reason        TEXT,
+  expires_at_utc TEXT,
+  fetched_at    TEXT NOT NULL,
+  PRIMARY KEY (snapshot_day, steam_id)
+);
+CREATE INDEX IF NOT EXISTS idx_reserved_slot_snapshot_steam ON reserved_slot_snapshot(steam_id);

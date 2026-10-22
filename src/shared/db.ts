@@ -1300,3 +1300,62 @@ export async function pruneReservedAutoLog(d1: D1Database, days = 30): Promise<v
     .run();
 }
 
+export interface ReservedSlotSnapshotRow {
+  steamId: string;
+  name: string;
+  reason: string;
+  /** 到期时间（UTC ISO）；`null` = 永久预留 */
+  expiresAtUtc: string | null;
+}
+
+/** 预留位快照每行 6 个绑定参数 */
+const SNAPSHOT_PARAMS_PER_ROW = 6;
+
+/**
+ * 写一批「预留位每日快照」（`reserved_slot_snapshot`：一天一人一行，含到期时间）。
+ *
+ * - 主键 `(snapshot_day, steam_id)` + `ON CONFLICT DO UPDATE` → 同一天重复抓（cron 重叠、失败补抓）
+ *   只是覆盖，不会写出重复行；
+ * - 多行 INSERT 按 D1 绑定参数上限分块（`SQL_IN_CHUNK`，见文件头注释），别一次塞几百行；
+ * - 返回实际写入（含覆盖）行数。
+ */
+export async function insertReservedSlotSnapshot(
+  d1: D1Database,
+  snapshotDay: string,
+  fetchedAt: string,
+  rows: ReservedSlotSnapshotRow[]
+): Promise<number> {
+  if (rows.length === 0) return 0;
+  const perChunk = Math.max(1, Math.floor(SQL_IN_CHUNK / SNAPSHOT_PARAMS_PER_ROW));
+  let written = 0;
+  for (let i = 0; i < rows.length; i += perChunk) {
+    const chunk = rows.slice(i, i + perChunk);
+    const placeholders = chunk.map(() => "(?, ?, ?, ?, ?, ?)").join(", ");
+    const params: unknown[] = [];
+    for (const r of chunk) {
+      params.push(snapshotDay, r.steamId, r.name, r.reason, r.expiresAtUtc, fetchedAt);
+    }
+    const res = await d1
+      .prepare(
+        `INSERT INTO reserved_slot_snapshot (snapshot_day, steam_id, name, reason, expires_at_utc, fetched_at)
+         VALUES ${placeholders}
+         ON CONFLICT(snapshot_day, steam_id) DO UPDATE SET
+           name = excluded.name, reason = excluded.reason,
+           expires_at_utc = excluded.expires_at_utc, fetched_at = excluded.fetched_at`
+      )
+      .bind(...params)
+      .run();
+    written += res.meta?.changes ?? 0;
+  }
+  return written;
+}
+
+/**
+ * 清理老的每日快照（保留最近 `days` 天）。
+ * `snapshot_day` 是纯日期串 `YYYY-MM-DD`（UTC），可以直接和 `date()` 的返回值做字符串比较。
+ */
+export async function pruneReservedSlotSnapshot(d1: D1Database, days = 180): Promise<void> {
+  const d = Math.max(1, Math.floor(days));
+  await d1.prepare(`DELETE FROM reserved_slot_snapshot WHERE snapshot_day < date('now', '-${d} days')`).run();
+}
+

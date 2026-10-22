@@ -19,13 +19,17 @@ import { nightMode } from "./night-mode";
 import { mealNotice, truckNotice } from "./notice";
 import { regionCheck, steamWhitelistUnban } from "./region";
 import { bansharePoll } from "../shared/banshare";
-import { dailyReservedSlots, refreshReservedValid } from "./reserved";
+import { dailyReservedSlots, refreshReservedValid, snapshotReservedSlots } from "./reserved";
 import { autoReservedSlots } from "./reserved-auto";
 import { tickAuto } from "./tick";
 
 export async function runMinuteJob(env: Env, ctx?: ExecutionContext): Promise<void> {
   // 0a) 刷新「有效预留位」（cron 拉 NW → 写 flags.reserved_valid）；本轮判定豁免要用
   await refreshReservedValid(env);
+
+  // 0a') 预留位「每日全量快照」：每个 UTC 日抓一次整份列表（含**到期时间**）落 D1。
+  //      今天存过就零请求返回；抓失败 1 小时后重试，直到当天抓到为止（详见 reserved.ts）。
+  await snapshotReservedSlots(env);
 
   // 0b) 读 D1（settings 各白名单/名单 + flags.reserved_valid）进进程内缓存，本轮各任务同步读
   await db.refreshSettings(env.DB);
