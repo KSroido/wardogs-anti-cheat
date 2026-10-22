@@ -22,15 +22,17 @@
 | 7 | `kd_high` | 击杀 ≥ 20 且 K/D > 7 **且**爆头率 ≥ 40% | 100 |
 | 8 | `kills_high` | 击杀 > 25 **且**爆头率 > 45% **且**K/D ≥ 3.5 | 100 |
 
-### VAC 不再走业力（2026-10-15 改造）
+### VAC 墙：600 天内的 Steam 封禁 → 直接封（2026-10-21 改造）
 
-原来的 `vac_history` 规则（`(NumberOfVACBans + NumberOfGameBans) × 50`）**已删除**。VAC / 游戏封禁改由 **Steam 风险检查**（cron `src/cron/region.ts`，**不受满人限制**）处理：
+原来的 `vac_history` 规则（`(NumberOfVACBans + NumberOfGameBans) × 50`）已删除，VAC / 游戏封禁改由 **Steam 风险检查**（cron `src/cron/region.ts`，**不受满人限制**）处理，判据是「**最近一次** Steam 封禁距今多少天」：
 
-- `NumberOfVACBans + NumberOfGameBans` **不足 `steamBanMinBans`（默认 3）** → 不处理（**不踢、也不扣业力**）；
-- **≥ `CONFIG.steamBanMinBans`（默认 3）** → **直接踢出**（`kickPlayer`，临时、可重进、不写 bans 表）。
-  3 个 VAC / 3 个游戏封禁 / **2 VAC + 1 游戏封禁** 都算；
+- Steam `DaysSinceLastBan` **> `steamBanRecencyDays`（默认 600 天）** → 视为过期，**整条不管**（不封、不上报联合库）；
+- **≤ 600 天**且 `NumberOfVACBans + NumberOfGameBans >= steamBanMinBans`（默认 1，即最近 600 天内被 Steam 封过就够）→ **永久封禁**（`banPlayer`，写进 NW bans 表，按 `reason=steamrisk` 上报联合库）；
 - 由独立开关 `region_vac`（D1 flag，**默认关**）控制，要时在后台面板打开；
 - **VAC 白名单**（D1 `settings.vacWhitelist`）只豁免这一条（赞助商自动并入）；`steamWhitelist` 则豁免**全部** Steam 风险检查（区域/等级/私密/无资料页/VAC）。
+
+> Steam 只提供账号级的 `DaysSinceLastBan`（最近一次封禁，VAC 与游戏封禁**共用**这一个值），没有逐条封禁的时间，所以时效只能按整账号滤。
+> 已发出去的旧封禁不会自动重判；解封走 NW 面板或把 steamId 加进 `steamWhitelist`（会自动回溯解封）。
 
 > 注：`players.vac_ban_count` / `players.game_ban_count` 仍由 hook 记录（展示用），但**不再产生业力事件**。
 > 详见 [CONFIG.md §8](CONFIG.md#8-steam-账户风险区域--等级--私密--无资料页--vac-封禁记录regionts)。
@@ -53,7 +55,7 @@ export interface Rule {
 hits.map(h => h.banReason ?? `${h.label}: ${h.reason}`).join("; ")
 ```
 
-→ 末尾再由 `rcon.banPlayer()` 统一追加 ` | 申诉请加群`（超长时截断明细但保证后缀完整）。
+→ 末尾再由 `rcon.banPlayer()` 统一追加 ` | 申诉请加群597583175`（超长时截断明细但保证后缀完整）。
 
 想让某条规则封禁时**不暴露规则细节**，给它加 `banReason`（`frequent_rename` 已配成固定写 `cheat`）。
 审计表 `karma_events` 仍保留完整的 `label` / `reason`，方便事后复盘。

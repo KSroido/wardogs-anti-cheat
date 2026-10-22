@@ -29,8 +29,8 @@
 | 3 | **进服处理（Season 2：feed 事件）**：消费 `feed_events` 的 `player_joined` → 私聊须知（7 条，间隔 15s，**服主/赞助商/有效预留位豁免**）、赞助商全服欢迎、暖服期一次性悄悄话 | `join.ts` | — | `flags.feed_cursor_player_joined`（逐条抢锁）/ `join_last_sent` / `warmup_tip_sent` / `welcome_sent` |
 | 3.05 | **下线事件游标**：`player_left` 事件推进游标（防堆积）；`adminLeaveWatch` 名单里的人下线 → 全服播报（**当前默认关闭** `adminLeaveEnabled:false`） | `leave.ts` | — | `flags.feed_cursor_player_left`（逐条抢锁）/ `leave_last_sent` |
 | 3.5 | **自动平衡**：`[clan tag]` 归队 + 超编再平衡（「新进服」判定也读 feed 事件） | `balance.ts` | ✅ | `flags.balance_plan` / `balance_last_done` |
-| 3.55 | **Steam 账户风险**（5 个独立开关）：区域 / 等级 / 账号私密 / 未创建资料页 → **真封禁**；VAC+游戏封禁 合计≥3 → **踢出** | `region.ts` | — | `players.region_allow` / `actions`（`regionban` / `vackick`）/ `flags.region_ban_count` |
-| 3.56 | **白名单回溯解封**：`steamWhitelist` 里被封过的自动解封 | `region.ts` `steamWhitelistUnban` | — | `actions`（`regionban` → `reverted`） |
+| 3.55 | **Steam 账户风险**（5 个独立开关）：区域 / 等级 / 账号私密 / 未创建资料页 → **真封禁**；VAC 墙（Steam 封禁记录，最近一次在 600 天内）→ **真封禁** | `region.ts` | — | `players.region_allow` / `actions`（`regionban` / `vacban`）/ `flags.region_ban_count` |
+| 3.56 | **白名单回溯解封**：`steamWhitelist` 里被封过的自动解封 | `region.ts` `steamWhitelistUnban` | — | `actions`（`regionban` / `vacban` → `reverted`） |
 | 3.57 | **对局赚钱统计**：每分钟把在线玩家的**本局入账**（NW `/players` 的 `cash`）写三份 —— 逐人每局 MAX（`match_cash`）、按阵营分钟曲线（`match_cash_series`）、**逐人分钟快照**（`cash_snapshots`，支撑「时间段赚钱统计」）→ `/cash`（**中途退出不丢**）。换局信号是 hook 的 `flags.match_epoch`（match_state 驱动），不再看记分板。<br>另：**hook 在 `match_state` 换局时会补采一次**（钱不在 feed 里，只能轮询；`PostMatch` 最理想但**不保证送达**，所以 `PreMatch` 也补一次、记在旧局上；见 `src/shared/cash.ts`） | `cash.ts` / `shared/cash.ts` | — | 三张表 + `flags.cash_minute` / `cash_seen_epoch` / `cash_post_sample` |
 | 3.6 | **暖服奖励**（**发卡与抽奖各自一把开关**：`reserved_grant` / `reserved_draw`）：人数从冷爬到暖跨越 [20,30) → 当天首次给前 20 人发免排卡（**节假日/周末 1 日、工作日含调休 2 日**）+ 只对拿卡者公告 + 每天抽奖一次 | `reserved.ts` | — | `flags.reserved_grant_day` / `reserved_prev_count` / `reserved_daily_grants` / `reserved_draw_day` |
 | 3.7 | **卡车规则播报**：每 `truckNoticeIntervalMinutes`(12) 分钟全服广播一次（文案优先取 D1 `settings.truckNotice`，面板「文案」区可改） | `notice.ts` | — | `flags.truck_notice_at`（**原子抢锁**） |
@@ -118,7 +118,7 @@ npx wrangler d1 execute wardogs-anticheat --remote --command="UPDATE flags SET v
 | 暖服奖励没发 | 看时段是否在 `[10, 23)`（北京时间，23:00 整点停）+ 今天是否已发过（`flags.reserved_grant_day`）+ 是否**跨越** [20,30)（`flags.reserved_prev_count` 是上一轮人数）；`flags.reserved_daily_grants` 记录当天已发名单 |
 | 区域误封 | `players.region_allow`；面板 `/dashboard` 把 `steamWhitelist` 加人 → cron 自动回溯解封（`steamWhitelistUnban`），也可手动 `DELETE /bans/{steamId}` |
 | 等级/私密/无资料页/封禁记录误封 | `config.ts` 的 `steamLevelBanMax` / `steamBanPrivateProfile` / `steamBanNoProfile` / `steamBanMinBans`；或面板把 `steamWhitelist` 加人（自动回溯解封） |
-| 白名单已加但没解封 | `worker_errors` 里有没有 `whitelist unban … failed`；NW 登录/serverId 是否正常；`actions` 表该 steamId 的 `regionban` 是否仍为 `executed` |
+| 白名单已加但没解封 | `worker_errors` 里有没有 `whitelist unban … failed`；NW 登录/serverId 是否正常；`actions` 表该 steamId 的 `regionban` / `vacban` 是否仍为 `executed` |
 | 一轮 cron 超时 | 满人时子请求多，看是否有任务没做批量/去重；可临时关掉部分功能（上面的 flag） |
 | `worker_errors` 里 `D1_ERROR: too many SQL variables at offset …` | **单条语句绑定参数上限实测 192 能过 / 200 报错**（不是「约 100」也不是「约 270」）。多行 `INSERT … VALUES (…),(…)` 要分块：见 `db.ts` 的 `SQL_IN_CHUNK`(90) / `CASH_ROWS_PER_STMT`(8) / `CASH_SNAP_ROWS_PER_STMT`(12)。报错会连带整个 cron 任务失败 |
 

@@ -28,7 +28,8 @@ export const CONFIG = {
   renameCountThreshold: 3,
   renameAmount: 100,
   // Steam 封禁记录（VAC + 游戏封禁）**已不再走业力**：移到 cron 的 Steam 风险检查（region.ts），
-  // 合计 >= CONFIG.steamBanMinBans 时**直接踢出**（开关 D1 flag `region_vac`，默认关）。
+  // 记录数 >= CONFIG.steamBanMinBans 且最近一次封禁在 CONFIG.steamBanRecencyDays 天内时**直接封禁**
+  // （开关 D1 flag `region_vac`，默认关）。
   // 该检查的白名单存 D1 `settings.vacWhitelist`（只豁免这一条）。
   // 过远击杀（TooFar / LongShot）扣分
   tooFarKillAmount: 50,
@@ -76,14 +77,14 @@ export const CONFIG = {
   whitelistKarma: 150,
 
   /** 封禁理由（ban reason）末尾统一追加的申诉提示；留空则不追加 */
-  banReasonSuffix: "申诉请加群",
+  banReasonSuffix: "申诉请加群597583175",
   /** 封禁理由最大字符数（含后缀）。超长时截断规则明细，保证后缀一定保留 */
   banReasonMaxLength: 160,
 
   /**
    * 踢出/封禁时**写进 NW 的 `reason`**（NW 自带的踢出/封禁公告会把它展示给玩家）。
    * `{reason}` = 触发的规则细节（规则名 + 数值）；不想让玩家看到细节就把 `{reason}` 去掉。
-   * ⚠️ 这里**不要**写申诉提示：`kickPlayer()` / `banPlayer()` 内部会统一追加 `| 申诉请加群`（`banReasonSuffix`）。
+   * ⚠️ 这里**不要**写申诉提示：`kickPlayer()` / `banPlayer()` 内部会统一追加 `| 申诉请加群597583175`（`banReasonSuffix`）。
    */
   kickBanReason: "因疑似作弊被封禁（{reason}）",
   /**
@@ -259,15 +260,15 @@ export const CONFIG = {
   // ---------- Steam 账户风险（区域 / 等级 / 私密 / 无资料页 / VAC+游戏封禁）----------
   // 五类**独立开关**（D1 flags，后台面板可改）：
   //   `region_country`（区域黑名单）/ `region_level`（等级过低）/ `region_privacy`（账号私密）
-  //   / `region_noprofile`（未创建资料页）/ `region_vac`（VAC + 游戏封禁合计 >= steamBanMinBans）。
+  //   / `region_noprofile`（未创建资料页）/ `region_vac`（VAC + 游戏封禁记录，见 steamBanMinBans）。
   //   前四个默认**开**，`region_vac` 默认**关**。
   // 前四类命中 → **永久封禁**（真 ban：`banPlayer` → POST /bans，写进 NW bans 表）；
-  // `region_vac` 命中 → **踢出**（kick，临时、可重进，不写 bans 表）。
+  // `region_vac` 命中（记录数达标 **且** 最近一次封禁在 steamBanRecencyDays 天内）→ **永久封禁**。
 
   /** Steam 风险检查总开关（编译期）；运行时用上面的 5 个 D1 flag 分别开关 */
   regionCheckEnabled: true,
   /**
-   * 白名单**回溯解封**：`settings.steamWhitelist` 里的玩家若此前已被本检查（`regionban`）处理过，
+   * 白名单**回溯解封**：`settings.steamWhitelist` 里的玩家若此前已被本检查（`regionban` / `vacban`）处理过，
    * cron 每分钟自动 `DELETE /bans/{steamId}` 解封一次（幂等，已解封的标记 `reverted` 不再重复）。
    * （区域黑名单 `settings.steamBlockedCodes` 与风险白名单 `settings.steamWhitelist` 都存 D1，后台面板可改。）
    */
@@ -285,13 +286,27 @@ export const CONFIG = {
    */
   steamBanNoProfile: true,
   /**
-   * Steam 封禁记录**合计**阈值：`NumberOfVACBans + NumberOfGameBans >= 该值` → **踢出**（开关 `region_vac`）。
-   * 默认 3 = 3 个 VAC、或 2 VAC + 1 游戏封禁、或 3 个游戏封禁……。`<=0` 关闭。
-   * 不足该条数一律不处理（不踢，也**不扣业力** —— VAC 已从业力规则里移出）。
+   * Steam 封禁记录**合计**阈值：`NumberOfVACBans + NumberOfGameBans >= 该值` → **永久封禁**（开关 `region_vac`）。
+   * 还要同时满足 `steamBanRecencyDays` 的时效（最近一次封禁在该天数内）。
+   * `<=0` 关闭这一条。
    */
-  steamBanMinBans: 3,
-  /** `region_vac`（Steam 封禁记录合计 >= steamBanMinBans）命中时的**踢出**理由 */
-  vacKickReason: "检测到steam封禁记录（VAC/游戏封禁）为了局内其他玩家体验已自动踢出",
+  steamBanMinBans: 1,
+  /**
+   * 计数时**是否把游戏封禁（`NumberOfGameBans`）也算进去**。
+   * `true`（默认）= VAC + 游戏封禁合并计数（`false` 时只看 `NumberOfVACBans`）。
+   * ⚠️ 时效没法拆：Steam 只给账号级的 `DaysSinceLastBan`，`false` 时仍按这个「最近一次封禁」的
+   * 天数判时间 —— 若最近一次是游戏封禁而 VAC 更早，会偏保守/偏松，请知悉。
+   */
+  steamBanCountGameBans: true,
+  /**
+   * VAC 墙**时效**（天）：Steam `DaysSinceLastBan`（账号**最近一次**封禁距今多少天，VAC 与游戏封禁共用
+   * 这一个值 —— Steam 不提供逐条封禁的时间）**超过**该天数 → 视为过期，整条不管（不封、不上报联合库）。
+   * 600 = 只咬最近 600 天内被 Steam 封过的账号。`<=0` 关闭时效过滤（任何年代的封禁都算）。
+   * 注：Steam 查不到数据时拿不到天数，按「最近」处理，但此时记录数也是 0，不会命中。
+   */
+  steamBanRecencyDays: 600,
+  /** `region_vac` 命中时的**封禁**理由（末尾由 `banPlayer` 自动追加 `banReasonSuffix`） */
+  vacBanReason: "检测到steam封禁记录（VAC/游戏封禁）为了局内其他玩家体验已自动封禁",
 
   // ---------- 联合 Ban（wardogs-ban-share）----------
 
@@ -325,7 +340,7 @@ export const CONFIG = {
 
   /**
    * Steam 风险（区域/等级/私密）的封禁理由（**不要**自己写「申诉请加群」：末尾由 banPlayer 自动追加
-   * CONFIG.banReasonSuffix，格式为 `<理由> | 申诉请加群`）
+   * CONFIG.banReasonSuffix，格式为 `<理由> | 申诉请加群597583175`）
    */
   regionBanReason: "检测到steam账户风险 为了局内其他玩家体验已自动封禁",
   /** 每封禁 N 个才发一次服务器内消息（0=完全不发；中间的封禁一律忽略不发消息） */

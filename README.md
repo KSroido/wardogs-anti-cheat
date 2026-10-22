@@ -92,11 +92,11 @@ docs/           全部文档 → docs/README.md
 - **高手白名单**（D1 `settings.whitelist`，后台面板改）规则**照常判定**，只是业力 150（普通 100），多 50 分缓冲。
 - ⚠️ **K/D 在 0 死亡时按 `= 击杀数` 计算**，所以「高击杀 0 死亡」容易同时触发多条规则直接秒封。
 
-**VAC / 游戏封禁**（2026-10-15 改造：**已从业力规则里移出**）：
+**VAC 墙 / 游戏封禁**（2026-10-21 改造：**已从业力规则里移出**，改成按「封禁时间」判）：
 
-- `NumberOfVACBans + NumberOfGameBans` **≤ 2** → 不处理（不扣业力、不踢）；
-- **≥ 3** → 由 Steam 风险检查（cron `region.ts`、**不受满人限制**）**直接踢出**（临时、可重进），
-  独立开关 `region_vac`（**默认关**，要时在后台面板打开）；门槛见 `config.steamBanMinBans`。
+- Steam `DaysSinceLastBan`（账号**最近一次**封禁距今多少天，VAC 与游戏封禁共用）**> 600 天** → 不管（不封、不上报）；
+- **≤ 600 天** → 由 Steam 风险检查（cron `region.ts`、**不受满人限制**）**永久封禁**（写进 NW bans 表 + 上报联合库），
+  独立开关 `region_vac`（**默认关**，要时在后台面板打开）；门槛见 `config.steamBanMinBans` / `steamBanRecencyDays`。
 
 两个数字都来自同一个 Steam 接口 `ISteamUser/GetPlayerBans`（`NumberOfVACBans` 是 VAC 封禁，
 `NumberOfGameBans` 是游戏自己的封禁如 CS Overwatch），落库到 `players.vac_ban_count` / `players.game_ban_count`（展示用）。

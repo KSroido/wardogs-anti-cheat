@@ -192,18 +192,17 @@ else {
 - **等级** `<= steamLevelBanMax`（默认 1，即 0 级/1 级新号）→ **真封禁**（`steamLevelCheckMaxPerRun` 限流，冷启动分轮次查）；
 - **账号整个私密**（`communityvisibilitystate === 1`，`steamBanPrivateProfile` / `region_privacy`）→ **真封禁**；
 - **从未创建个人资料页**（`profilestate === 0`，`steamBanNoProfile` / `region_noprofile`）→ **真封禁**；
-- **Steam 封禁记录合计** `NumberOfVACBans + NumberOfGameBans >= steamBanMinBans`（默认 3，如 2 VAC + 1 游戏封禁）→ **踢出**（`kickPlayer`，临时、可重进、不写 bans 表、不扣业力）；`vacWhitelist` 豁免这一条；
+- **VAC 墙**：`NumberOfVACBans + NumberOfGameBans >= steamBanMinBans`（默认 1）**且** Steam `DaysSinceLastBan <= steamBanRecencyDays`（默认 600 天）→ **真封禁**（`banPlayer`，写进 bans 表，按 `reason=steamrisk` 上报联合库）；超过 600 天的旧封禁整条不管；`vacWhitelist` 豁免这一条；
 - **查不到即放过**：没挂区域 / 等级查不到（`-1`）/ 可见性未知（`0`）/ `profilestate` 查不到（`-1`）/ 封禁记录查不到 → 一律按无风险处理，保持默认 `region_allow=1`；
 - **按开关省请求**：`region_country`/`region_level`/`region_privacy`/`region_noprofile` 全关时不查 `GetPlayerSummaries` / `GetSteamLevel`；`region_vac` 关时不查 `GetPlayerBans`；
 - `steamWhitelist` 里的 steamid **豁免全部五类**：不查 Steam、不处理，并复位 `region_allow=1`；
 - **白名单回溯解封**：`steamWhitelistUnban()` **不依赖在线列表**（被封的玩家根本不在线），从 D1 `actions`
-  反查 `regionban` 的 `executed` 记录，命中白名单就 `DELETE /bans/{steamId}` 解封并标记 `reverted`
+  反查 `regionban` / `vacban` 的 `executed` 记录，命中白名单就 `DELETE /bans/{steamId}` 解封并标记 `reverted`
   （幂等，不会每分钟重复解封）。独立于 5 个 `region_*` flag，检查全关也照常解封。
-- **不受满人限制**；真封禁用 `queueActionOnce('regionban', persistent=true)` 去重（查**任意状态**）——
-  因为这是**真封禁**：封一次即 executed 不再重复封/刷屏；管理员手动解封后也不会被自动再封；封禁失败删记录下轮重试。
-  VAC 踢出用 `queueActionOnce('vackick', persistent=false)`（只按 pending 去重，重进再踢）。
+- **不受满人限制**；两个封禁入口都用 `queueActionOnce(…, persistent=true)` 去重（查**任意状态**）——
+  Steam 封禁记录和区域黑名单一样是持续条件：封一次即 executed 不再重复封/刷屏；管理员手动解封后也不会被自动再封；封禁失败删记录下轮重试。
 - 封禁本身**静默**，每 `regionAnnounceEvery` 个才广播一次 `regionAnnounceTemplate`（只带一个人名）。
-  计数存 `flags.region_ban_count`，**广播失败不计数**（下一个人再试）。本来就在封禁列表里（`alreadyBanned`）不重复公告。VAC 踢出不广播。
+  计数存 `flags.region_ban_count`，**广播失败不计数**（下一个人再试）。本来就在封禁列表里（`alreadyBanned`）不重复公告。
 - 公告受**总开关** `announce_kickban` 管（默认开，`'0'` = 我们完全不播）。写进 NW 的 `reason` 用的是
   `regionBanReason`（公告口径的话）—— NW 那边开了自带的封禁公告时，关掉我们的这个开关，两边就不会重复。
 - 运行时用 5 个 D1 flag 分别开关（前四个默认开、`region_vac` 默认关）。
@@ -370,7 +369,7 @@ else {
     避免每分钟反复封禁；解封后也不会被自动再封（但 `reverted` 例外，见白名单回溯解封）。
 - **封禁失败**：删掉 pending 记录 + 写 `worker_errors`，下一轮/下次事件自动重试。
 
-**理由后缀**：`banPlayer()` 内部统一 `withAppealNote()` 拼成 `<理由> | 申诉请加群`。
+**理由后缀**：`banPlayer()` 内部统一 `withAppealNote()` 拼成 `<理由> | 申诉请加群597583175`。
 超长时截断规则明细并加 `...`，**保证后缀一定完整保留**（`banReasonMaxLength = 160`）。
 → 所以配置里写理由（如 `regionBanReason` / `mineBanReason`）**不要自己再写「申诉请加群」**。
 

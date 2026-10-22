@@ -12,7 +12,7 @@
 | `kickThreshold` | `0` | 业力 ≤ 该值触发**踢出**（只减不增） |
 | `ruleSemantics` | `"all"` | `"all"`=所有命中规则累加扣分；`"short-circuit"`=命中第一条即停 |
 | `ruleIdempotent` 语义 | 每局一次 | 见 [RULES.md](RULES.md)「本局只扣一次」 |
-| `banReasonSuffix` | `"申诉请加群"` | 封禁理由末尾**自动**追加的申诉提示。`banPlayer()` 统一拼成 `<理由> \| 申诉请加群`，超长会截断明细但保证后缀完整。**所以配置里写理由时不要自己再写一遍。** |
+| `banReasonSuffix` | `"申诉请加群597583175"` | 封禁理由末尾**自动**追加的申诉提示。`banPlayer()` 统一拼成 `<理由> \| 申诉请加群597583175`，超长会截断明细但保证后缀完整。**所以配置里写理由时不要自己再写一遍。** |
 | `banReasonMaxLength` | `160` | 封禁理由最大字符数（含后缀） |
 | `kickBanReason` | `因疑似作弊被封禁，申诉请加Q群（{reason}）` | **写进 NW 的 `reason`**（业力踢出 / 永封规则 / 禁止武器都用它，`{reason}` = 规则细节）。NW 自带的踢出/封禁公告会把这个 reason 展示给玩家 —— 所以它写的是**给玩家看的话**，不是内部规则名 |
 | `kickBanAnnounce` | `{name}因疑似作弊被封禁, 申诉请加Q群` | **我们自己的**全服公告文案（`{name}` = 玩家名）。与 NW 自带公告**只开一个**：D1 flag `announce_kickban='0'` 就关掉我们的 |
@@ -171,22 +171,24 @@
 | `steamLevelBanMax` | `1` | Steam 等级 `<= 1`（0 级/1 级新号）→ 封禁。**查不到等级（`-1`）不处理**；设为负数关闭等级判定 | `region_level` |
 | `steamBanPrivateProfile` | `true` | `communityvisibilitystate === 1`（整个账号私密、资料不可见）→ 封禁 | `region_privacy` |
 | `steamBanNoProfile` | `true` | `profilestate === 0`（**从未创建 Steam 个人资料页**，常见于机器号/小号）→ 封禁。查不到（`-1`）不处理 | `region_noprofile` |
-| `steamBanMinBans` | `3` | **Steam 封禁记录合计** `NumberOfVACBans + NumberOfGameBans >= 3` → **踢出**（3 个 VAC / 3 个游戏封禁 / 2 VAC + 1 游戏封禁都算）。不足 3 条不处理，`<=0` 关闭 | `region_vac` |
+| `steamBanMinBans` | `1` | **Steam 封禁记录合计** `NumberOfVACBans + NumberOfGameBans >= 1` **且** 最近一次封禁在 `steamBanRecencyDays` 内 → **永久封禁**。`<=0` 关闭 | `region_vac` |
+| `steamBanRecencyDays` | `600` | **VAC 墙时效**：Steam `DaysSinceLastBan` **超过**该天数 → 视为过期，整条不管（不封、不上报）。`<=0` 关闭时效过滤 | `region_vac` |
+| `steamBanCountGameBans` | `true` | 计数时是否把 `NumberOfGameBans`（其它游戏的封禁，如 CS Overwatch）也算进去；`false` = 只看 `NumberOfVACBans` | `region_vac` |
 | `vacWhitelist` | 存 D1 `settings` | **只豁免 VAC 这一类**（后台面板改）。**赞助商自动并入** | `region_vac` |
 | `steamWhitelist` | 存 D1 `settings` | Steam 风险**专用**白名单：五类**全部豁免**（不查 Steam、不处理，并把 `region_allow` 复位为 1）。命中者若**此前已被封**会被自动回溯解封（后台面板改） | — |
 | `steamWhitelistUnbanEnabled` | `true` | 白名单**回溯解封**：cron 每分钟把 `steamWhitelist` 里已被 `regionban` 封过的自动 `DELETE /bans/{steamId}`（幂等，标记 `reverted` 后不再重复） | — |
 | `regionBanReason` | `检测到steam账户风险 为了局内其他玩家体验已自动封禁` | 前四类（真封禁）统一的封禁理由。**末尾「申诉请加群」由 `banPlayer` 自动追加，不要在这里重复写** | — |
-| `vacKickReason` | `检测到steam封禁记录（VAC/游戏封禁）为了局内其他玩家体验已自动踢出` | VAC 踢出的理由（末尾同样由 `kickPlayer` 自动追加申诉提示） | — |
+| `vacBanReason` | `检测到steam封禁记录（VAC/游戏封禁）为了局内其他玩家体验已自动封禁` | VAC 墙封禁的理由（末尾同样由 `banPlayer` 自动追加申诉提示） | — |
 | `regionAnnounceEvery` | `1` | 每封禁 N 个才发一次服务器内消息；`0`=完全不发。计数存 `flags.region_ban_count`，**广播失败不计数**（下一个人再试） | — |
-| `regionAnnounceTemplate` | `{name}因steam账户风险已被自动封禁, 申诉请加Q群` | 上述节流消息文案（**只用于真封禁**，VAC 踢出不广播）。走 `broadcast`，**不会**自动追加后缀，所以申诉提示写在这里 | — |
+| `regionAnnounceTemplate` | `{name}因steam账户风险已被自动封禁, 申诉请加Q群` | 上述节流消息文案（区域/等级/私密/无资料）。走 `broadcast`，**不会**自动追加后缀，所以申诉提示写在这里 | — |
 | `regionCacheTtlMs` | `21600000`（6h） | Steam `GetPlayerSummaries`（区域+可见性+profilestate）与 `GetSteamLevel` 查询缓存，避免每分钟重复请求 | — |
 | `steamLevelCheckMaxPerRun` | `200` | 每轮最多查多少个玩家的等级（`GetSteamLevel` 只能逐个查，冷启动限流）。超出的本轮跳过等级判定，下轮继续；`0`=不限 | — |
 
 > **查不到即放过**：没挂区域 / 等级查不到（`-1`）/ 可见性未知（`0`）/ `profilestate` 查不到（`-1`）/ 封禁记录查不到 → 一律按**无风险**处理，不会误封。
 > 真封禁用 `queueActionOnce('regionban', persistent=true)`：封一次即 executed，不会每分钟反复封；白名单回溯解封仍生效。
-> VAC 踢出用 `queueActionOnce('vackick', persistent=false)`：只按 pending 去重 —— 踢成功后玩家重进被再次看到就再踢（否则踢一次就失效）。
+> VAC 墙用 `queueActionOnce('vacban', persistent=true)`：同上（Steam 封禁是持续条件）；白名单回溯解封同样覆盖 `vacban`。
 > **按开关省请求**：前四类都关时不再查 `GetPlayerSummaries` / `GetSteamLevel`；`region_vac` 关时不查 `GetPlayerBans`。
-> 注：VAC 已**从业力规则里移出**（原来的 `vac_history` 规则已删除）—— 0/1 条封禁既不扣业力也不踢，`>=2` 直接踢。
+> 注：VAC 已**从业力规则里移出**（原来的 `vac_history` 规则已删除），只由 `region_vac` 这条处置。
 > ⚠️ 已知局限：`loccountrycode` 是玩家在 Steam 个人资料里**自填**的可选字段，留空即可绕过区域判定。
 
 ## 9. 暖服奖励（免排卡 + 抽奖，`reserved.ts`）
@@ -320,9 +322,10 @@ headshotPercentThreshold: 70,
 welcomeList: ["76561198242579804", "76561198144091246", "76561198995860944", "新steamId"],
 ```
 
-**改 VAC 踢出门槛（合计 ≥3 → ≥4）**
+**改 VAC 墙（记录数门槛 / 时效天数）**
 ```ts
-steamBanMinBans: 4,
+steamBanMinBans: 2,        // 要 2 条封禁记录才封（默认 1）
+steamBanRecencyDays: 900,  // 时效放宽到 900 天（默认 600）；<=0 = 不看时间
 ```
 
 **改进服私聊的间隔（15s → 5s）**
