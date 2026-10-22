@@ -14,19 +14,21 @@
 //       —— 留着但没人在用；W 太大 = 白占普通玩家的名额，W = 0 = 预留位不够、持卡的人可能进不来
 //
 // 控制目标：**把 W 调到「目标空闲预留位数」**（面板可设，默认 2）：
-//   每 X 分钟看一次，**每轮只动 1 个**：
-//     ① `W > 目标`  → R **−1**（空着的太多 → 收回，把名额还普通玩家）
-//     ② `W < 目标`  → R **+1**（空着的太少、预留位快用满 → 多留一点）
+//   每 X 分钟看一次，**每轮最多动 `step` 个**（面板可改，默认 1 = 老行为）：
+//     ① `W > 目标`  → R **−gap**（空着的太多 → 收回，把名额还普通玩家）
+//     ② `W < 目标`  → R **+gap**（空着的太少、预留位快用满 → 多留一点）
+//        gap = |目标 − W|，但一轮最多走 `step` 个（差 5 个、step=2 → 这轮走 2）
 //     ③ 人够/太多（`A >= Y`）时，允许 W 多空几个：目标临时变成 `目标 + 额外`（默认 +3）
 //        —— 这就是「人太多就多留点预留位压一压普通玩家」，而且**涨到 `目标+额外` 就停**，
 //           不会像固定步长那样一路顶到上限（半夜挂着一堆没意义的预留位）。
-//     ④ 算出来的新值**超出 [下限, 上限]**（面板可设，默认 5 ~ 25）→ **整体不动**（不夹到边界）
+//     ④ 算出来的新值**超出 [下限, 上限]**（面板可设，默认 12 ~ 25）→ **按边界截断**
+//        （例如 24 +2 但上限 25 → 只走到 25；不是「越界就不动」）
 //     ⑤ 当前值已经在区间外（历史遗留）→ **自愈**：先拉回最近的边界
 //
 // 副产物：每轮往 `reserved_auto_log` 写一行（A / R / U / W / 目标 / 动作 / 原因），
 // 面板「预留位自动调整」板块能看到最近若干行 —— 调阈值就看它。
 //
-// X / Y / 目标 W / 额外 / 下限 / 上限 都存 D1 `settings`（面板「预留位自动调整」板块可改），
+// X / Y / 目标 W / 额外 / 下限 / 上限 / 每轮步进 都存 D1 `settings`（面板「预留位自动调整」板块可改），
 // 留空/非法用 `config.ts` 默认值。运行时开关：D1 flag `reserved_auto`（**默认关**，只有显式 `'1'` 才开）。
 //
 // ⚠️ 写设置必须「**读全量 → 改一个字段 → PUT 回去**」（NW 面板自己的写法）：
@@ -79,7 +81,7 @@ export async function autoReservedSlots(env: Env, list: PlayerInfo[]): Promise<v
   const idleTarget = await numSetting(env, "reserved_auto_wtarget", CONFIG.reservedAutoIdleTarget, 0, NW_MAX_SLOTS);
   // 人够/太多时允许额外多空几个：W 的目标临时变成 W* + 这个数
   const idleExtra = await numSetting(env, "reserved_auto_wextra", CONFIG.reservedAutoIdleExtra, 0, NW_MAX_SLOTS);
-  // 预留位数量的上下限（面板可配）：算出来越界就**整体不动**，不是夹到边界
+  // 预留位数量的上下限（面板可配）：算出来越界**按边界截断**（不再整体不动）
   const minSlots = Math.min(
     NW_MAX_SLOTS,
     Math.max(NW_MIN_SLOTS, await numSetting(env, "reserved_auto_min", CONFIG.reservedAutoMinSlots, NW_MIN_SLOTS, NW_MAX_SLOTS))
@@ -88,6 +90,8 @@ export async function autoReservedSlots(env: Env, list: PlayerInfo[]): Promise<v
     minSlots,
     Math.min(NW_MAX_SLOTS, await numSetting(env, "reserved_auto_max", CONFIG.reservedAutoMaxSlots, NW_MIN_SLOTS, NW_MAX_SLOTS))
   );
+  // 每轮**最多步进多少个**（面板可改；1 = 老行为）
+  const step = Math.max(1, await numSetting(env, "reserved_auto_step", CONFIG.reservedAutoStep, 1, NW_MAX_SLOTS));
 
   const lastAtRaw = await db.getFlag(env.DB, LAST_AT_KEY);
   const lastAt = Number(lastAtRaw || "0");
@@ -137,13 +141,21 @@ export async function autoReservedSlots(env: Env, list: PlayerInfo[]): Promise<v
   const idle = Math.max(0, current - used);
   const boosted = online >= target; // 人够/太多 → 允许多空几个（压一压普通玩家）
   const want = idleTarget + (boosted ? idleExtra : 0);
-  const delta = idle > want ? -1 : idle < want ? 1 : 0;
+  // 想要的变化量 = 缺口，一轮最多动 step 个（原先是固定 ±1）
+  const gap = want - idle; // >0 = 空着的太少要加，<0 = 空着的太多要减
+  const byStep = Math.max(-step, Math.min(step, gap));
+  // 再按 [下限, 上限] **截断**：算出来会越过边界就只走到边界（允许的最大/最小变化量）
+  const next = Math.max(minSlots, Math.min(maxSlots, current + byStep));
+  const delta = next - current;
+  const clamped = delta !== byStep;
   const reason =
     delta === 0
       ? `空着 ${idle} 个 = 目标 ${want}（${boosted ? "人多档" : "平时档"}）→ 不动`
       : delta < 0
-        ? `空着 ${idle} 个 > 目标 ${want}（${boosted ? "人多档" : "平时档"}）→ 收回`
-        : `空着 ${idle} 个 < 目标 ${want}（${boosted ? "人多档" : "平时档"}）→ 多留`;
+        ? `空着 ${idle} 个 > 目标 ${want}（${boosted ? "人多档" : "平时档"}）→ 收回 ${-delta} 个` +
+          (clamped ? `（受下限 ${minSlots} 截断）` : "")
+        : `空着 ${idle} 个 < 目标 ${want}（${boosted ? "人多档" : "平时档"}）→ 多留 ${delta} 个` +
+          (clamped ? `（受上限 ${maxSlots} 截断）` : "");
 
   // 观测历史：**每轮都写**（delta=0 也写），面板能看最近几行；每天清理一次老数据
   await db.insertReservedAutoLog(env.DB, { online, reserved: current, used, idle, want, delta, reason });
@@ -166,37 +178,11 @@ export async function autoReservedSlots(env: Env, list: PlayerInfo[]): Promise<v
     return;
   }
 
-  // 2) 越界就整体不动（不夹到边界），并把原因写到面板上
-  const next = current + delta;
-  if (next < minSlots || next > maxSlots) {
-    await db.setFlag(env.DB, LAST_AT_KEY, String(Date.now()));
-    await db.setFlag(
-      env.DB,
-      LAST_RESULT_KEY,
-      JSON.stringify({
-        at: nowIso(),
-        online,
-        maxPlayers,
-        from: current,
-        to: next,
-        target,
-        used,
-        idle,
-        want,
-        delta,
-        reason,
-        blocked: `超出 [${minSlots}, ${maxSlots}]`
-      })
-    );
-    console.log(`[reserved-auto] blocked: ${current} -> ${next} 超出 [${minSlots}, ${maxSlots}]（不动）｜${reason}`);
-    return;
-  }
-
-  // 3) 正常写回
-  if (await writeBack(next, { delta, reason, used, idle, want })) {
+  // 2) 写回（next 已经按 step 算好、并按 [下限, 上限] 截断过了）
+  if (await writeBack(next, { delta, reason, used, idle, want, step })) {
     console.log(
       `[reserved-auto] online=${online} reserved ${current} -> ${next} ` +
-        `(used=${used}, idle=${idle}, want=${want}, range=[${minSlots}, ${maxSlots}])｜${reason}`
+        `(used=${used}, idle=${idle}, want=${want}, step=${step}, range=[${minSlots}, ${maxSlots}])｜${reason}`
     );
   }
 }

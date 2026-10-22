@@ -50,6 +50,7 @@ export const NUM_META: { key: string; label: string; suffix: string; fallback: s
   { key: "reserved_auto_target", label: "期望调整到", suffix: "人", fallback: String(CONFIG.reservedAutoTargetPlayers) },
   { key: "reserved_auto_min", label: "预留位下限", suffix: "（不会调到更低）", fallback: String(CONFIG.reservedAutoMinSlots) },
   { key: "reserved_auto_max", label: "预留位上限", suffix: "（不会调到更高）", fallback: String(CONFIG.reservedAutoMaxSlots) },
+  { key: "reserved_auto_step", label: "每次最多步进", suffix: "个（超出上下限时按边界截断）", fallback: String(CONFIG.reservedAutoStep) },
   { key: "reserved_auto_wtarget", label: "目标空闲预留位", suffix: "（平时留几个空着）", fallback: String(CONFIG.reservedAutoIdleTarget) },
   { key: "reserved_auto_wextra", label: "人太多时额外多留", suffix: "（A≥Y 时目标 = 上个值 + 这个）", fallback: String(CONFIG.reservedAutoIdleExtra) }
 ];
