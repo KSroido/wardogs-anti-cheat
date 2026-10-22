@@ -216,9 +216,9 @@
 | `reservedAutoStep` | `1` | **每轮最多步进多少个**（**兜底值**；实际取 `settings.reserved_auto_step`）。`1` = 老行为（每次 ±1） | — |
 | `reservedAutoTargetPlayers` | `90` | 期望调整到 Y 人（**兜底值**；实际取 D1 `settings.reserved_auto_target`，面板可改） | — |
 | `reservedAutoServerCapFallback` | `100` | 读不到 NW `maxPlayers` 时的服务器上限兜底 | — |
-| `nightModeEnabled` | `true` | **夜间模式**编译期总开关：北京到点自动关/开一批检测开关 | — |
-| `nightModeOffTime` | `"00:30"` | 关闭时刻（**北京时间** `HH:MM`）：Steam 风险四项 + NW「High Ping Kick」两项 | — |
-| `nightModeOnTime` | `"10:00"` | 恢复时刻（**北京时间** `HH:MM`） | — |
+| `nightModeEnabled` | `true` | **夜间模式**编译期总开关：北京到点自动切夜间/白天两套开关 | — |
+| `nightModeOffTime` | `"00:30"` | **夜间模式打开时刻**（**北京时间** `HH:MM`）= 进夜间设置：开 `region_country`，关 `region_level/privacy/noprofile/vac` + NW「High Ping Kick」两项 | — |
+| `nightModeOnTime` | `"10:00"` | **夜间模式关闭时刻**（**北京时间** `HH:MM`）= 恢复白天设置（上面这些反过来） | — |
 | `nightModeGraceMinutes` | `2` | 到点后的宽限分钟数（容忍 cron 抖动）。**不是追溯**：过了就当这天没发生 | — |
 | `tickAutoEnabled` | `true` | **对局计分间隔（Tick）自动切换**编译期总开关（运行时另有 flag `tick_auto`，**默认开**） | `tick_auto='0'` 关闭 |
 | `tickDefault` | `[{0,30},{10,24},{19,20}]` | 时段表**兜底值**（每小时段 = 起始小时 + 秒数）；实际取 D1 `settings.tick_h1/tick_s1…`，面板 6 个数字可改；秒数夹到 NW 允许的 18~30 | — |

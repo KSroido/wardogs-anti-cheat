@@ -473,18 +473,21 @@ else {
 
 ## 夜间模式（`night-mode.ts`）
 
-北京 **00:30** 自动**关**、**10:00** 自动**开**这两批：
+到「**夜间模式打开时刻**」（默认北京 23:00，面板可改）切到**夜间设置**，到「**夜间模式关闭时刻**」（默认 09:00）切回**白天设置**：
 
-| 开关 | 关/开方式 |
-| --- | --- |
-| `region_country` / `region_level` / `region_privacy` / `region_noprofile`（Steam 风险四项） | D1 flags，`'0'` 关 / `'1'` 开 |
-| NW「Automation → High Ping Kick」的 `workspaceEnabled` + `enabled` | `PUT /api/WardogsServer/{id}/high-ping-kick`（读全量 → 改两个布尔 → 写回） |
+| 开关 | 夜间 | 白天 | 方式 |
+| --- | --- | --- | --- |
+| `region_country`（区域黑名单，真封禁） | **开** `'1'` | 关 `'0'` | D1 flags |
+| `region_level` / `region_privacy` / `region_noprofile` | 关 `'0'` | 开 `'1'` | D1 flags |
+| `region_vac`（VAC+游戏封禁，600 天内 → 封禁） | 关 `'0'` | 开 `'1'` | D1 flags |
+| NW「Automation → High Ping Kick」`workspaceEnabled` + `enabled` | **关** | **开** | `PUT /api/WardogsServer/{id}/high-ping-kick`（读全量 → 改两个布尔 → 写回） |
 
+- 两套值是**写死的固定表**（`NIGHT_FLAGS` / `DAY_FLAGS`），不再是「把四项一起关掉再一起打开」；
 - **只在到点那一刻（+宽限 `nightModeGraceMinutes`，默认 2 分钟）执行，不追溯**：错过就跳过这一天；
 - 每个方向每天最多一次：flag `night_mode_off` / `night_mode_on` 存 `YYYY-MM-DD HH:MM`（北京），
   `claimOrInit` 原子抢锁；失败条件回滚 → 宽限窗口内下一分钟重试；
-- `region_vac`（VAC/游戏封禁）**不在**这批里，单独在面板控制；
-- 时间点/宽限在 `config.ts`（`nightModeOffTime` / `nightModeOnTime` / `nightModeGraceMinutes`）。
+- 时间点/宽限在 `config.ts`（`nightModeOffTime`=夜间模式打开时刻 / `nightModeOnTime`=关闭时刻 / `nightModeGraceMinutes`），
+  D1 `settings.night_mode_off_time` / `night_mode_on_time` / `night_mode_grace` 可覆盖。
 
 ## 错误日志
 

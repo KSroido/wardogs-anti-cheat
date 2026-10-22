@@ -1,10 +1,12 @@
-// 夜间模式：北京时间到点，自动关 / 开一批检测开关
+// 夜间模式：北京时间到点，自动切换一批检测开关（**夜间和白天各是一套固定值**）
 //
-//   到点**关**（默认北京 00:30，面板可改）：
-//     - Steam 风险四项（D1 flags，见 cron/region.ts：非 "0" 即开）
-//       `region_country` / `region_level` / `region_privacy` / `region_noprofile`
-//     - Nightwatch「Automation → High Ping Kick」的两个开关（`workspaceEnabled` + `enabled`）
-//   到点**开**（默认北京 10:00，面板可改）→ 把上面这些重新打开
+//   到「夜间模式打开时刻」（默认北京 23:00，面板可改）→ 切到**夜间设置**：
+//     开 → `region_country`（Steam 风险：区域黑名单，真封禁）
+//     关 → `region_level`（等级过低）/ `region_privacy`（账号私密）/ `region_noprofile`（未创建资料页）
+//           / `region_vac`（VAC+游戏封禁，600 天内 → 封禁）
+//     关 → Nightwatch「Automation → High Ping Kick」的两个开关（`workspaceEnabled` + `enabled`）
+//   到「夜间模式关闭时刻」（默认北京 09:00，面板可改）→ 切回**白天设置**（上面这些反过来）：
+//     关 `region_country`；开 `region_level` / `region_privacy` / `region_noprofile` / `region_vac`；开 High Ping Kick
 //
 // ⚠️ **只在到点那一刻（+宽限）执行，不追溯**：不做「错过了就补一次」——
 // 过了宽限窗口就当这天没发生。（宽限只是容忍 cron 抖动，和饭点提醒同款。）
@@ -12,10 +14,8 @@
 // 执行失败**条件回滚** flag → 宽限窗口内下一分钟自动重试。
 //
 // 可调项（都存 D1 `settings`，面板「夜间模式时间」板块可改，留空/非法用 config.ts 兜底）：
-//   `night_mode_off_time`（HH:MM）/ `night_mode_on_time`（HH:MM）/ `night_mode_grace`（分钟）
+//   `night_mode_off_time`（HH:MM，= 进入夜间）/ `night_mode_on_time`（HH:MM，= 恢复白天）/ `night_mode_grace`（分钟）
 // 运行时开关：D1 flag `night_mode`（**默认开**，`'0'` 才关；面板「功能开关」里有）。
-//
-// 注意：`region_vac`（VAC/游戏封禁）**不在**这批里，要单独在面板控制。
 
 import { CONFIG } from "../shared/config";
 import * as db from "../shared/db";
@@ -23,8 +23,28 @@ import { getHighPingKick, setHighPingKick } from "../shared/rcon";
 import type { Env } from "../shared/types";
 import { beijingDayMinutes } from "../shared/util";
 
-/** 这批一起被关/开的 D1 flags（非 "0" 即开） */
-const REGION_KEYS = ["region_country", "region_level", "region_privacy", "region_noprofile"] as const;
+/**
+ * **夜间设置**：到「夜间模式打开时刻」时要写入的 D1 flag 值（`"1"` 开 / `"0"` 关）。
+ * 区域黑名单夜间开（没人盯着时硬拦），其余四项概率性/易误伤的夜间关；VAC 也一起关。
+ */
+const NIGHT_FLAGS: { key: string; value: string }[] = [
+  { key: "region_country", value: "1" },
+  { key: "region_level", value: "0" },
+  { key: "region_privacy", value: "0" },
+  { key: "region_noprofile", value: "0" },
+  { key: "region_vac", value: "0" }
+];
+/**
+ * **白天设置**：到「夜间模式关闭时刻」时恢复的值 —— 就是上面那套的反面。
+ * （区域黑名单白天关、其余四项 + VAC 白天开。）
+ */
+const DAY_FLAGS: { key: string; value: string }[] = [
+  { key: "region_country", value: "0" },
+  { key: "region_level", value: "1" },
+  { key: "region_privacy", value: "1" },
+  { key: "region_noprofile", value: "1" },
+  { key: "region_vac", value: "1" }
+];
 
 const OFF_LAST_KEY = "night_mode_off";
 const ON_LAST_KEY = "night_mode_on";
@@ -102,12 +122,13 @@ export async function nightMode(env: Env): Promise<void> {
 
   const failed: string[] = [];
 
-  // 1) Steam 风险四项（D1 flags：开 = "1"，关 = "0"）
-  for (const k of REGION_KEYS) {
+  // 1) Steam 风险开关：夜间 / 白天各一套固定值（`due.want === false` = 进入夜间）
+  const flags = due.want ? DAY_FLAGS : NIGHT_FLAGS;
+  for (const { key, value } of flags) {
     try {
-      await db.setFlag(env.DB, k, due.want ? "1" : "0");
+      await db.setFlag(env.DB, key, value);
     } catch (e) {
-      failed.push(`${k}: ${String((e as Error)?.message ?? e)}`);
+      failed.push(`${key}: ${String((e as Error)?.message ?? e)}`);
     }
   }
 
@@ -125,7 +146,7 @@ export async function nightMode(env: Env): Promise<void> {
   }
 
   if (failed.length === 0) {
-    console.log(`[night-mode] ${due.want ? "开" : "关"}完成 slot=${due.slot}`);
+    console.log(`[night-mode] ${due.want ? "切回白天设置" : "切到夜间设置"}完成 slot=${due.slot}`);
     return;
   }
 

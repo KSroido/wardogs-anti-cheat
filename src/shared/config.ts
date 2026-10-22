@@ -201,16 +201,21 @@ export const CONFIG = {
    */
   mealNoticeGraceMinutes: 5,
 
-  // ---------- 夜间模式（北京时间到点自动关/开检测开关） ----------
+  // ---------- 夜间模式（北京时间到点自动切换一批检测开关） ----------
 
   /**
-   * 夜间模式总开关（编译期）。打开后：每天北京时间 `nightModeOffTime` 关掉下面那批开关、
-   * `nightModeOnTime` 再恢复。**只在到点那一刻（+宽限）执行，不追溯**：错过就跳过这一天。
+   * 夜间模式总开关（编译期）。打开后：每天北京时间 `nightModeOffTime` 切到**夜间设置**
+   * （开区域黑名单、关等级/私密/无资料/VAC + 关 NW 高延迟踢），`nightModeOnTime` 切回**白天设置**。
+   * **只在到点那一刻（+宽限）执行，不追溯**：错过就跳过这一天。
    */
   nightModeEnabled: true,
-  /** 关闭时刻（北京时间 `HH:MM`）：Steam 风险四项 + NW「High Ping Kick」两项一起关 */
+  /**
+   * **夜间模式打开时刻**（北京时间 `HH:MM`）= 进入夜间设置：
+   * 开 `region_country`；关 `region_level` / `region_privacy` / `region_noprofile` / `region_vac`；
+   * 关 NW「High Ping Kick」两项。
+   */
   nightModeOffTime: "00:30",
-  /** 恢复时刻（北京时间 `HH:MM`）：把上面那批开关重新打开 */
+  /** **夜间模式关闭时刻**（北京时间 `HH:MM`）= 恢复白天设置（上面这些反过来） */
   nightModeOnTime: "10:00",
   /**
    * 到点后的宽限分钟数（容忍 cron 抖动，和饭点提醒同款）。**这不是「追溯」**：
