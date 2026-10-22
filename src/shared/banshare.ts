@@ -108,6 +108,8 @@ export async function submitBan(
   if (!apiKey(env)) return { ok: false, note: "BAN_SHARE_KEY 未配置" };
 
   const payload = {
+    // 组 key 必须显式指定是哪台服
+    server_id: (env.BAN_SHARE_SERVER_ID || "wardogs").trim(),
     bans: [
       {
         steam_id: input.steamId,

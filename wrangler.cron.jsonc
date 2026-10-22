@@ -22,6 +22,10 @@
   ],
   "triggers": {
     "crons": ["*/1 * * * *"]
+  },
+  // 本服在联合 ban 库里的 server id（组 key 提交时必须显式带 server_id；密钥是 secret BAN_SHARE_KEY）
+  "vars": {
+    "BAN_SHARE_SERVER_ID": "wardogs"
   }
 
   // ⚠️ 首次部署后必须给**这个 Worker**单独设置密钥（Cloudflare 的 secret 不会跨 Worker 继承）：

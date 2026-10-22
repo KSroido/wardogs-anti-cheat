@@ -191,14 +191,19 @@ export async function regionCheck(env: Env, list: PlayerInfo[]): Promise<void> {
           if (!banAlreadyBanned(r)) {
             await maybeAnnounce(env, p.name);
             // 同步上报联合库：本服自己判定的 Steam 风险永久封 → reason=steamrisk。
-            // 上报失败只记日志，绝不影响封禁本身（NW 那边已经生效了）。
-            const sub = await submitBan(env, {
+            // 默认**不上报**（区域/无资料这类误伤率高，只在本服生效）；要上报就把
+            // settings.banshare_report_region 设成 '1'。上报失败只记日志，不影响封禁本身。
+            const reportRegion =
+              (await db.getSetting(env.DB, "banshare_report_region")) === "1" || CONFIG.banshareReportRegionBans;
+            const sub = reportRegion
+              ? await submitBan(env, {
               steamId: p.steamId,
               reason: "steamrisk",
               playerName: p.name,
               note: "自动判定：Steam 账户风险（区域/等级/私密/无资料）",
-              externalCaseId: `ac-region-${p.steamId}`
-            });
+                  externalCaseId: `ac-region-${p.steamId}`
+                })
+              : { ok: true, note: "skipped" };
             if (!sub.ok) await db.logError(env.DB, "banshare", `regionban submit ${p.steamId}: ${sub.note}`);
           }
         } else {

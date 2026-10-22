@@ -325,6 +325,12 @@ export const CONFIG = {
   banshareKickCooldownMinutes: 30,
   /** 单次批量查询的 steamId 上限（API 限制 50） */
   banshareBatchSize: 50,
+  /**
+   * 是否把「区域/等级/私密/无资料」这类 Steam 风险**永久封**也上报联合库。
+   * 默认关：这类判定误伤率比 VAC 高，只在本服生效；VAC/游戏封禁合计 >= 阈值的仍然上报。
+   * 运行时可被 D1 flag `banshare_report_region='1'` 打开（不用改代码）。
+   */
+  banshareReportRegionBans: false,
 
   // ---------- 好友排查（GET /friends）----------
 

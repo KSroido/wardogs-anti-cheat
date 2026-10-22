@@ -18,6 +18,8 @@ export interface Env {
   BAN_SHARE_KEY?: string;
   /** 联合 Ban API base（默认 https://wardogs.ksroido.art/api/ban-share/v1） */
   BAN_SHARE_URL?: string;
+  /** 本服在联合库里的 server id（组 key 提交时必须带；默认 wardogs） */
+  BAN_SHARE_SERVER_ID?: string;
   /** Qonzer API key（查服务器/对局信息） */
   QONZER_API_KEY?: string;
   /**
