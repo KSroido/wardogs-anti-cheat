@@ -142,7 +142,7 @@ hook 收到后落 D1 `feed_events` 表（UNIQUE(type, event_id) 防重发），c
 | 标签 | 旧含义 | 现在怎么判 |
 | --- | --- | --- |
 | `Meta.PlayerKillFlag.Player.Suicide` | 自杀 | 按「有 victim 没有 killer」判定（`toKill()`） |
-| `Meta.Progression.Context.Player.KillContext.TooFar` / `LongShot` | 过远击杀 | **改按 `distance` 数值判定**：步兵类（`kill_class=infantry`）且 distance ≥ `CONFIG.tooFarMinMeters`（默认 300m）即过远（`isTooFar()`）。载具/建筑排除（坦克炮本来射程远） |
+| `Meta.Progression.Context.Player.KillContext.TooFar` / `LongShot` | 过远击杀 | **改按 `distance` 数值判定**：步兵类（`kill_class=infantry`）且 distance ≥ `CONFIG.tooFarMinMeters`（默认 600m）即过远（`isTooFar()`）。载具/建筑排除（坦克炮本来射程远）。<br>⚠️ `distance` 原始单位是**厘米**（UE 世界单位，前端核对：29386.1 → 294 m），`toMeters()` 已按 ÷100 落库；2026-10-23 之前按 ÷1000 存的行已由 migration 0018 ×10 补齐 |
 
 > `distance` 单位是**厘米**（实测：AK74M 5260 = 52.6m、坦克炮 67445 = 674m），
 > 落库前换算成米存 `kills.distance_m`（迁移 0009）。

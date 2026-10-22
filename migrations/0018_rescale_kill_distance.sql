@@ -1,0 +1,13 @@
+-- 2026-10-23  历史 `kills.distance_m` 校正：×10（原来存的是真实米数的 1/10）
+--
+-- 背景：`hook/service.ts` 的 `toMeters()` 一直按 `raw / 1000` 换算，但 feed 的 `distance` 是
+-- **厘米**（虚幻引擎单位）。2026-10-23 用面板核对：
+--   raw `distance = 29386.1`  →  游戏面板显示 **294 m**   →  正确换算是 ÷100，不是 ÷1000。
+-- 也就是说历史数据全部小了一个数量级。代码已同步修正为 `Math.round(raw) / 100`，
+-- 这条迁移把**已入库的行**补回来（×10），让新旧数据在同一把尺子上。
+--
+-- 注意：
+--   - 只碰 `distance_m > 0` 的行；NULL（feed 没带 distance 的击杀）保持 NULL。
+--   - `too_far` 标记不动（历史上按错尺子算出来的，绝大多数是 0，仅 7 行；重算会改变历史判定）。
+--   - 迁移先于 Worker 部署执行，中间几秒内由旧代码写入的击杀仍会偏小 10 倍（可忽略）。
+UPDATE kills SET distance_m = distance_m * 10 WHERE distance_m IS NOT NULL AND distance_m > 0;

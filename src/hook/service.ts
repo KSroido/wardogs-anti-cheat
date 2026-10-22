@@ -61,13 +61,13 @@ function isKillLike(o: AnyObj): boolean {
 }
 
 /**
- * Season 2 kill feed 的 `distance` 单位是**厘米**（实测：AK74M 5260 = 52.6m，
- * 坦克炮 67445 = 674m）。落库统一换算成米。
+ * Season 2 kill feed 的 `distance` 单位是**厘米**（= 虚幻引擎世界单位；2026-10-23 用前端核对过：
+ * `distance 29386.1` 面板显示 **294 m**）。落库统一换算成米。
  */
 function toMeters(raw: unknown): number | null {
   const n = Number(raw);
   if (!Number.isFinite(n) || n <= 0) return null;
-  return Math.round(n / 10) / 100;
+  return Math.round(n) / 100;
 }
 
 /**

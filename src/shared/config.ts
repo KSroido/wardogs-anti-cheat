@@ -18,15 +18,19 @@ export const CONFIG = {
 
   /** （已废弃）旧版「过远击杀」靠 contextTags 标签，Season 2 起按 distance 数值判定（tooFarMinMeters）。保留仅兼容 */
   tooFarTagKeywords: ["toofar", "longshot"],
-  /** Season 2「过远击杀」按距离判定：步兵枪械 distance（米）≥ 该值即过远（`isTooFar`） */
-  tooFarMinMeters: 300,
   /**
-   * `kills.distance_m` 的**单位校正系数**：库里存的是 `真实米数 / 10`。
-   * 原因：hook 的 `toMeters()` 一直按 `raw / 1000` 换算，而 feed 的 `distance` 是**厘米**
-   * （同文件注释的例子：AK74M 5260 = 52.6 m → 应 `raw / 100`）。差 10 倍。
-   * 新规则一律用 `distance_m * dbDistanceScale` 得到真实米数；**若哪天修好 `toMeters()`，这里必须改成 1**。
+   * Season 2「过远击杀」按距离判定：步兵枪械 distance（米）≥ 该值即过远（`isTooFar`）。
+   * ⚠️ 2026-10-23 距离单位修好后（见 `dbDistanceScale`），这把枪的**狙击枪 300 m 是常态**
+   * （SR_04 中位 ~300 m），300 m 阈值会变成「打一枪扣 50 业力」→ 提到 600 m（实测步兵最大值 ~581 m，
+   * 等于保持「实际不触发」的旧行为）。想真正抓超远步枪击杀，用下面 `longShot*` 那两条规则。
    */
-  dbDistanceScale: 10,
+  tooFarMinMeters: 600,
+  /**
+   * `kills.distance_m` 的**单位校正系数**：2026-10-23 起 `toMeters()` 已按厘米 ÷100 修正
+   * （前端核对：raw 29386.1 → 面板 294 m），库里存的就是**真实米数** → 这里 = 1。
+   * 历史行已由 `migrations/0018_rescale_kill_distance.sql` ×10 补齐。
+   */
+  dbDistanceScale: 1,
   /** 长距离击杀判据只看这三把枪（AK74M / M4 / WEPN_029；WEPN_029 是游戏里的编号，疑似 GALI） */
   longShotWeapons: ["Id.Item.AK74M", "Id.Item.M4", "Id.Item.WEPN_029"],
   /** 长距离击杀命中扣多少业力（两条规则各扣一次） */
