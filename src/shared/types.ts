@@ -2,8 +2,10 @@
 
 export interface Env {
   DB: D1Database;
-  /** 转发鉴权 token：Nightwatch 转发请求带 `Authorization: Bearer <FORWARD_TOKEN>`。未配置则不校验（仅开发期）。 */
+  /** 转发鉴权 token：Nightwatch 转发请求带 `Authorization: Bearer <FORWARD_TOKEN>`（未配置则放行，仅开发期）。 */
   FORWARD_TOKEN?: string;
+  /** 轮换前的旧转发 token（**过渡用**）：2026-10-23 起双 token 都收，等确认 NW 转发已换新值后删掉 */
+  FORWARD_TOKEN_OLD?: string;
   /** Steam Web API key，用于查 VAC。未配置则跳过 VAC 检测。 */
   STEAM_API_KEY?: string;
   /** 后台查询接口的鉴权 token。未配置则查询接口不鉴权（仅开发期）。 */

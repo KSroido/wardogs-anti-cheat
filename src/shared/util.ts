@@ -58,11 +58,18 @@ export function authorized(request: Request, env: { ADMIN_TOKEN?: string }): boo
   return h === `Bearer ${env.ADMIN_TOKEN}`;
 }
 
-/** 转发请求鉴权：配置了 FORWARD_TOKEN 才校验，否则放行（仅开发期） */
-export function forwardAuthorized(request: Request, env: { FORWARD_TOKEN?: string }): boolean {
-  if (!env.FORWARD_TOKEN) return true;
+/**
+ * 转发请求鉴权：配置了 token 才校验，否则放行（**仅开发期**）。
+ *
+ * 2026-10-23 起支持**双 token**：`FORWARD_TOKEN`（新的）+ `FORWARD_TOKEN_OLD`（轮换前的旧值）。
+ * 原因：Nightwatch 的「转发到我们」配置里另存了一份 token，改面板 token 不会同步那份 →
+ * 只设新值会让转发静默 401、击杀数据全丢。双 token 期间两边都能进，等确认转发已换成新值再删旧值。
+ */
+export function forwardAuthorized(request: Request, env: { FORWARD_TOKEN?: string; FORWARD_TOKEN_OLD?: string }): boolean {
+  const accept = [env.FORWARD_TOKEN, env.FORWARD_TOKEN_OLD].filter((v): v is string => !!v);
+  if (accept.length === 0) return true;
   const h = request.headers.get("Authorization") || "";
-  return h === `Bearer ${env.FORWARD_TOKEN}`;
+  return accept.some((t) => h === `Bearer ${t}`);
 }
 
 /** 在线玩家（/players 响应归一化后的形状） */

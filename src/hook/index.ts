@@ -23,7 +23,26 @@ export default {
 
       // 接收 Nightwatch 转发（POST）：任意路径都收，兼容转发可能带的子路径
       if (request.method === "POST") {
-        if (!forwardAuthorized(request, env)) return json({ error: "unauthorized" }, 401);
+        if (!forwardAuthorized(request, env)) {
+          // 诊断：转发被拒（token 不匹配）时记一条，只记 Authorization 前缀 + 长度（不记全量）
+          // 节流 5 分钟一条，避免被扫端口刷爆 worker_errors
+          try {
+            const lastAt = Number((await db.getFlag(env.DB, "forward_deny_log_at")) || "0");
+            if (!Number.isFinite(lastAt) || Date.now() - lastAt > 5 * 60_000) {
+              const h = request.headers.get("Authorization") || "";
+              const prefix = h.slice(0, 12).replace(/[^\x20-\x7e]/g, "?");
+              await db.logError(
+                env.DB,
+                "hook",
+                `forward rejected: auth=${JSON.stringify(prefix)} len=${h.length} path=${url.pathname} ua=${JSON.stringify((request.headers.get("User-Agent") || "").slice(0, 40))}`
+              );
+              await db.setFlag(env.DB, "forward_deny_log_at", String(Date.now()));
+            }
+          } catch {
+            /* 记日志失败不影响 401 返回 */
+          }
+          return json({ error: "unauthorized" }, 401);
+        }
         return await ingest(request, env, ctx);
       }
 
