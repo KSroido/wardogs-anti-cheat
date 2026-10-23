@@ -394,7 +394,7 @@ export const CONFIG = {
   reservedGrantEnabled: true,
   /**
    * 预留位**每日全量快照**保留天数（`reserved_slot_snapshot`，一行 = 一天一人）。
-   * 每天 UTC 日界后第一次成功抓取 NW 时写一批，cron 每天清一次更早的 `snapshot_day`。
+   * 每天**北京日界（00:00 CST = 前一天 16:00Z）**后第一次成功抓取 NW 时写一批，cron 每天清一次更早的 `snapshot_day`。
    * 约 80 行/天 → 180 天 ≈ 1.4 万行。
    */
   reservedSnapshotRetentionDays: 180,

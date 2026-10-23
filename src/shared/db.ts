@@ -1363,3 +1363,15 @@ export async function pruneReservedSlotSnapshot(d1: D1Database, days = 180): Pro
   await d1.prepare(`DELETE FROM reserved_slot_snapshot WHERE snapshot_day < date('now', '-${d} days')`).run();
 }
 
+/**
+ * 某天（**北京日期** `YYYY-MM-DD`）是否已经有预留位快照行。
+ * 用途：`flags.reserved_snapshot_state` 被清掉/丢写时的兜底 —— 库里已有当天数据就不必再打 NW。
+ */
+export async function hasReservedSlotSnapshot(d1: D1Database, snapshotDay: string): Promise<boolean> {
+  const r = await d1
+    .prepare(`SELECT 1 AS x FROM reserved_slot_snapshot WHERE snapshot_day = ? LIMIT 1`)
+    .bind(snapshotDay)
+    .first();
+  return !!r;
+}
+

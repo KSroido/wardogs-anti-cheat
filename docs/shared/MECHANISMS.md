@@ -302,14 +302,14 @@ else {
 ### 每日全量快照（`snapshotReservedSlots`）
 
 到期时间**过去只在内存里用一下就丢**（`refreshReservedValid()` 只把有效 steamId 写进 `flags.reserved_valid`），
-2026-10-22 有人误删 NW 的预留位数据时，只能救回名单、救不回「还剩几天」。所以现在每个 **UTC 日**存一份底账：
+2026-10-22 有人误删 NW 的预留位数据时，只能救回名单、救不回「还剩几天」。所以现在每个 **北京日（UTC+8，00:00 CST）** 存一份底账：
 
 - 抓一次 NW `GET /reserved-slots`，整份写进 D1 `reserved_slot_snapshot`
   （一行 = 一天一人：`snapshot_day / steam_id / name / reason / expires_at_utc / fetched_at`，`expires_at_utc` 为 NULL = 永久）；
 - 主键 `(snapshot_day, steam_id)` + upsert → 同一天重复抓只是覆盖，幂等；
-- **今天已经存过就零请求返回**（`flags.reserved_snapshot_state.day` === 今天 UTC 日期）；
+- **今天已经存过就零请求返回**（`flags.reserved_snapshot_state.day` === 今天**北京日期**）；
 - **抓失败**写 `worker_errors` 并把 `nextRetryAt = now + reservedSnapshotRetryMinutes`（默认 60 分钟），
-  在此之前不重试；到点继续补，**当天一定会抓到**（跨过 UTC 日界也继续，抓到的那天算它的 `snapshot_day`）；
+  在此之前不重试；到点继续补，**当天一定会抓到**（跨过北京日界 16:00Z 也继续，抓到的那天算它的 `snapshot_day`）；
 - 保留 `reservedSnapshotRetentionDays`（默认 180 天），跟着快照顺手清理更早的 `snapshot_day`。
 - 恢复演练：`SELECT steam_id, name, expires_at_utc FROM reserved_slot_snapshot WHERE snapshot_day='YYYY-MM-DD'`。
 

@@ -189,22 +189,33 @@ export async function refreshReservedValid(env: Env): Promise<void> {
 }
 
 /**
- * 预留位**每日全量快照**：每个 UTC 日抓一次 NW `GET /reserved-slots`，把整份列表
+ * 快照的「日」按**北京时间（UTC+8）**切分 —— 每天 **00:00 CST（= 前一天 16:00Z）** 触发一次。
+ * 返回 `YYYY-MM-DD` 的北京日期。例：`2026-10-22T16:00:00Z` → `"2026-10-23"`。
+ *
+ * ⚠️ 2026-10-23 从 UTC 日界改成 UTC+8：按 UTC 切分时快照落在北京时间早上 8 点，
+ * 和运营「每天零点归档」的习惯对不上，所以日界统一改成北京时间零点。
+ */
+export function snapshotDayKey(now: number = Date.now()): string {
+  return new Date(now + 8 * 60 * 60_000).toISOString().slice(0, 10);
+}
+
+/**
+ * 预留位**每日全量快照**：每个（北京时间）日抓一次 NW `GET /reserved-slots`，把整份列表
  * （steamId + name + reason + **expiresAtUtc**）写进 D1 `reserved_slot_snapshot`。
  *
  * 为什么要有：到期时间过去只在内存里用一下就丢（`refreshReservedValid` 只存 id 数组），
  * 2026-10-22 有人误删 NW 的预留位数据时，只能救回名单、救不回「还剩几天」。这个表就是那份底账。
  *
  * 触发规则（cron 每分钟调用，绝大多数分钟是零请求）：
- * - `flags.reserved_snapshot_state.day` === **今天（UTC）** → 今天已经存过，直接返回；
+ * - `flags.reserved_snapshot_state.day` === **今天（北京日期）** → 今天已经存过，直接返回；
  * - 上一次抓取失败会写 `nextRetryAt = now + reservedSnapshotRetryMinutes`（默认 60 分钟）→
  *   在此之前不重试（NW 抖一下不必每分钟打）；
- * - 没有 `nextRetryAt` 挡着就抓 —— 所以**跨过 UTC 日界一定会抓**；抓失败也只是推迟一小时，
+ * - 没有 `nextRetryAt` 挡着就抓 —— 所以**跨过北京日界（16:00Z）一定会抓**；抓失败也只是推迟一小时，
  *   一天内会一直补到成功为止（抓到的那天算它的 `snapshot_day`）。同一天重复抓按主键覆盖，幂等。
  */
 export async function snapshotReservedSlots(env: Env): Promise<void> {
   const now = Date.now();
-  const today = new Date(now).toISOString().slice(0, 10); // UTC 日期
+  const today = snapshotDayKey(now); // 北京日期（UTC+8），见 snapshotDayKey
 
   interface SnapshotState {
     day?: string;
@@ -220,8 +231,17 @@ export async function snapshotReservedSlots(env: Env): Promise<void> {
   } catch {
     state = {};
   }
-  if (state.day === today) return; // 今天已经存过
+  if (state.day === today) return; // 今天（北京日期）已经存过
   if (Number(state.nextRetryAt) > now) return; // 上次失败，还没到重试时刻
+  // 兜底：flag 被清过/写丢，但库里今天已经有行 → 不重复打 NW，只补 flag
+  if (await db.hasReservedSlotSnapshot(env.DB, today)) {
+    await db.setFlag(
+      env.DB,
+      SNAPSHOT_STATE_KEY,
+      JSON.stringify({ ...state, day: today, fails: 0, nextRetryAt: 0 })
+    );
+    return;
+  }
 
   const r = await reservedSlots(env);
   if (!r.ok) {
