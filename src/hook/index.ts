@@ -28,8 +28,10 @@ export default {
           // 节流 5 分钟一条，避免被扫端口刷爆 worker_errors
           try {
             const lastAt = Number((await db.getFlag(env.DB, "forward_deny_log_at")) || "0");
-            if (!Number.isFinite(lastAt) || Date.now() - lastAt > 5 * 60_000) {
-              const h = request.headers.get("Authorization") || "";
+            const h = request.headers.get("Authorization") || "";
+            // 只记「看起来像真转发」的请求（带 Bearer 且长度合理）—— 公网扫描器天天 POST 到 /，
+            // 那种一律 401 但不值得进 worker_errors
+            if (h.length >= 20 && (!Number.isFinite(lastAt) || Date.now() - lastAt > 5 * 60_000)) {
               const prefix = h.slice(0, 12).replace(/[^\x20-\x7e]/g, "?");
               await db.logError(
                 env.DB,
