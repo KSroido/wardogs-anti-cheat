@@ -63,6 +63,10 @@ npx wrangler secret put STEAM_API_KEY
 ```
 
 > CI（`deploy.yml`）的「Sync hook secrets」步骤会把 `NIGHTWATCH_USERNAME` / `NIGHTWATCH_PASSWORD` / `STEAM_API_KEY` 自动写进 hook Worker（GitHub Secrets 没配的跳过）；**`FORWARD_TOKEN` / `ADMIN_TOKEN` 仍需手动 `wrangler secret put` 一次**（`wrangler deploy` 不会删除已存在的 secret）。
+>
+> **2026-10-23 起**：`FORWARD_TOKEN` 已加入 `D:\wardogs-ops\wardogs-ops.mjs` 的 hook secret 同步清单（值放仓库外的 `D:\wardogs-ops\.env.local`），`node wardogs-ops.mjs deploy` 会自动带上。
+> 当天发现此前 hook **根本没设过** `FORWARD_TOKEN`，即转发入口对公网完全开放（任何人可 POST 伪造击杀）；现已设值并验证：正确 token → 200，无 token / 错 token → 401。
+> 轮换步骤：NW 面板改 token → 把同一个值写进 `.env.local` 的 `FORWARD_TOKEN` → `cd D:\wardogs-ops && node wardogs-ops.mjs deploy --repo anticheat`（或单独 `wrangler secret put FORWARD_TOKEN`）。**两边必须同时改**，只改一边会导致转发 401、击杀数据全丢。
 
 ## 排错
 
