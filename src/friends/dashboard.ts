@@ -32,12 +32,26 @@ export const LIST_META: { key: db.SettingKey; label: string; hint: string; perLi
  * 「文本」类设置：**单段文字**（`settings` 表里存原始字符串，不是 JSON 数组），留空 = 回退 config 默认值。
  * 与名单的区别：名单一行一条、会去重；文本原样保存（可含换行）。
  */
-export const TEXT_META: { key: string; label: string; hint: string; fallback: string }[] = [
+export const TEXT_META: {
+  key: string;
+  label: string;
+  hint: string;
+  fallback: string;
+  /** 可选：附带一个数字参数，渲染在同一个板块里、和文案一起保存（key 存 D1 settings） */
+  num?: { key: string; label: string; suffix: string; fallback: string; hint?: string };
+}[] = [
   {
     key: "truckNotice",
     label: "卡车规则播报文案",
-    hint: "每 truckNoticeIntervalMinutes 分钟全服广播一次；留空 = 用 config.ts 里的 truckNotice",
-    fallback: CONFIG.truckNotice
+    hint: "**留空 = 用 config.ts 里的 truckNotice**。改完约 1 分钟生效",
+    fallback: CONFIG.truckNotice,
+    num: {
+      key: "truck_notice_interval",
+      label: "播报间隔",
+      suffix: "分钟",
+      hint: "**留空 = 关闭该功能**（不再定时播报）；不填就是 12 分钟",
+      fallback: String(CONFIG.truckNoticeIntervalMinutes)
+    }
   }
 ];
 
@@ -193,10 +207,19 @@ function saveList(el){
     else flash("保存失败："+JSON.stringify(r));
   });
 }
-function renderTexts(texts){
+function renderTexts(texts,textNums){
   document.getElementById("texts").innerHTML = TEXT_META.map(function(m){
+    var numHtml="";
+    if(m.num){
+      var nv=(textNums&&textNums[m.num.key]!==undefined&&textNums[m.num.key]!==null)?textNums[m.num.key]:m.num.fallback;
+      numHtml=(m.num.hint?('<p class="hint">'+esc(m.num.hint)+'</p>'):"")+
+        '<label class="numitem">'+esc(m.num.label)+
+        '<input class="num" id="nm-'+m.num.key+'" value="'+esc(nv)+'" inputmode="numeric">'+
+        '<span class="numsuffix">'+esc(m.num.suffix)+'</span></label>';
+    }
     return '<div class="listblock"><h2>'+esc(m.label)+'</h2><p class="hint">'+esc(m.hint)+'</p>' +
       '<textarea id="tx-'+m.key+'">'+esc(texts&&texts[m.key]!==undefined&&texts[m.key]!==null?texts[m.key]:m.fallback)+'</textarea>' +
+      numHtml +
       '<div class="row"><button data-key="'+m.key+'" onclick="saveText(this)">保存</button>' +
       '<button data-key="'+m.key+'" onclick="resetText(this)">恢复默认</button></div></div>';
   }).join("");
@@ -204,14 +227,30 @@ function renderTexts(texts){
 function saveText(el){
   var key=el.getAttribute("data-key");
   var value=document.getElementById("tx-"+key).value;
-  api("/texts/"+key, {method:"POST", body:JSON.stringify({value:value})}).then(function(r){
-    if(r&&r.ok)flash("已保存 "+key+(value.trim()?"":"（已清空 = 回退默认）")); else flash("保存失败："+JSON.stringify(r));
+  var meta=TEXT_META.filter(function(m){return m.key===key;})[0]||{};
+  var jobs=[api("/texts/"+key, {method:"POST", body:JSON.stringify({value:value})})];
+  if(meta.num){
+    var nel=document.getElementById("nm-"+meta.num.key);
+    var nval=(nel?nel.value:"").trim();
+    jobs.push(api("/texts/"+meta.num.key, {method:"POST", body:JSON.stringify({value:nval})}));
+  }
+  Promise.all(jobs).then(function(rs){
+    var bad=rs.filter(function(r){return !r||!r.ok;});
+    if(bad.length){flash("保存失败："+JSON.stringify(bad[0]));return;}
+    var msg="已保存 "+key+(value.trim()?"":"（已清空 = 回退默认）");
+    if(meta.num){
+      var nel2=document.getElementById("nm-"+meta.num.key);
+      var nv2=(nel2?nel2.value:"").trim();
+      msg+="；"+meta.num.label+(nv2?(" "+nv2+" 分钟"):"已留空 = 关闭该功能");
+    }
+    flash(msg);
   });
 }
 function resetText(el){
   var key=el.getAttribute("data-key");
   var meta=TEXT_META.filter(function(m){return m.key===key;})[0]||{fallback:""};
   document.getElementById("tx-"+key).value=meta.fallback||"";
+  if(meta.num){var nel=document.getElementById("nm-"+meta.num.key);if(nel)nel.value=meta.num.fallback||"";}
   saveText(el);
 }
 // 数字参数：一行小输入框（同一个板块里的 4 个，一次全部保存）
@@ -278,7 +317,7 @@ function toggleSwitch(el){
 }
 api("", {method:"GET"}).then(function(st){
   if(!st||!st.lists){document.getElementById("switches").textContent="加载失败（检查 token）";document.getElementById("lists").textContent="";document.getElementById("reserved").textContent="";document.getElementById("tx-${BANNED_WEAPONS_KEY}").textContent="";return;}
-  renderSwitches(st.switches); renderLists(st.lists); renderTexts(st.texts||{}); renderNums(st.nums||{}); renderTick(st.nums||{}); renderNight(st.nums||{}); renderReserved(st.reservedValid||[]); renderBannedWeapons(st.lists["${BANNED_WEAPONS_KEY}"]||[]); renderAutoLast(st.reservedAutoLast); renderRalog(st.reservedAutoLog||[], st.reservedAutoLogPage, st.reservedAutoLogTotal, st.reservedAutoLogPerPage); renderStats((st.reservedAutoStats||{}).cells||[], (st.reservedAutoStats||{}).days);
+  renderSwitches(st.switches); renderLists(st.lists); renderTexts(st.texts||{}, st.textNums||{}); renderNums(st.nums||{}); renderTick(st.nums||{}); renderNight(st.nums||{}); renderReserved(st.reservedValid||[]); renderBannedWeapons(st.lists["${BANNED_WEAPONS_KEY}"]||[]); renderAutoLast(st.reservedAutoLast); renderRalog(st.reservedAutoLog||[], st.reservedAutoLogPage, st.reservedAutoLogTotal, st.reservedAutoLogPerPage); renderStats((st.reservedAutoStats||{}).cells||[], (st.reservedAutoStats||{}).days);
 });
 // 快照里的 at 存的是 UTC ISO 串（\`...Z\`）；面板一律显示**北京时间（UTC+8）**。
 // 存储不动（UTC 是唯一无歧义的），只在渲染时换算。
@@ -500,6 +539,14 @@ export async function dashboardApi(env: Env, request: Request): Promise<Response
       const v = await db.getSetting(env.DB, t.key);
       texts[t.key] = v && v.trim() ? v : t.fallback;
     }
+    // 文本附属的数字参数（如卡车播报间隔）：**原样回显** —— 存了空串就显示空（= 关闭该功能），
+    // 不能像上面那样回退默认值，否则用户在面板上看到 12 分钟、实际功能却是关的
+    const textNums: Record<string, string> = {};
+    for (const t of TEXT_META) {
+      if (!t.num) continue;
+      const v = await db.getSetting(env.DB, t.num.key);
+      textNums[t.num.key] = v === null ? t.num.fallback : v;
+    }
     // 数字/时刻类（预留位自动调整 + 对局计分间隔 + 夜间模式时间）：同样读 settings，没有就回显默认值
     const nums: Record<string, string> = {};
     for (const n of [...NUM_META, ...TICK_KEYS, ...NIGHT_META]) {
@@ -522,6 +569,7 @@ export async function dashboardApi(env: Env, request: Request): Promise<Response
       lists,
       switches,
       texts,
+      textNums,
       nums,
       reservedValid: db.getReservedValid(),
       reservedAutoLast: autoLast ?? "",
@@ -554,6 +602,7 @@ export async function dashboardApi(env: Env, request: Request): Promise<Response
       const text = String(body.value ?? "");
       const known = [
         ...TEXT_META.map((t) => t.key),
+        ...TEXT_META.filter((t) => t.num).map((t) => t.num!.key),
         ...NUM_META.map((n) => n.key),
         ...TICK_KEYS.map((k) => k.key),
         ...NIGHT_META.map((n) => n.key)

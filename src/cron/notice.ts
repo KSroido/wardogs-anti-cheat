@@ -31,7 +31,28 @@ export async function truckNotice(env: Env): Promise<void> {
   const msg = (configured.trim() || CONFIG.truckNotice).trim();
   if (!msg) return;
 
-  const intervalMs = Math.max(1, CONFIG.truckNoticeIntervalMinutes) * 60_000;
+  /**
+   * 播报间隔（分钟）**优先 D1 `settings.truck_notice_interval`**（面板「卡车规则播报文案」板块里可改）：
+   * - 这个 key **不存在**（从没在面板上保存过）→ 用 config.ts 的 `truckNoticeIntervalMinutes`（默认 12）；
+   * - 保存成**空串** → **关闭该功能**（面板上的「留空 = 关闭该功能」就是这条）；
+   * - 有数字 → 用它（非数字/≤0 也按关闭处理，避免「每 0 分钟」把广播打成刷屏）。
+   */
+  const rawInterval = await db.getSetting(env.DB, "truck_notice_interval");
+  let intervalMinutes: number;
+  if (rawInterval === null) {
+    intervalMinutes = CONFIG.truckNoticeIntervalMinutes;
+  } else {
+    const trimmed = rawInterval.trim();
+    if (!trimmed) return; // 留空 = 关闭
+    const n = Number(trimmed);
+    if (!Number.isFinite(n) || n <= 0) {
+      await db.logError(env.DB, "notice", `truck notice interval 非法（${JSON.stringify(trimmed)}）→ 本次不播`);
+      return;
+    }
+    intervalMinutes = Math.floor(n);
+  }
+
+  const intervalMs = Math.max(1, intervalMinutes) * 60_000;
   const raw = await db.getFlag(env.DB, LAST_KEY);
   const last = Number(raw || "0");
   if (Number.isFinite(last) && last > 0 && Date.now() - last < intervalMs) return;
