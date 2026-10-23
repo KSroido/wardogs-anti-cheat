@@ -76,7 +76,7 @@
   GET `/dashboard/api` 返回 `{ lists, switches, texts, nums, reservedValid, reservedAutoLast, reservedAutoLog, reservedAutoLogPage, reservedAutoLogTotal, reservedAutoLogPerPage, reservedAutoStats }`。
   - 观测历史分页：`GET /dashboard/api?ralogPage=N`（每页 10 条）；
   - 分布热力图天数：`GET /dashboard/api?statsDays=N`（1~90，默认 7）。
-- 开关 key：`region_country` / `region_level` / `region_privacy` / `region_noprofile` / `region_vac`（VAC 检查，默认关）/ `cash_track`（对局赚钱统计，默认开）/ `auto_balance` / `reserved_grant`（暖服免排卡赠送）/ `reserved_draw`（暖服每日抽奖）/ `reserved_auto`（预留位自动调整，**默认关**）/ `tick_auto`（对局计分间隔自动切换，默认开）/ `night_mode`（夜间模式，默认开）/ `warmup_tip` / `truck_notice` / `meal_notice` / `admin_leave` / `switch_guard` / `weapon_ban`（禁止武器规则总开关）/ `announce_kickban`（我们自己的踢出/封禁全服公告，默认开；关掉＝改用 NW 自带公告）。
+- 开关 key：`region_country` / `region_level` / `region_privacy` / `region_noprofile` / `region_vac`（VAC 检查，默认关）/ `cash_track`（对局赚钱统计，默认开）/ `auto_balance` / `reserved_grant`（暖服免排卡赠送）/ `reserved_draw`（暖服每日抽奖）/ `reserved_auto`（预留位自动调整，**默认关**）/ `night_mode`（低客流模式，默认开；含计分间隔切换）/ `warmup_tip` / `truck_notice` / `meal_notice` / `admin_leave` / `switch_guard` / `weapon_ban`（禁止武器规则总开关）/ `announce_kickban`（我们自己的踢出/封禁全服公告，默认开；关掉＝改用 NW 自带公告）。
 - `bannedWeapons`：`cause` 关键字列表（一行一个/空格分隔）。命中即踢出使用者；**留空 = 回退到 `config.ts` 的 `mineBanKeywords` 默认值**。已知 tag：`atmine`=地雷、`sr_04`=AMR 50、`mmgl`=MGL-40。
 - **改动约 1 分钟内生效**（各 Worker 每次请求/每轮 cron 开头读一次 D1）。
 - `/dashboard` **强制要求 ADMIN_TOKEN**（能改生产行为）；没配 → 一律 401。

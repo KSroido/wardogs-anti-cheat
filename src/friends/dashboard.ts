@@ -70,29 +70,21 @@ export const NUM_META: { key: string; label: string; suffix: string; fallback: s
 ];
 
 /**
- * 「对局计分间隔（Tick）」的时段表：每段 = **2 个数字**（起始小时 + 该段秒数），默认 3 段共 **6 个**，面板可改。
- * 每段从起始小时生效到下一段的起始小时（最后一段绕到次日 0 点）；秒数会被夹到 NW 允许的 18~30。
- */
-export const TICK_META: { hourKey: string; secKey: string; defHour: number; defSec: number }[] = CONFIG.tickDefault.map(
-  (t, i) => ({ hourKey: `tick_h${i + 1}`, secKey: `tick_s${i + 1}`, defHour: t.hour, defSec: t.seconds })
-);
-
-/** 给 API 回显 / 保存校验用的扁平清单（6 个 key） */
-export const TICK_KEYS = TICK_META.flatMap((m) => [
-  { key: m.hourKey, fallback: String(m.defHour) },
-  { key: m.secKey, fallback: String(m.defSec) }
-]);
-
-/**
- * 「低客流模式」的可调项：**时间窗 2 个时刻**（`HH:MM`，北京时间）+ **人数阈值** + 退出余量，面板可改。
- * 时间窗命中 **或** 在线人数 < 阈值 → 切低客流设置（开区域黑名单、关等级/私密/无资料/VAC + 关高延迟踢）；
- * 条件都消失就恢复。开关是「功能开关」里的 `night_mode`。
+ * 「低客流模式」的可调项：**时间窗 2 个时刻**（`HH:MM`，北京时间）+ **人数阈值** + **退出余量**
+ * + **两套对局计分间隔（秒）**，面板一个板块里全可改。
+ *
+ * 时间窗命中 **或** 在线人数 < 阈值 → 切低客流：四项 Steam 风险检查全关、`region_vac` 保持开、
+ * 关 NW「High Ping Kick」、`scorePeriod` 设成「低客流时计分间隔」；条件都消失 → 恢复正常：
+ * 五项全开 + 高延迟踢开 + `scorePeriod` 设成「正常时计分间隔」。
+ * 开关是「功能开关」里的 `night_mode`。
  */
 export const NIGHT_META: { key: string; label: string; suffix: string; fallback: string; numeric?: boolean }[] = [
   { key: "night_mode_off_time", label: "时间窗开始", suffix: "（北京时间 HH:MM）", fallback: CONFIG.lowTrafficStartTime },
   { key: "night_mode_on_time", label: "时间窗结束", suffix: "（北京时间 HH:MM，可跨零点）", fallback: CONFIG.lowTrafficEndTime },
   { key: "night_mode_threshold", label: "少于", suffix: "人即切低客流（任何时候，含夜里）", fallback: String(CONFIG.lowTrafficPlayerThreshold), numeric: true },
-  { key: "night_mode_exit_margin", label: "退出余量", suffix: "人（回到 阈值+余量 才恢复，防抖）", fallback: String(CONFIG.lowTrafficExitMargin), numeric: true }
+  { key: "night_mode_exit_margin", label: "退出余量", suffix: "人（回到 阈值+余量 才恢复，防抖）", fallback: String(CONFIG.lowTrafficExitMargin), numeric: true },
+  { key: "low_traffic_tick_low", label: "低客流时计分间隔", suffix: "秒（18~30）", fallback: String(CONFIG.lowTrafficScorePeriodLow), numeric: true },
+  { key: "low_traffic_tick_normal", label: "正常时计分间隔", suffix: "秒（18~30）", fallback: String(CONFIG.lowTrafficScorePeriodNormal), numeric: true }
 ];
 
 export const SWITCH_FLAGS: { key: string; label: string; defaultOff?: boolean }[] = [
@@ -106,8 +98,7 @@ export const SWITCH_FLAGS: { key: string; label: string; defaultOff?: boolean }[
   { key: "reserved_grant", label: "暖服免排卡赠送（每天一次，给最早到的 20 人）" },
   { key: "reserved_draw", label: "暖服抽奖（每天一次，随机 1 人）" },
   { key: "reserved_auto", label: "预留位数量自动调整（把「空着的预留位」调到目标值：空太多就 −1、快用满就 +1，每轮只动 1 个）", defaultOff: true },
-  { key: "tick_auto", label: "对局计分间隔（Tick）自动切换（按「对局计分间隔」板块的时段表改 NW 的 scorePeriod）" },
-  { key: "night_mode", label: "低客流模式（时间窗 或 在线人数 < 阈值 → 放宽 Steam 限制 + 关 NW 高延迟踢）" },
+  { key: "night_mode", label: "低客流模式（时间窗 或 在线人数 < 阈值 → 放宽 Steam 限制 + 关 NW 高延迟踢 + 改计分间隔）" },
   { key: "warmup_tip", label: "暖服提示悄悄话" },
   { key: "qq_warm", label: "暖服挂机积分（Q群机器人：人数 ≤20 每分钟 +1 分，9:00–23:00 生效）", defaultOff: true },
   { key: "truck_notice", label: "卡车规则定时播报" },
@@ -177,7 +168,6 @@ async function api(path, opts){const r=await fetch("/dashboard/api"+path+qs, Obj
 const LIST_META = ${JSON.stringify(LIST_META)};
 const TEXT_META = ${JSON.stringify(TEXT_META)};
 const NUM_META = ${JSON.stringify(NUM_META)};
-const TICK_META = ${JSON.stringify(TICK_META)};
 const NIGHT_META = ${JSON.stringify(NIGHT_META)};
 const SWITCH_FLAGS = ${JSON.stringify(SWITCH_FLAGS)};
 function renderSwitches(sw){
@@ -272,25 +262,6 @@ function saveNums(){
     flash(bad.length?("部分保存失败："+JSON.stringify(bad[0])):"已保存预留位自动调整参数");
   });
 }
-// 对局计分间隔（Tick）时段表：每段「从 X 点起，Y 秒」，6 个数字一次全部保存
-function renderTick(nums){
-  document.getElementById("ticks").innerHTML = TICK_META.map(function(m){
-    var h=(nums&&nums[m.hourKey]!==undefined&&nums[m.hourKey]!==null)?nums[m.hourKey]:m.defHour;
-    var s=(nums&&nums[m.secKey]!==undefined&&nums[m.secKey]!==null)?nums[m.secKey]:m.defSec;
-    return '<label class="numitem">从 <input class="num" id="tk-'+m.hourKey+'" value="'+esc(h)+'" inputmode="numeric"> 点起，'+
-      '<input class="num" id="tk-'+m.secKey+'" value="'+esc(s)+'" inputmode="numeric"> 秒</label>';
-  }).join("") + '<button onclick="saveTick()">保存</button>';
-}
-function saveTick(){
-  var keys=[]; TICK_META.forEach(function(m){keys.push(m.hourKey);keys.push(m.secKey);});
-  Promise.all(keys.map(function(k){
-    var el=document.getElementById("tk-"+k);
-    return api("/texts/"+k, {method:"POST", body:JSON.stringify({value:(el?el.value:"").trim()})});
-  })).then(function(rs){
-    var bad=rs.filter(function(r){return !r||!r.ok;});
-    flash(bad.length?("部分保存失败："+JSON.stringify(bad[0])):"已保存对局计分间隔时段表");
-  });
-}
 // 夜间模式：关闭时刻 / 打开时刻（北京时间 HH:MM）+ 到点后的宽限分钟
 function renderNight(nums){
   document.getElementById("nights").innerHTML = NIGHT_META.map(function(m){
@@ -317,7 +288,7 @@ function toggleSwitch(el){
 }
 api("", {method:"GET"}).then(function(st){
   if(!st||!st.lists){document.getElementById("switches").textContent="加载失败（检查 token）";document.getElementById("lists").textContent="";document.getElementById("reserved").textContent="";document.getElementById("tx-${BANNED_WEAPONS_KEY}").textContent="";return;}
-  renderSwitches(st.switches); renderLists(st.lists); renderTexts(st.texts||{}, st.textNums||{}); renderNums(st.nums||{}); renderTick(st.nums||{}); renderNight(st.nums||{}); renderReserved(st.reservedValid||[]); renderBannedWeapons(st.lists["${BANNED_WEAPONS_KEY}"]||[]); renderAutoLast(st.reservedAutoLast); renderRalog(st.reservedAutoLog||[], st.reservedAutoLogPage, st.reservedAutoLogTotal, st.reservedAutoLogPerPage); renderStats((st.reservedAutoStats||{}).cells||[], (st.reservedAutoStats||{}).days);
+  renderSwitches(st.switches); renderLists(st.lists); renderTexts(st.texts||{}, st.textNums||{}); renderNums(st.nums||{}); renderNight(st.nums||{}); renderReserved(st.reservedValid||[]); renderBannedWeapons(st.lists["${BANNED_WEAPONS_KEY}"]||[]); renderAutoLast(st.reservedAutoLast); renderRalog(st.reservedAutoLog||[], st.reservedAutoLogPage, st.reservedAutoLogTotal, st.reservedAutoLogPerPage); renderStats((st.reservedAutoStats||{}).cells||[], (st.reservedAutoStats||{}).days);
 });
 // 快照里的 at 存的是 UTC ISO 串（\`...Z\`）；面板一律显示**北京时间（UTC+8）**。
 // 存储不动（UTC 是唯一无歧义的），只在渲染时换算。
@@ -495,13 +466,11 @@ function renderReserved(ids){
 <div id="ralog">加载中…</div>
 <div id="stats">加载中…</div>
 </section>
-<section><h2>对局计分间隔（Tick）自动切换</h2>
-<p class="hint">按北京时间自动改 NW 的 <code>scorePeriod</code>（两次计分之间隔多少秒，NW 允许 18~30）。每段从「起点小时」生效到下一段的起点小时（最后一段绕到次日 0 点）。开关在下面「功能开关」里。</p>
-<div class="nums" id="ticks">加载中…</div>
-</section>
 <section><h2>低客流模式（时间 + 人数）</h2>
 <p class="hint">条件（<b>任一命中</b>）：① 时间窗 <code>[开始, 结束)</code>（北京时间，可跨零点）；② <b>任何时候</b>在线人数 &lt; 阈值。<br>
-命中后切<b>低客流设置</b>：<b>开</b> Steam 风险「区域黑名单（真封禁）」，<b>关</b> 等级过低 / 账号私密 / 未创建资料页 / VAC+游戏封禁，并<b>关</b> NW「High Ping Kick」；条件都消失自动恢复<b>正常设置</b>（反过来）。<br>
+命中后切<b>低客流设置</b>：Steam 风险四项（<b>区域黑名单 / 等级过低 / 账号私密 / 未创建资料页</b>）<b>全关</b>，
+VAC+游戏封禁（600 天内）<b>保持开</b>，<b>关</b> NW「High Ping Kick」，并把对局计分间隔改成「低客流时计分间隔」。<br>
+条件都消失 → 恢复<b>正常设置</b>：五项 Steam 风险检查<b>全开</b>、高延迟踢开、计分间隔改成「正常时计分间隔」。<br>
 <b>状态对账</b>：每分钟算一次该是哪套，和上一套不一样才动手（漏跑/失败下一分钟自动补）。开关在下面「功能开关」里。</p>
 <div class="nums" id="nights">加载中…</div>
 </section>
@@ -549,7 +518,7 @@ export async function dashboardApi(env: Env, request: Request): Promise<Response
     }
     // 数字/时刻类（预留位自动调整 + 对局计分间隔 + 夜间模式时间）：同样读 settings，没有就回显默认值
     const nums: Record<string, string> = {};
-    for (const n of [...NUM_META, ...TICK_KEYS, ...NIGHT_META]) {
+    for (const n of [...NUM_META, ...NIGHT_META]) {
       const v = await db.getSetting(env.DB, n.key);
       nums[n.key] = v && v.trim() ? v : n.fallback;
     }
@@ -604,7 +573,6 @@ export async function dashboardApi(env: Env, request: Request): Promise<Response
         ...TEXT_META.map((t) => t.key),
         ...TEXT_META.filter((t) => t.num).map((t) => t.num!.key),
         ...NUM_META.map((n) => n.key),
-        ...TICK_KEYS.map((k) => k.key),
         ...NIGHT_META.map((n) => n.key)
       ];
       if (!known.includes(key)) return json({ error: "unknown text key" }, 400);

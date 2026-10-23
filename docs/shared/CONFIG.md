@@ -224,8 +224,8 @@
 | `lowTrafficEndTime` | `"09:00"` | 低客流**时间窗结束**（北京时间 `HH:MM`；实际取 `settings.night_mode_on_time`） | — |
 | `lowTrafficPlayerThreshold` | `65` | 低客流**人数阈值**：在线 < 该值即进入（实际取 `settings.night_mode_threshold`） | — |
 | `lowTrafficExitMargin` | `0` | 退出防抖余量：回到 `阈值 + 余量` 才退出（实际取 `settings.night_mode_exit_margin`） | — |
-| `tickAutoEnabled` | `true` | **对局计分间隔（Tick）自动切换**编译期总开关（运行时另有 flag `tick_auto`，**默认开**） | `tick_auto='0'` 关闭 |
-| `tickDefault` | `[{0,30},{10,24},{19,20}]` | 时段表**兜底值**（每小时段 = 起始小时 + 秒数）；实际取 D1 `settings.tick_h1/tick_s1…`，面板 6 个数字可改；秒数夹到 NW 允许的 18~30 | — |
+| `lowTrafficScorePeriodLow` / `lowTrafficScorePeriodNormal` | `30` / `24` | **对局计分间隔**（NW `scorePeriod`）：进低客流用前者、恢复正常用后者；面板「低客流模式」板块两个输入框可改（D1 `settings.low_traffic_tick_low` / `low_traffic_tick_normal`），写入前夹到 18~30 | — |
+| `scorePeriodMin` / `scorePeriodMax` | `18` / `30` | NW 允许的 `scorePeriod` 范围，面板输入会被夹到这个区间 | — |
 
 **低客流模式的两套开关矩阵（`src/cron/low-traffic.ts`）**：
 

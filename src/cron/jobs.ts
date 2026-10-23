@@ -21,7 +21,6 @@ import { regionCheck, steamWhitelistUnban } from "./region";
 import { bansharePoll } from "../shared/banshare";
 import { dailyReservedSlots, refreshReservedValid, snapshotReservedSlots } from "./reserved";
 import { autoReservedSlots } from "./reserved-auto";
-import { tickAuto } from "./tick";
 
 export async function runMinuteJob(env: Env, ctx?: ExecutionContext): Promise<void> {
   // 0a) 刷新「有效预留位」（cron 拉 NW → 写 flags.reserved_valid）；本轮判定豁免要用
@@ -91,10 +90,6 @@ export async function runMinuteJob(env: Env, ctx?: ExecutionContext): Promise<vo
   //       切低客流设置（开区域黑名单、关等级/私密/无资料/VAC + 关 NW 高延迟踢）；条件消失自动恢复。
   //       状态对账（每秒对一次 → 只有真的变了才动手），不依赖「到点那一刻」。不依赖 list？要人数 → 传 list.length。
   await lowTrafficMode(env, list ? list.length : null);
-
-  // 3.78) 对局计分间隔（Tick）按北京时间自动切换（NW `scorePeriod`）——不依赖 list，照常。
-  //       只有「当前时段该有的秒数」和上次设过的不一样时才碰 NW（正常一天三次左右）。
-  await tickAuto(env);
 
   // 3.77) 预留位数量自动调整（`maxReservedSlots`，把人数往期望值 Y 上带）——依赖 list 拿在线人数。
   //       运行时开关 `reserved_auto`（**默认关**）；每 X 分钟才真查一次 NW 设置，其余分钟零请求。

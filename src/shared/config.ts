@@ -242,20 +242,20 @@ export const CONFIG = {
   /** 低客流**时间窗结束**（北京时间 `HH:MM`，兜底值；实际取 `settings.night_mode_on_time`） */
   lowTrafficEndTime: "09:00",
 
-  // ---------- 对局计分间隔（Tick）自动切换 ----------
+  // ---------- 对局计分间隔（Tick）：跟着低客流状态走 ----------
 
-  /** 总开关（编译期）；运行时可用 D1 flag `tick_auto=0` 关闭（面板「功能开关」里有） */
-  tickAutoEnabled: true,
   /**
-   * 按**北京时间**自动切换 NW 的 `scorePeriod`（对局中两次计分之间隔多少秒；NW 允许 18~30）。
-   * 每段从 `hour` 点起生效，直到**下一段**的 `hour`（最后一段绕到次日 0 点）。
-   * 面板「对局计分间隔」板块可以改成别的小时/秒数（存 D1 settings），这里是兜底默认值。
+   * 对局计分间隔（NW `scorePeriod`，两次计分之间多少秒，NW 允许 18~30）。
+   *
+   * 2026-10-23 改造：**不再按时间段自动切**（原来的「对局计分间隔」板块已删），改成跟低客流模式绑定 ——
+   * 进低客流用 `lowTrafficScorePeriodLow`（默认 30 秒），恢复正常用 `lowTrafficScorePeriodNormal`（默认 24 秒）。
+   * 面板「低客流模式」板块里两个输入框可改（D1 `settings.low_traffic_tick_low` / `low_traffic_tick_normal`），这里是兜底值。
    */
-  tickDefault: [
-    { hour: 0, seconds: 30 },
-    { hour: 10, seconds: 24 },
-    { hour: 19, seconds: 20 }
-  ],
+  lowTrafficScorePeriodLow: 30,
+  lowTrafficScorePeriodNormal: 24,
+  /** NW 允许的 scorePeriod 范围（面板输入会被夹到这个区间） */
+  scorePeriodMin: 18,
+  scorePeriodMax: 30,
 
   // ---------- 禁止武器硬规则 ----------
 

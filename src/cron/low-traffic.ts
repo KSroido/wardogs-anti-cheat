@@ -23,7 +23,7 @@
 
 import { CONFIG } from "../shared/config";
 import * as db from "../shared/db";
-import { getHighPingKick, setHighPingKick } from "../shared/rcon";
+import { getGameSettings, getHighPingKick, setGameSettings, setHighPingKick } from "../shared/rcon";
 import type { Env } from "../shared/types";
 import { beijingDayMinutes } from "../shared/util";
 
@@ -49,6 +49,38 @@ export const NORMAL_FLAGS: { key: string; value: string }[] = [
 
 /** 当前生效的是哪套：`low` / `normal` / `unknown`（没有或上次失败过 → 强制对账一次） */
 const STATE_KEY = "low_traffic_state";
+/** scorePeriod 写失败时记在这里（待重试的秒数，空 = 没有待办）；每分钟开头重试一次 */
+const TICK_RETRY_KEY = "low_traffic_tick_retry";
+
+/** 读一个数字设置（留空/非法 → 兜底），再夹到 NW 允许的 18~30 */
+async function clampedSeconds(env: Env, key: string, fallback: number): Promise<number> {
+  const raw = ((await db.getSetting(env.DB, key)) ?? "").trim();
+  const n = raw === "" ? NaN : Number(raw);
+  const v = Number.isFinite(n) ? Math.floor(n) : fallback;
+  return Math.min(CONFIG.scorePeriodMax, Math.max(CONFIG.scorePeriodMin, v));
+}
+
+/**
+ * 把 NW 的 `scorePeriod` 设成 `want` 秒：**读全量 → 只改 scorePeriod → PUT 回去**
+ * （和预留位自动调整同款，只 PUT 一个字段会把 serverName 之类清掉）。
+ * 失败只记日志、返回 false —— 由调用方写成「待重试」，不把整轮判定打成失败。
+ */
+async function applyScorePeriod(env: Env, want: number): Promise<boolean> {
+  const cur = await getGameSettings(env);
+  if (!cur.ok || !cur.data || typeof cur.data !== "object") {
+    await db.logError(env.DB, "low-traffic", `get settings failed: ${cur.status}（scorePeriod=${want}）`);
+    return false;
+  }
+  const st = cur.data as Record<string, unknown>;
+  if (Number(st.scorePeriod) === want) return true;
+  const put = await setGameSettings(env, { ...st, scorePeriod: want });
+  if (!put.ok) {
+    await db.logError(env.DB, "low-traffic", `set scorePeriod=${want} failed: ${put.status}`);
+    return false;
+  }
+  console.log(`[low-traffic] scorePeriod → ${want}s`);
+  return true;
+}
 /** 运行时开关（D1 flag）：默认开，`'0'` 才关 */
 const SWITCH_KEY = "night_mode";
 
@@ -96,6 +128,13 @@ export async function lowTrafficMode(env: Env, online: number | null): Promise<v
   if (!CONFIG.lowTrafficEnabled) return; // 编译期总开关
   if ((await db.getFlag(env.DB, SWITCH_KEY)) === "0") return; // 运行时开关（面板，默认开）
 
+  // 上次 scorePeriod 没写成功（NW 抖动 / 服务器重启中）→ 每分钟重试一次，成功就清掉
+  const retryRaw = ((await db.getFlag(env.DB, TICK_RETRY_KEY)) || "").trim();
+  const retryWant = Number(retryRaw || "0");
+  if (retryRaw && Number.isFinite(retryWant) && retryWant > 0) {
+    if (await applyScorePeriod(env, retryWant)) await db.setFlag(env.DB, TICK_RETRY_KEY, "");
+  }
+
   const startTime = await timeSetting(env, "night_mode_off_time", CONFIG.lowTrafficStartTime);
   const endTime = await timeSetting(env, "night_mode_on_time", CONFIG.lowTrafficEndTime);
   const threshold = await numSetting(env, "night_mode_threshold", CONFIG.lowTrafficPlayerThreshold, 0, 1000);
@@ -140,6 +179,15 @@ export async function lowTrafficMode(env: Env, online: number | null): Promise<v
     const put = await setHighPingKick(env, payload);
     if (!put.ok) failed.push(`high-ping-kick PUT 失败：HTTP ${put.status}`);
   }
+
+  // 3) 对局计分间隔：低客流 30s / 正常 24s（面板「低客流模式」板块可改，夹到 18~30）。
+  //    写失败**不算整轮失败**（不把 state 打回 unknown，否则每分钟重写一遍 5 个 flag），
+  //    只记待重试，下一分钟开头再试。
+  const wantSec = wantLow
+    ? await clampedSeconds(env, "low_traffic_tick_low", CONFIG.lowTrafficScorePeriodLow)
+    : await clampedSeconds(env, "low_traffic_tick_normal", CONFIG.lowTrafficScorePeriodNormal);
+  if (await applyScorePeriod(env, wantSec)) await db.setFlag(env.DB, TICK_RETRY_KEY, "");
+  else await db.setFlag(env.DB, TICK_RETRY_KEY, String(wantSec));
 
   const why = byTime
     ? wantLow
