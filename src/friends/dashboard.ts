@@ -52,6 +52,12 @@ export const TEXT_META: {
       hint: "**留空 = 关闭该功能**（不再定时播报）；不填就是 12 分钟",
       fallback: String(CONFIG.truckNoticeIntervalMinutes)
     }
+  },
+  {
+    key: "warmupTip",
+    label: "暖服提示悄悄话",
+    hint: "玩家进服（picked）时**每人每天一次**悄悄话；仅在线 ≤ 暖服人数上限时发。**留空 = 用 config.ts 里的默认文案**。开关在下面「功能开关」里（`warmup_tip`）",
+    fallback: CONFIG.warmupTipMessage
   }
 ];
 

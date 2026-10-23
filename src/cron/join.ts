@@ -193,7 +193,9 @@ async function consumeType(
  */
 export async function joinPoll(env: Env, ctx?: ExecutionContext, onlineCount = 0): Promise<void> {
   const rulesOn = CONFIG.joinMessageEnabled && joinMessages().length > 0;
-  const tipText = CONFIG.warmupTipMessage.trim();
+  // 文案**优先 D1 `settings.warmupTip`**（面板「暖服提示悄悄话」可改），留空回退 config.ts 的默认值
+  const tipConfigured = (await db.getSetting(env.DB, "warmupTip")) ?? "";
+  const tipText = (tipConfigured.trim() || CONFIG.warmupTipMessage).trim();
   // 暖服提示：开关开、文案非空、当前有人且处于暖服期（人数 <= 上限）
   const tipOn =
     CONFIG.warmupTipEnabled &&
