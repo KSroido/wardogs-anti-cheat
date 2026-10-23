@@ -21,34 +21,6 @@ import type { Env } from "../shared/types";
 import { claimWelcome, vipWelcomeText, welcomeText } from "../shared/welcome";
 
 const SENT_KEY = "join_last_sent";
-/** 暖服提示「每人每天一次」的已发名单：{ "2026-10-05": ["765...", ...] } */
-const TIP_SENT_KEY = "warmup_tip_sent";
-
-/** 东八区当天日期（暖服提示去重用） */
-function todayCst(now: number): string {
-  return new Date(now + 8 * 3600_000).toISOString().slice(0, 10);
-}
-
-async function loadTipSent(env: Env, today: string): Promise<Set<string>> {
-  try {
-    const raw = await db.getFlag(env.DB, TIP_SENT_KEY);
-    const v = raw ? JSON.parse(raw) : null;
-    const list = v && typeof v === "object" ? (v as Record<string, unknown>)[today] : null;
-    return new Set(Array.isArray(list) ? list.map((x) => str(x)).filter(Boolean) : []);
-  } catch {
-    return new Set<string>();
-  }
-}
-
-async function saveTipSent(env: Env, today: string, sent: Set<string>): Promise<void> {
-  // 只留今天这份（昨天的没必要留）
-  await db.setFlag(env.DB, TIP_SENT_KEY, JSON.stringify({ [today]: [...sent] }));
-}
-
-function str(v: unknown): string {
-  if (typeof v === "string") return v;
-  return v == null ? "" : String(v);
-}
 
 function parseSent(raw: string | null): Record<string, number> {
   if (!raw) return {};
@@ -108,8 +80,8 @@ async function consumeType(
   opts: {
     sent: Record<string, number>;
     tipOn: boolean;
-    tipSent: Set<string>;
-    tipDirty: { v: boolean };
+    /** 暖服提示文案（已解析：settings.warmupTip 优先，回退 config） */
+    tipText: string;
     now: number;
     cap: number;
   }
@@ -148,13 +120,10 @@ async function consumeType(
     const steamId = row.steam_id;
     const name = row.player_name || steamId;
 
-    // 暖服提示：每人每天一次，与规则私聊的豁免/冷却互不影响（VIP 也照发——挂机买页防踢提示对谁都重要）
-    if (opts.tipOn && !opts.tipSent.has(steamId)) {
-      const t0 = await whisper(env, steamId, CONFIG.warmupTipMessage.trim());
-      if (t0.ok) {
-        opts.tipSent.add(steamId);
-        opts.tipDirty.v = true;
-      }
+    // 暖服提示：**每次 picked/进服都发**（2026-10-23 改：不再每人每天一次），
+    // 与规则私聊的豁免/冷却互不影响（VIP 也照发——挂机买页防踢提示对谁都重要）
+    if (opts.tipOn) {
+      await whisper(env, steamId, opts.tipText);
     }
 
     // ⚠️ 发之前先查豁免：服主 / 赞助商 / 有效预留位 **不发进服须知**，但欢迎广播照发：
@@ -189,7 +158,8 @@ async function consumeType(
  * （player_left 的游标与播报归 leavePoll。）
  *
  * `onlineCount`：当前在线人数（由 jobs 传入），用于判断是不是暖服期（人数 <= warmupTipMaxPlayers），
- * 暖服期玩家进服时额外给一条**每人每天一次**的暖服提示悄悄话。
+ * 暖服期玩家进服时额外给一条**暖服提示悄悄话**：只要处理那一刻在线人数 ≤ `warmupTipMaxPlayers`（25）
+ * 就发，**每次进服都发**（2026-10-23 起不再每人每天一次）。
  */
 export async function joinPoll(env: Env, ctx?: ExecutionContext, onlineCount = 0): Promise<void> {
   const rulesOn = CONFIG.joinMessageEnabled && joinMessages().length > 0;
@@ -208,24 +178,16 @@ export async function joinPoll(env: Env, ctx?: ExecutionContext, onlineCount = 0
   const now = Date.now();
   const sent = parseSent(await db.getFlag(env.DB, SENT_KEY));
 
-  const tipToday = todayCst(now);
-  const tipSent = tipOn ? await loadTipSent(env, tipToday) : new Set<string>();
-  const tipDirty = { v: false };
-
   const opts = {
     sent,
     tipOn,
-    tipSent,
-    tipDirty,
+    tipText,
     now,
     cap: CONFIG.joinMessageMaxPerRun
   };
 
   // player_joined：私聊 + 欢迎。player_left 的游标归 leavePoll 推进（admin_leave 关着时它也只推游标、不播报）
   await consumeType(env, ctx, "player_joined", opts);
-
-  // 暖服提示已发名单落盘（只在本轮真发出去时写）
-  if (tipDirty.v) await saveTipSent(env, tipToday, tipSent);
 
   // 清理冷却表：只保留还在冷却窗口内的记录（至少留 1 小时）
   if (Object.keys(sent).length) {

@@ -56,7 +56,7 @@ export const TEXT_META: {
   {
     key: "warmupTip",
     label: "暖服提示悄悄话",
-    hint: "玩家进服（picked）时**每人每天一次**悄悄话；仅在线 ≤ 暖服人数上限时发。**留空 = 用 config.ts 里的默认文案**。开关在下面「功能开关」里（`warmup_tip`）",
+    hint: "**每次进服（picked）都会发**，只要那一刻在线 ≤ 25 人（不再每人每天一次）。**留空 = 用 config.ts 里的默认文案**。开关在下面「功能开关」里（`warmup_tip`）",
     fallback: CONFIG.warmupTipMessage
   }
 ];

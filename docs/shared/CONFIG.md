@@ -102,10 +102,11 @@
 | 配置项 | 当前值 | 含义 | 运行时开关 |
 | --- | --- | --- | --- |
 | `warmupTipEnabled` | `true` | 暖服提示开关 | `warmup_tip='0'` |
-| `warmupTipMaxPlayers` | `20` | 处理那一刻在线人数 **≤** 该值（且 > 0）才算暖服期 | — |
-| `warmupTipMessage` | `暖服挂机时如果在商人购买页面就不会被踢出哦～　暖服会自动赠送免排卡哦～` | 悄悄话文案，**每人每天一次**（`flags.warmup_tip_sent` 记当天已发名单，跨天自动重置）。**面板「暖服提示悄悄话」可改**（D1 `settings.warmupTip`，留空回退这里的默认值） | — |
+| `warmupTipMaxPlayers` | `25` | 处理那一刻在线人数 **≤** 该值（且 > 0）才发暖服提示（2026-10-23：20 → 25） | — |
+| `warmupTipMessage` | `暖服挂机时如果在商人购买页面就不会被踢出哦～　暖服会自动赠送免排卡哦～` | 悄悄话文案，**每次进服（picked）都发**（2026-10-23 起不再「每人每天一次」，去重名单 `flags.warmup_tip_sent` 已废弃）。**面板「暖服提示悄悄话」可改**（D1 `settings.warmupTip`，留空回退这里的默认值） | — |
 
-> VIP（`vipList`）不发；`staff` 事件不发；**不占用** `joinMessageCooldownMinutes` / `joinMessageMaxPerRun`，两者互不影响。
+> 进服须知（7 条私聊）：VIP（`vipList`）不发；`staff` 事件不发；**不占用** `joinMessageCooldownMinutes` / `joinMessageMaxPerRun`，两者互不影响。
+> 暖服提示（悄悄话）：**VIP 也照发**（挂机买页防踢提示对谁都重要），且**每次进服都发一次**、不受上面冷却/条数限制。
 
 ## 6. 定时全服播报（卡车规则 + 饭点，`notice.ts`）
 

@@ -74,7 +74,7 @@ npx wrangler d1 execute wardogs-anticheat --remote --command="SELECT key, value,
 | `match_epoch` | hook | 对局纪元（每局 +1，match_state 驱动）。换边「每局额度」、赚钱曲线分段、赚钱统计自检都用它分桶 | ❌ |
 | `leave_last_sent` | cron | 每个 steamId 上次「下线播报」时间（毫秒），供冷却窗口用 | ❌ |
 | `join_last_sent` | cron | 每个 steamId 上次发私聊/欢迎的时间（毫秒），供两个去重窗口用 | ❌ |
-| `warmup_tip_sent` | cron | 暖服提示当天已发名单 `{"YYYY-MM-DD":[steamId...]}`，跨天自动只留当天 | ❌ |
+| `warmup_tip_sent` | cron | **已废弃（2026-10-23 起暖服提示改成每次进服都发，不再去重）**，残留值可忽略 | ❌ |
 | `welcome_sent` | 两边 | 赞助商欢迎最近播报时间 `{steamId:毫秒}`，换局/进服两个入口共用它去重 | 可（清掉某个 id=立刻再播一次） |
 | `balance_plan` | cron | 自动平衡状态机（名单 + 阶段）。建计划/消费计划都是原子抢锁 | ❌ 会中断正在进行的平衡 |
 | `balance_last_done` | cron | 上次平衡完成时间（冷却用） | 可（临时解除冷却） |
