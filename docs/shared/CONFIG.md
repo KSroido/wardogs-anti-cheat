@@ -219,12 +219,26 @@
 | `reservedAutoStep` | `1` | **每轮最多步进多少个**（**兜底值**；实际取 `settings.reserved_auto_step`）。`1` = 老行为（每次 ±1） | — |
 | `reservedAutoTargetPlayers` | `90` | 期望调整到 Y 人（**兜底值**；实际取 D1 `settings.reserved_auto_target`，面板可改） | — |
 | `reservedAutoServerCapFallback` | `100` | 读不到 NW `maxPlayers` 时的服务器上限兜底 | — |
-| `nightModeEnabled` | `true` | **夜间模式**编译期总开关：北京到点自动切夜间/白天两套开关 | — |
-| `nightModeOffTime` | `"00:30"` | **夜间模式打开时刻**（**北京时间** `HH:MM`）= 进夜间设置：开 `region_country`，关 `region_level/privacy/noprofile/vac` + NW「High Ping Kick」两项 | — |
-| `nightModeOnTime` | `"10:00"` | **夜间模式关闭时刻**（**北京时间** `HH:MM`）= 恢复白天设置（上面这些反过来） | — |
-| `nightModeGraceMinutes` | `2` | 到点后的宽限分钟数（容忍 cron 抖动）。**不是追溯**：过了就当这天没发生 | — |
+| `lowTrafficEnabled` | `true` | **低客流模式**编译期总开关（运行时 flag `night_mode`，默认开）：时间窗**或**人数命中即切低客流设置 | `night_mode='0'` 关闭 |
+| `lowTrafficStartTime` | `"23:00"` | 低客流**时间窗开始**（北京时间 `HH:MM`，可跨零点；实际取 D1 `settings.night_mode_off_time`） | — |
+| `lowTrafficEndTime` | `"09:00"` | 低客流**时间窗结束**（北京时间 `HH:MM`；实际取 `settings.night_mode_on_time`） | — |
+| `lowTrafficPlayerThreshold` | `65` | 低客流**人数阈值**：在线 < 该值即进入（实际取 `settings.night_mode_threshold`） | — |
+| `lowTrafficExitMargin` | `0` | 退出防抖余量：回到 `阈值 + 余量` 才退出（实际取 `settings.night_mode_exit_margin`） | — |
 | `tickAutoEnabled` | `true` | **对局计分间隔（Tick）自动切换**编译期总开关（运行时另有 flag `tick_auto`，**默认开**） | `tick_auto='0'` 关闭 |
 | `tickDefault` | `[{0,30},{10,24},{19,20}]` | 时段表**兜底值**（每小时段 = 起始小时 + 秒数）；实际取 D1 `settings.tick_h1/tick_s1…`，面板 6 个数字可改；秒数夹到 NW 允许的 18~30 | — |
+
+**低客流模式的两套开关矩阵（`src/cron/low-traffic.ts`）**：
+
+| 检查项 | flag | 低客流 | 正常 |
+| --- | --- | --- | --- |
+| Steam 风险：区域黑名单（真封禁） | `region_country` | **关** | 开 |
+| Steam 风险：等级过低（真封禁） | `region_level` | **关** | 开 |
+| Steam 风险：账号私密（真封禁） | `region_privacy` | **关** | 开 |
+| Steam 风险：未创建资料页（真封禁） | `region_noprofile` | **关** | 开 |
+| Steam 风险：VAC+游戏封禁（600 天内 → 封禁） | `region_vac` | **开** | 开 |
+| NW「High Ping Kick」两项 | 面板设置 | 关 | 开 |
+
+> 2026-10-23 调整：低客流不再开区域黑名单 —— 四项 Steam 限制全关，**只保留 VAC 这道最硬的闸**。
 
 > **每天只发一次**（北京时间，`flags.reserved_grant_day` 记当天）：当天发过之后，即使再次跨越阈值也不再发。
 > 发卡对象是「当前在线且今天没拿过的人」里**前 `reservedGrantPlayerLimit`（20）人**。

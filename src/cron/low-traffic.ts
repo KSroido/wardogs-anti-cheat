@@ -6,9 +6,10 @@
 //      回到 `阈值 + night_mode_exit_margin`（默认余量 0，即回到 65 就退出）以上才退出。余量是防抖用的。
 //
 // 两套固定值（D1 flags；`"1"` 开 / `"0"` 关）：
-//   低客流（LOW_FLAGS）：`region_country` 开（区域黑名单，真封禁）；`region_level` / `region_privacy` /
-//     `region_noprofile` / `region_vac` 关；NW「High Ping Kick」两个开关关
-//   正常  （NORMAL_FLAGS）：上面这些反过来
+//   低客流（LOW_FLAGS）：`region_country` / `region_level` / `region_privacy` / `region_noprofile` **全关**；
+//     `region_vac` **开**（VAC + 游戏封禁 600 天内仍真封禁）；NW「High Ping Kick」两个开关关
+//   正常  （NORMAL_FLAGS）：五项 **全开**；NW「High Ping Kick」两个开关开
+//   ⚠️ 2026-10-23 按运营要求调整：低客流不再开区域黑名单，改成一律放行、只保留 VAC 这道最硬的闸。
 //
 // 语义：**状态对账**，不是「到点那一刻一次性执行」。每分钟算一次「现在该是哪套」，
 // 和 flag `low_traffic_state` 记的上一套不一致才动手 —— cron 漏跑/执行失败下一分钟自动补上。
@@ -28,18 +29,18 @@ import { beijingDayMinutes } from "../shared/util";
 
 /**
  * **低客流设置**：人少 / 夜里冷清时放宽检测（减少 Steam 限制 + 关高延迟踢）。
- * 区域黑名单仍开（没人盯着时硬拦黑名单国家），其余概率性/易误伤的四项关掉。
+ * 四项 Steam 限制全关（区域黑名单 / 等级 / 私密 / 无资料页），**只保留 VAC+游戏封禁**（600 天内真封禁）。
  */
-const LOW_FLAGS: { key: string; value: string }[] = [
-  { key: "region_country", value: "1" },
+export const LOW_FLAGS: { key: string; value: string }[] = [
+  { key: "region_country", value: "0" },
   { key: "region_level", value: "0" },
   { key: "region_privacy", value: "0" },
   { key: "region_noprofile", value: "0" },
-  { key: "region_vac", value: "0" }
+  { key: "region_vac", value: "1" }
 ];
-/** **正常设置**：上面那套的反面（区域黑名单关、其余四项 + VAC 开、高延迟踢开） */
-const NORMAL_FLAGS: { key: string; value: string }[] = [
-  { key: "region_country", value: "0" },
+/** **正常设置**：五项 Steam 风险检查全开（含 VAC）+ 高延迟踢开 */
+export const NORMAL_FLAGS: { key: string; value: string }[] = [
+  { key: "region_country", value: "1" },
   { key: "region_level", value: "1" },
   { key: "region_privacy", value: "1" },
   { key: "region_noprofile", value: "1" },

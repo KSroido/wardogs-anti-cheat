@@ -471,23 +471,24 @@ else {
 - ⚠️ 踩过的坑（2026-10-19）：读设置里存的数字时，**空串不能当 0** —— 否则会被夹到下限（18），
   把 `scorePeriod` 设成 18。判断要写成 `raw === "" ? NaN : Number(raw)`。
 
-## 夜间模式（`night-mode.ts`）
+## 低客流模式（`low-traffic.ts`，原「夜间模式」）
 
-到「**夜间模式打开时刻**」（默认北京 23:00，面板可改）切到**夜间设置**，到「**夜间模式关闭时刻**」（默认 09:00）切回**白天设置**：
+**触发条件是「或」**：① 时间窗 `[开始, 结束)`（默认北京 23:00 → 09:00，可跨零点，面板可改）；
+② **任何时候**在线人数 < `night_mode_threshold`（默认 65）→ 立即进入；回到 `阈值 + night_mode_exit_margin` 以上才退出。
 
-| 开关 | 夜间 | 白天 | 方式 |
+| 开关 | 低客流 | 正常 | 方式 |
 | --- | --- | --- | --- |
-| `region_country`（区域黑名单，真封禁） | **开** `'1'` | 关 `'0'` | D1 flags |
+| `region_country`（区域黑名单，真封禁） | **关** `'0'` | 开 `'1'` | D1 flags |
 | `region_level` / `region_privacy` / `region_noprofile` | 关 `'0'` | 开 `'1'` | D1 flags |
-| `region_vac`（VAC+游戏封禁，600 天内 → 封禁） | 关 `'0'` | 开 `'1'` | D1 flags |
+| `region_vac`（VAC+游戏封禁，600 天内 → 封禁） | **开** `'1'` | 开 `'1'` | D1 flags |
 | NW「Automation → High Ping Kick」`workspaceEnabled` + `enabled` | **关** | **开** | `PUT /api/WardogsServer/{id}/high-ping-kick`（读全量 → 改两个布尔 → 写回） |
 
-- 两套值是**写死的固定表**（`NIGHT_FLAGS` / `DAY_FLAGS`），不再是「把四项一起关掉再一起打开」；
-- **只在到点那一刻（+宽限 `nightModeGraceMinutes`，默认 2 分钟）执行，不追溯**：错过就跳过这一天；
-- 每个方向每天最多一次：flag `night_mode_off` / `night_mode_on` 存 `YYYY-MM-DD HH:MM`（北京），
-  `claimOrInit` 原子抢锁；失败条件回滚 → 宽限窗口内下一分钟重试；
-- 时间点/宽限在 `config.ts`（`nightModeOffTime`=夜间模式打开时刻 / `nightModeOnTime`=关闭时刻 / `nightModeGraceMinutes`），
-  D1 `settings.night_mode_off_time` / `night_mode_on_time` / `night_mode_grace` 可覆盖。
+- 两套值是**写死的固定表**（`LOW_FLAGS` / `NORMAL_FLAGS`）；2026-10-23 起低客流**四项 Steam 限制全关、只留 VAC**；
+- **状态对账**，不是「到点那一刻执行一次」：每分钟算一遍「现在该是哪套」，和 flag `low_traffic_state` 不一致才动手
+  → cron 漏跑 / PUT 失败（置 `unknown`）下一分钟自动补上；
+- 抢锁用 `claimOrInit`（cron 会重叠），只有抢到的轮次真的写 flag / PUT NW；
+- 时间窗 / 阈值 / 余量：`config.ts` 的 `lowTrafficStartTime` / `lowTrafficEndTime` / `lowTrafficPlayerThreshold` / `lowTrafficExitMargin`，
+  D1 `settings.night_mode_off_time` / `night_mode_on_time` / `night_mode_threshold` / `night_mode_exit_margin` 可覆盖；运行时开关 flag `night_mode`（默认开）。
 
 ## 错误日志
 
