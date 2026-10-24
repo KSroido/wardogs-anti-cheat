@@ -102,7 +102,7 @@
 | 配置项 | 当前值 | 含义 | 运行时开关 |
 | --- | --- | --- | --- |
 | `warmupTipEnabled` | `true` | 暖服提示开关 | `warmup_tip='0'` |
-| `warmupTipMaxPlayers` | `25` | 处理那一刻在线人数 **≤** 该值（且 > 0）才发暖服提示（2026-10-23：20 → 25） | — |
+| `warmupTipMaxPlayers` | `65` | 处理那一刻在线人数 **<** 该值（且 > 0）才发暖服提示（2026-10-23：20→25；2026-10-24：25→65 并把 `≤` 改成严格 `<`） | — |
 | `warmupTipMessage` | `暖服挂机时如果在商人购买页面就不会被踢出哦～　暖服会自动赠送免排卡哦～` | 悄悄话文案，**每次进服（picked）都发**（2026-10-23 起不再「每人每天一次」，去重名单 `flags.warmup_tip_sent` 已废弃）。**面板「暖服提示悄悄话」可改**（D1 `settings.warmupTip`，留空回退这里的默认值） | — |
 
 > 进服须知（7 条私聊）：VIP（`vipList`）不发；`staff` 事件不发；**不占用** `joinMessageCooldownMinutes` / `joinMessageMaxPerRun`，两者互不影响。

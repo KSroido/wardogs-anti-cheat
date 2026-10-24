@@ -26,7 +26,7 @@
 | --- | --- | --- | --- | --- |
 | 1 | 查服务器状态 → 写 `server_full`（人数 ≥ 90） | `rcon.getStatus` | — | 写 `flags.server_full` |
 | 2 | 拉在线玩家列表 | `rcon.getPlayers` | — | — |
-| 3 | **进服处理（Season 2：feed 事件）**：消费 `feed_events` 的 `player_joined` → 私聊须知（7 条，间隔 15s，**服主/赞助商/有效预留位豁免**）、赞助商全服欢迎、**暖服提示悄悄话（每次进服都发，只要处理那一刻在线 ≤25 人；VIP 也发）** | `join.ts` | — | `flags.feed_cursor_player_joined`（逐条抢锁）/ `join_last_sent` / `welcome_sent` |
+| 3 | **进服处理（Season 2：feed 事件）**：消费 `feed_events` 的 `player_joined` → 私聊须知（7 条，间隔 15s，**服主/赞助商/有效预留位豁免**）、赞助商全服欢迎、**暖服提示悄悄话（每次进服都发，只要处理那一刻在线 <65 人；VIP 也发）** | `join.ts` | — | `flags.feed_cursor_player_joined`（逐条抢锁）/ `join_last_sent` / `welcome_sent` |
 | 3.05 | **下线事件游标**：`player_left` 事件推进游标（防堆积）；`adminLeaveWatch` 名单里的人下线 → 全服播报（**当前默认关闭** `adminLeaveEnabled:false`） | `leave.ts` | — | `flags.feed_cursor_player_left`（逐条抢锁）/ `leave_last_sent` |
 | 3.5 | **自动平衡**：`[clan tag]` 归队 + 超编再平衡（「新进服」判定也读 feed 事件） | `balance.ts` | ✅ | `flags.balance_plan` / `balance_last_done` |
 | 3.55 | **Steam 账户风险**（5 个独立开关）：区域 / 等级 / 账号私密 / 未创建资料页 → **真封禁**；VAC 墙（Steam 封禁记录，最近一次在 600 天内）→ **真封禁** | `region.ts` | — | `players.region_allow` / `actions`（`regionban` / `vacban`）/ `flags.region_ban_count` |

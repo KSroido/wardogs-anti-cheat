@@ -157,8 +157,8 @@ async function consumeType(
  * 每分钟：把**新的** player_joined 事件变成逐人私聊。feed 断供时表里没有新行，自然什么都不做。
  * （player_left 的游标与播报归 leavePoll。）
  *
- * `onlineCount`：当前在线人数（由 jobs 传入），用于判断是不是暖服期（人数 <= warmupTipMaxPlayers），
- * 暖服期玩家进服时额外给一条**暖服提示悄悄话**：只要处理那一刻在线人数 ≤ `warmupTipMaxPlayers`（25）
+ * `onlineCount`：当前在线人数（由 jobs 传入），用于判断是不是暖服期（人数 < warmupTipMaxPlayers），
+ * 暖服期玩家进服时额外给一条**暖服提示悄悄话**：只要处理那一刻在线人数 < `warmupTipMaxPlayers`（65）
  * 就发，**每次进服都发**（2026-10-23 起不再每人每天一次）。
  */
 export async function joinPoll(env: Env, ctx?: ExecutionContext, onlineCount = 0): Promise<void> {
@@ -171,7 +171,7 @@ export async function joinPoll(env: Env, ctx?: ExecutionContext, onlineCount = 0
     CONFIG.warmupTipEnabled &&
     tipText.length > 0 &&
     onlineCount > 0 &&
-    onlineCount <= CONFIG.warmupTipMaxPlayers &&
+    onlineCount < CONFIG.warmupTipMaxPlayers &&
     (await db.getFlag(env.DB, "warmup_tip")) !== "0";
   if (!rulesOn && !tipOn) return;
 
