@@ -386,7 +386,8 @@ function statsColor(v,min,max){
 }
 function drawStats(){
   var cv=document.getElementById("stat-canvas"); var lg=document.getElementById("stat-legend"); if(!cv) return;
-  var rows=[1,2,3,4,5], padL=46, padT=16, padR=10, padB=22, H=220;
+  // ⚠️ 顺序固定：周一到周日（D1 里 strftime('%w') 是 0=周日…6=周六，这里按中文习惯排）
+  var rows=[1,2,3,4,5,6,0], padL=46, padT=16, padR=10, padB=22, H=220;
   var map={}, max=-1e9, min=1e9, n=0;
   statsCells.forEach(function(c){
     if(!c.samples) return;
@@ -422,10 +423,10 @@ function statsHover(ev){
   var cv=document.getElementById("stat-canvas"); if(!cv) return;
   var tip=document.getElementById("stat-tip"); if(!tip) return;
   var rect=cv.getBoundingClientRect(), padL=46, padT=16, padR=10, padB=22, H=220;
-  var gw=(rect.width-padL-padR)/24, gh=(H-padT-padB)/5;
+  var gw=(rect.width-padL-padR)/24, gh=(H-padT-padB)/7;
   var h=Math.floor((ev.clientX-rect.left-padL)/gw), ri=Math.floor((ev.clientY-rect.top-padT)/gh);
-  if(h<0||h>23||ri<0||ri>4){ tip.textContent="鼠标移到格子上看详情"; return; }
-  var w=[1,2,3,4,5][ri], c=null;
+  if(h<0||h>23||ri<0||ri>6){ tip.textContent="鼠标移到格子上看详情"; return; }
+  var w=[1,2,3,4,5,6,0][ri], c=null;
   statsCells.forEach(function(k){ if(k.weekday===w&&k.hour===h&&k.samples) c=k; });
   tip.textContent = c
     ? (WD_NAMES[w]+" "+h+" 点：平均预留位 "+Number(c.avgR).toFixed(1)+"　平均人数 "+Number(c.avgA).toFixed(0)+"　峰值 "+c.maxA+"　"+c.samples+" 个样本")
