@@ -210,10 +210,11 @@ export const CONFIG = {
   // ---------- 活动播报（默认关）----------
 
   /**
-   * 活动播报编译期总开关（**默认 false**）。运行时另有 D1 flag `event_notice`，
-   * 且**只有显式写 `'1'` 才会开**（和预留位自动调整同款「默认关」语义），面板「功能开关」里可开。
+   * 活动播报**编译期总开关**（保持 `true`，功能是否真的播由运行时 flag `event_notice` 决定；
+   * 该 flag 是「**默认关**」语义 —— 只有显式写 `'1'` 才开，面板「功能开关」里可开）。
+   * 设成 `false` 会让面板开关失效（彻底禁用），一般别动。
    */
-  eventNoticeEnabled: false,
+  eventNoticeEnabled: true,
   /** 活动播报文案（面板「活动播报文案」可改，存 D1 `settings.eventNotice`；留空回退这里） */
   eventNoticeMessage:
     "本周六周日有赚钱比赛~ 第一名: BIUBIU加速器月卡*1 可换免排队30日 前10名都有奖励 规则和排行榜公示详情加群597583175",
