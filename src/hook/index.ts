@@ -13,13 +13,19 @@ import * as db from "../shared/db";
 import { getBanSync, getBreakerState, getStatus, listBans } from "../shared/rcon";
 import { ingest } from "./service";
 import type { Env } from "../shared/types";
-import { authorized, forwardAuthorized, json } from "../shared/util";
+import { authorized, forwardAuthorized, json, guardStopped } from "../shared/util";
 
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     try {
       const url = new URL(request.url);
       const path = url.pathname.replace(/\/+$/, "") || "/";
+
+      // 用量守卫刹车：超额后不再收转发、不再响应查询（GET / 健康检查保留）
+      const stopped = await guardStopped(env);
+      if (stopped && !(request.method === "GET" && path === "/")) {
+        return json({ error: "service_halted", detail: stopped }, 503);
+      }
 
       // 接收 Nightwatch 转发（POST）：任意路径都收，兼容转发可能带的子路径
       if (request.method === "POST") {

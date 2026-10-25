@@ -3,6 +3,9 @@
   "name": "wardogs-anticheat",
   "main": "src/hook/index.ts",
   "compatibility_date": "2026-01-01",
+  "kv_namespaces": [
+    { "binding": "GUARD", "id": "ae627c467a694af0a0bef3b97b96d58c" }  // secretscan-ignore: KV namespace id 是公开标识，不是密钥
+  ],
   "d1_databases": [
     {
       "binding": "DB",

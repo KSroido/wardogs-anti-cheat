@@ -29,6 +29,8 @@ export interface Env {
    * 换边守卫自己的 cron 在 CF 上不触发（新 Worker 的已知问题），改由主 cron 每分钟主动调用它。
    */
   SWITCH?: Fetcher;
+  /** 用量守卫 KV：halt:workers / halt:d1 存在时停止收转发 / 停止 cron（不再产生新用量） */
+  GUARD?: KVNamespace;
 }
 
 // Nightwatch 转发来的击杀事件（内部归一化后的形状，字段来源见 docs/shared/DATA_FORMAT.md）

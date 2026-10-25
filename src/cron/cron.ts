@@ -16,6 +16,7 @@
 // 没配时下面会 fail-safe 直接跳过（宁可不干活，也不要每分钟刷一堆失败请求）。
 
 import * as db from "../shared/db";
+import { guardStopped } from "../shared/util";
 import { runMinuteJob } from "./jobs";
 import type { Env } from "../shared/types";
 
@@ -28,6 +29,13 @@ export default {
           "请给 Worker wardogs-anticheat-cron 执行：" +
           " wrangler secret put NIGHTWATCH_USERNAME / NIGHTWATCH_PASSWORD / STEAM_API_KEY --config wrangler.cron.jsonc"
       );
+      return;
+    }
+
+    // 用量守卫刹车：超额后整轮跳过（D1 写/读的大头就在这里）
+    const stopped = await guardStopped(env);
+    if (stopped) {
+      console.log(`[cron] usage guard tripped (${stopped}) — skipping this minute`);
       return;
     }
 

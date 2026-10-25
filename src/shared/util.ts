@@ -179,3 +179,17 @@ export function extractPlayerCount(data: unknown): number {
   const n = Number(players.current ?? 0);
   return Number.isFinite(n) ? n : 0;
 }
+
+
+/**
+ * 用量守卫：wardogs-guard 超额 $1 后往共享 KV 写 halt:<service>。
+ * 返回非 null 表示该服务应停机；读 KV 失败按"未停"处理（守卫挂了不能连累游戏服）。
+ */
+export async function guardStopped(env: { GUARD?: KVNamespace }): Promise<string | null> {
+  try {
+    const [w, d] = await Promise.all([env.GUARD?.get('halt:workers'), env.GUARD?.get('halt:d1')]);
+    return (w ?? d) ?? null;
+  } catch {
+    return null;
+  }
+}
