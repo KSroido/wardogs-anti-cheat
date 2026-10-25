@@ -53,7 +53,8 @@ export function json(data: unknown, status = 200): Response {
 
 /** 后台查询接口鉴权：配置了 ADMIN_TOKEN 才校验，否则放行（仅开发期） */
 export function authorized(request: Request, env: { ADMIN_TOKEN?: string }): boolean {
-  if (!env.ADMIN_TOKEN) return true;
+  // fail-closed：没配 token 的 Worker 不允许匿名读 /players /actions /karma（里面有 SteamID）
+  if (!env.ADMIN_TOKEN) return false;
   const h = request.headers.get("Authorization") || "";
   return h === `Bearer ${env.ADMIN_TOKEN}`;
 }
@@ -67,7 +68,8 @@ export function authorized(request: Request, env: { ADMIN_TOKEN?: string }): boo
  */
 export function forwardAuthorized(request: Request, env: { FORWARD_TOKEN?: string; FORWARD_TOKEN_OLD?: string }): boolean {
   const accept = [env.FORWARD_TOKEN, env.FORWARD_TOKEN_OLD].filter((v): v is string => !!v);
-  if (accept.length === 0) return true;
+  // fail-closed：一个都没配就拒绝（线上 FORWARD_TOKEN 已配置，实测错误 token 会 401）
+  if (accept.length === 0) return false;
   const h = request.headers.get("Authorization") || "";
   return accept.some((t) => h === `Bearer ${t}`);
 }
