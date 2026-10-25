@@ -117,6 +117,9 @@
 | `truckNoticeEnabled` | `true` | 播报总开关 | `truck_notice='0'` |
 | `truckNotice` | 卡车规则长文案（128 字，单条广播发完） | 播报内容（**兜底**）。⚠️ 平时改去面板（`/dashboard` → 文案 → 「卡车规则播报文案」，存 D1 `settings.truckNotice`） | — |
 | `truckNoticeIntervalMinutes` | `15` | 距上次**成功**播报的最小间隔（分钟） | — |
+| `eventNoticeEnabled` | `false` | **活动播报**编译期总开关（**默认关**）；运行时另有 flag `event_notice`，**只有显式 `'1'` 才开** | `event_notice='1'` 打开 |
+| `eventNoticeMessage` | `本周六周日有赚钱比赛~ …详情加群597583175` | 活动播报文案（兜底值；面板「活动播报文案」存 D1 `settings.eventNotice`，留空回退这里） | — |
+| `eventNoticeIntervalMinutes` | `30` | 活动播报间隔（分钟，兜底值；面板可改，存 `settings.event_notice_interval`，留空/非法用这个 30） | — |
 
 ### 6.2 饭点提醒
 

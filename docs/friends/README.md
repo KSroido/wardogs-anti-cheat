@@ -66,8 +66,8 @@
 | `/dashboard/api/switches/<key>` | POST | 同上 | body `{ value: "0"|"1" }` → 写 `flags` |
 
 - 名单 key：`whitelist` / `vacWhitelist` / `steamWhitelist` / `vipList` / `welcomeList` / `adminLeaveWatch` / `steamBlockedCodes` / `bannedWeapons`（禁止武器名单，渲染在页面**最下面的输入框**）/ `joinMessages`（**进服私聊须知**，一行一条、**按换行切**不按空格切）。
-- **文案 key**（页面的「文案」区，单段文字、原样保存，留空 = 回退 config 默认值）：`truckNotice`（卡车规则播报文案）、`warmupTip`（暖服提示悄悄话）。
-- **文案附属数字参数**（跟文案同一个保存按钮）：`truck_notice_interval`（卡车播报间隔分钟，**留空 = 关闭该功能**）；低客流板块另有两个计分间隔 `low_traffic_tick_low` / `low_traffic_tick_normal`。
+- **文案 key**（页面的「文案」区，单段文字、原样保存，留空 = 回退 config 默认值）：`truckNotice`（卡车规则播报文案）、`warmupTip`（暖服提示悄悄话）、`eventNotice`（活动播报文案）。
+- **文案附属数字参数**（跟文案同一个保存按钮）：`truck_notice_interval`（卡车播报间隔分钟，**留空 = 关闭该功能**）、`event_notice_interval`（活动播报间隔分钟，留空 = 默认 30）；低客流板块另有两个计分间隔 `low_traffic_tick_low` / `low_traffic_tick_normal`。
 - **数字 key**（页面的「预留位数量自动调整」板块，一行小输入框，只填数字、留空 = 默认值）：
   `reserved_auto_minutes`（每 X 分钟）、`reserved_auto_target`（期望 Y 人）、`reserved_auto_min`（R 下限）、`reserved_auto_max`（R 上限）、
   `reserved_auto_wtarget`（**目标空闲预留位 W\***）、`reserved_auto_wextra`（**人太多时额外多留**）。

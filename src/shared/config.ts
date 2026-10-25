@@ -207,6 +207,19 @@ export const CONFIG = {
   /** 播报间隔（分钟） */
   truckNoticeIntervalMinutes: 12,
 
+  // ---------- 活动播报（默认关）----------
+
+  /**
+   * 活动播报编译期总开关（**默认 false**）。运行时另有 D1 flag `event_notice`，
+   * 且**只有显式写 `'1'` 才会开**（和预留位自动调整同款「默认关」语义），面板「功能开关」里可开。
+   */
+  eventNoticeEnabled: false,
+  /** 活动播报文案（面板「活动播报文案」可改，存 D1 `settings.eventNotice`；留空回退这里） */
+  eventNoticeMessage:
+    "本周六周日有赚钱比赛~ 第一名: BIUBIU加速器月卡*1 可换免排队30日 前10名都有奖励 规则和排行榜公示详情加群597583175",
+  /** 活动播报间隔（分钟；兜底值，面板可改，存 D1 `settings.event_notice_interval`） */
+  eventNoticeIntervalMinutes: 30,
+
   // ---------- 饭点提醒 ----------
 
   /** 饭点提醒总开关（编译期）；运行时可用 D1 flag `meal_notice=0` 强制关闭 */

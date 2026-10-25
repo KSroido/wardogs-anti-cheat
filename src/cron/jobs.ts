@@ -16,7 +16,7 @@ import { cashPoll } from "./cash";
 import { joinPoll } from "./join";
 import { leavePoll } from "./leave";
 import { lowTrafficMode } from "./low-traffic";
-import { mealNotice, truckNotice } from "./notice";
+import { eventNotice, mealNotice, truckNotice } from "./notice";
 import { regionCheck, steamWhitelistUnban } from "./region";
 import { bansharePoll } from "../shared/banshare";
 import { dailyReservedSlots, refreshReservedValid, snapshotReservedSlots } from "./reserved";
@@ -83,11 +83,14 @@ export async function runMinuteJob(env: Env, ctx?: ExecutionContext): Promise<vo
   // 3.7) 定时全服播报（卡车规则）——不依赖 list，照常
   await truckNotice(env);
 
+  // 3.72) 活动播报（**默认关**，flag `event_notice` 只有 '1' 才开；每 `event_notice_interval` 分钟一次）—— 不依赖 list
+  await eventNotice(env);
+
   // 3.75) 饭点提醒（北京时间 11:30 / 17:30）——不依赖 list，照常
   await mealNotice(env);
 
   // 3.76) 低客流模式：**时间窗（北京 23:00→09:00）或在线人数 < 阈值（默认 65）** 任一命中 →
-  //       切低客流设置（开区域黑名单、关等级/私密/无资料/VAC + 关 NW 高延迟踢）；条件消失自动恢复。
+  //       切低客流设置（四项 Steam 限制全关、只留 VAC + 关 NW 高延迟踢 + 计分间隔 30s）；条件消失自动恢复。
   //       状态对账（每秒对一次 → 只有真的变了才动手），不依赖「到点那一刻」。不依赖 list？要人数 → 传 list.length。
   await lowTrafficMode(env, list ? list.length : null);
 

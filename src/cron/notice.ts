@@ -72,6 +72,53 @@ export async function truckNotice(env: Env): Promise<void> {
   }
 }
 
+// ---------- 活动播报（默认关，每 N 分钟一次）----------
+
+const EVENT_LAST_KEY = "event_notice_at";
+
+/**
+ * 活动播报：距上次成功播报满 `eventNoticeIntervalMinutes`（默认 30）分钟就全服广播一次。
+ *
+ * - **默认关**：编译期 `CONFIG.eventNoticeEnabled`（false）+ 运行时 flag `event_notice`
+ *   **只有显式 `'1'` 才开**（面板「功能开关」→ 活动播报）。两个都开才会播。
+ * - 文案优先 D1 `settings.eventNotice`（面板可改），留空回退 config 的 `eventNoticeMessage`。
+ * - 间隔优先 D1 `settings.event_notice_interval`：没有该 key / 留空 / 非法 → 用 config 的 30 分钟。
+ * - 抢锁 / 失败回滚与 truckNotice 同款（重叠轮次只播一次，失败下一分钟重试）。
+ */
+export async function eventNotice(env: Env): Promise<void> {
+  if (!CONFIG.eventNoticeEnabled) return;
+  if ((await db.getFlag(env.DB, "event_notice")) !== "1") return; // 默认关：只有显式 '1' 才开
+
+  const configured = (await db.getSetting(env.DB, "eventNotice")) ?? "";
+  const msg = (configured.trim() || CONFIG.eventNoticeMessage).trim();
+  if (!msg) return;
+
+  const rawInterval = await db.getSetting(env.DB, "event_notice_interval");
+  let intervalMinutes = CONFIG.eventNoticeIntervalMinutes;
+  if (rawInterval !== null && rawInterval.trim()) {
+    const n = Number(rawInterval.trim());
+    if (Number.isFinite(n) && n > 0) intervalMinutes = Math.floor(n);
+    else await db.logError(env.DB, "notice", `event notice interval 非法（${JSON.stringify(rawInterval)}）→ 用默认 ${intervalMinutes} 分钟`);
+  }
+
+  const intervalMs = Math.max(1, intervalMinutes) * 60_000;
+  const raw = await db.getFlag(env.DB, EVENT_LAST_KEY);
+  const last = Number(raw || "0");
+  if (Number.isFinite(last) && last > 0 && Date.now() - last < intervalMs) return;
+
+  const stamp = String(Date.now());
+  const claimed = await db.claimOrInit(env.DB, EVENT_LAST_KEY, raw, stamp);
+  if (!claimed) return;
+
+  const r = await broadcast(env, msg);
+  if (r.ok) {
+    console.log(`[notice] event broadcast ok stamp=${stamp}`);
+  } else {
+    await db.logError(env.DB, "notice", `event broadcast failed: ${r.status}`);
+    await db.claimFlag(env.DB, EVENT_LAST_KEY, stamp, raw ?? "0");
+  }
+}
+
 // ---------- 饭点提醒 ----------
 
 const MEAL_LAST_KEY = "meal_notice_last";

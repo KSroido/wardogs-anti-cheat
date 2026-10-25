@@ -58,6 +58,19 @@ export const TEXT_META: {
     label: "暖服提示悄悄话",
     hint: "**每次进服（picked）都会发**，只要那一刻在线 **< 65 人**（不再每人每天一次）。**留空 = 用 config.ts 里的默认文案**。开关在下面「功能开关」里（`warmup_tip`）",
     fallback: CONFIG.warmupTipMessage
+  },
+  {
+    key: "eventNotice",
+    label: "活动播报文案",
+    hint: "**留空 = 用 config.ts 里的默认文案**。开关在下面「功能开关」里（`event_notice`，**默认关**）；间隔见下方输入框",
+    fallback: CONFIG.eventNoticeMessage,
+    num: {
+      key: "event_notice_interval",
+      label: "播报间隔",
+      suffix: "分钟",
+      hint: "**留空 = 用默认 30 分钟**；开关打开后每隔这么多分钟全服广播一次",
+      fallback: String(CONFIG.eventNoticeIntervalMinutes)
+    }
   }
 ];
 
@@ -108,6 +121,7 @@ export const SWITCH_FLAGS: { key: string; label: string; defaultOff?: boolean }[
   { key: "warmup_tip", label: "暖服提示悄悄话" },
   { key: "qq_warm", label: "暖服挂机积分（Q群机器人：人数 ≤20 每分钟 +1 分，9:00–23:00 生效）", defaultOff: true },
   { key: "truck_notice", label: "卡车规则定时播报" },
+  { key: "event_notice", label: "活动播报（每 N 分钟全服广播一次，**默认关**）", defaultOff: true },
   { key: "meal_notice", label: "饭点提醒" },
   { key: "admin_leave", label: "管理员下线提醒" },
   { key: "switch_guard", label: "换边守卫" },
