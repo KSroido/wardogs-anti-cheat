@@ -64,6 +64,11 @@ export async function runMinuteJob(env: Env, ctx?: ExecutionContext): Promise<vo
    * 因为 `bansharePoll` 判豁免要用到 `flags.reserved_valid`。
    */
   if ((await db.getFlag(env.DB, "anti_cheat_pause")) === "1") {
+    // 数据类任务照常跑（否则赚钱榜会断档）：对局赚钱统计（match_cash / cash_snapshots）
+    if (list) {
+      const matchId = (await db.getFlag(env.DB, "current_match")) || "";
+      await cashPoll(env, list, matchId, status.ok ? extractMapName(status.data) : "");
+    }
     if (list) await bansharePoll(env, list);
     return;
   }
