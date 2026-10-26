@@ -53,6 +53,21 @@ export async function runMinuteJob(env: Env, ctx?: ExecutionContext): Promise<vo
   const players = await getPlayers(env);
   const list = players.ok && hasPlayersArray(players.data) ? extractPlayerList(players.data) : null;
 
+  /**
+   * ⏸ **总暂停开关**（D1 flag `anti_cheat_pause`，`'1'` = 暂停）：
+   * 除 **联合 ban** 之外的所有自动化任务全部跳过 —— 进服私聊/欢迎、自动平衡、Steam 风险检查、
+   * 白名单回溯解封、卡车/饭点/活动播报、低客流模式、预留位自动调整与发卡抽奖、对局赚钱统计……
+   * 保留部分：状态与在线名单（上面已跑，`server_full` 照常更新）+ **`bansharePoll`（查联合库并踢人）**。
+   *
+   * 这是「暂停」不是「删除」：flag 改回 `'0'` 或删掉，下一分钟全部恢复。
+   * 顶部那几件（刷新有效预留位 / 每日快照 / 读设置 / 校准白名单业力）属于轻量维护，继续跑，
+   * 因为 `bansharePoll` 判豁免要用到 `flags.reserved_valid`。
+   */
+  if ((await db.getFlag(env.DB, "anti_cheat_pause")) === "1") {
+    if (list) await bansharePoll(env, list);
+    return;
+  }
+
   // 3) 进服处理（join 事件）：依赖 server-log 事件，list 只用于暖服提示的人数判断；
   //    拿不到 list 时按 0 人处理（暖服提示这轮不发，私聊/赞助商欢迎照常）
   await joinPoll(env, ctx, list ? list.length : 0);

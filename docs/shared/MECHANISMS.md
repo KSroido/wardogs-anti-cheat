@@ -17,6 +17,17 @@
 | [封禁 + 公告](#封禁--公告) | `service.ts` `enforceBan` / `rcon.ts` |
 | [换边守卫](#换边守卫自动换回) | `switch/guard.ts` |
 
+## 总暂停开关（`anti_cheat_pause` / `qqbot_pause`）
+
+运维要「临时关掉自动化」「别删，随时恢复」时用这两个 D1 flag，**不删任何代码/Worker**：
+
+| flag | 值 | 效果 | 恢复 |
+| --- | --- | --- | --- |
+| `anti_cheat_pause` | `'1'` | **反作弊判定全停**：hook 的 `evaluatePlayer()` 直接 return（不查 VAC、不算规则、不扣业力、不踢/封/禁武器），但**击杀照常入库**；cron 只保留「刷新有效预留位 / 每日快照 / 读设置 / 校准白名单业力 / 状态人数」+ **`bansharePoll`（联合 ban 查库踢人）**，进服私聊、自动平衡、Steam 风险检查、播报、低客流、预留位自动调整与发卡、赚钱统计全部跳过 | 改成 `'0'` 或删除该行，下一分钟（hook 是下一个击杀）即全部恢复 |
+| `qqbot_pause` | `'1'` | qqbot **整只静默**：fetch 与 scheduled 都直接返回，不解析指令、不回消息、不发暖服卡（仍回 200，避免 QQ 重投） | 改成 `'0'` 或删除 |
+
+**联合 ban 不受暂停影响**：查库踢人在 `bansharePoll`（cron 内保留），提交自己的封禁走 hook 的 ban 流程（暂停期间不产生新封禁，但手工封禁仍会上报）。
+
 ## 满人开关（`server_full`）
 
 每分钟 cron 调 `GET /api/servers/{id}/status` 拿人数，写 D1 `flags.server_full`。

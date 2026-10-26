@@ -373,6 +373,14 @@ function matchedWeaponKeywords(cause: string): string[] {
 }
 
 async function evaluatePlayer(env: Env, ctx: ExecutionContext, steamId: string): Promise<void> {
+  /**
+   * ⏸ **总暂停开关**（D1 flag `anti_cheat_pause`，`'1'` = 暂停）：
+   * 暂停期间**整条反作弊判定链路停掉**（规则打分 / 扣业力 / 踢 / 封 / 禁武器），
+   * 但击杀照常入库（数据不断），**联合 ban** 的检查与踢人走 cron 的 `bansharePoll`，不受影响。
+   * 恢复：把该 flag 改回 `'0'` 或删掉，下一个击杀事件即恢复判定。
+   */
+  if ((await db.getFlag(env.DB, "anti_cheat_pause")) === "1") return;
+
   // 满人（人数 > 阈值）时才判定；server_full flag 由每分钟 cron 更新
   const full = (await db.getFlag(env.DB, "server_full")) === "1";
   if (!full) return;
