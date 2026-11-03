@@ -57,7 +57,12 @@ export default {
       if (request.method === "GET") {
         if (path === "/") return json({ ok: true, service: "wardogs-anti-cheat" });
 
-        if (!authorized(request, env)) return json({ error: "unauthorized" }, 401);
+        /**
+         * /diagnose 用的是 FORWARD_TOKEN（feed 那把），不能先过下面 authorized()（ADMIN_TOKEN）那道闸：
+         * 同一个 Authorization 头不可能同时等于两个 token → 先过 ADMIN 闸会永远 401（实测 2026-11-03）。
+         * /diagnose 自己在下方有 forwardAuthorized 校验，这里放行让它走到那。
+         */
+        if (path !== "/diagnose" && !authorized(request, env)) return json({ error: "unauthorized" }, 401);
 
         if (path === "/players") return json(await db.listPlayers(env.DB));
         if (path === "/actions") return json(await db.listActions(env.DB));
