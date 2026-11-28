@@ -1,5 +1,7 @@
 ﻿# Wardogs anti-cheat（Cloudflare Worker + D1）
 
+写在前面: 使用本插件的服务器均已停服, 提交历史中含有已失效的密钥. 本仓库原为private 现为public
+
 接收 Nightwatch 转发的击杀数据，按「**业力(karma)**」模型做作弊判别：
 
 - 每个玩家初始 **100 业力**，命中一条规则就扣对应业力，**只减不增**。
